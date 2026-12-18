@@ -43,10 +43,71 @@ mcps: browser-ctl
 | 场景 | 用什么 | 为什么 |
 |---|---|---|
 | 纯 API 探测、越权矩阵、参数枚举 | `browser_http_request` / `browser_http_batch` | curl_cffi 带 TLS 指纹降级（chrome→edge101→safari17_0→safari15_5），复用导出的 storage_state，快且不占浏览器 |
-| 页面有 JS 渲染 / SPA / Cloudflare 盾 | `browser_navigate`（chrome 引擎） | 需要真实渲染与执行 |
+| 页面有 JS 渲染 / SPA | `browser_navigate`（chrome 引擎） | 需要真实渲染与执行 |
+| 有 Cloudflare 盾 / 人机挑战 / 登录态要复用 | **先 attach 真实有头 Chrome**（见下一节） | 自动化自己拉起的内核最容易在这里被挡；外部启动 + CDP 接管是差别最大的那条路 |
 | 不确定 | 把 `config.json` 的 `engine` 设 `hybrid` | 先协议，命中 403/429/503 或 CF 标记自动切内核，返回值里带 `fallback_reason` |
 
 `browser_navigate` 支持单次覆盖：`{"engine": "protocol"}` 或 `{"engine": "chrome"}`。协议模式**不执行 JS，因此没有 DOM 快照**，返回值会给 `note` 说明——此时要读结构请改用 `browser_http_request` 的 body。
+
+---
+
+## 过 CF 盾 / 人机挑战（先走这条路，别在启动参数上打转）
+
+实测结论：**瓶颈不在 flag，在"浏览器是谁启动的"**。自动化工具自己拉起的内核，即使 headless=false、屏外窗口、UA 覆盖，Turnstile 与 "Just a moment..." 照样过不去；换成"人先启动一个真实有头 Chrome，脚本事后用 CDP 接管"，同一环境常常直接就进了。
+
+### 1) 启动带调试端口的真实 Chrome（一次）
+
+```bash
+python cmd/open_debug_chrome.py                       # 127.0.0.1:9222 + 专用 profile
+python cmd/open_debug_chrome.py --url https://target --port 9333
+```
+
+- Chrome 136 起 `--remote-debugging-port` 对**默认 profile** 直接失效，脚本固定带 `--user-data-dir`（默认 `%LOCALAPPDATA%rtex-debug-chrome`）；
+- 这个 profile 里会留下你的登录态与 `cf_clearance`，**下次不用再登**；
+- 窗口是可见的。第一次手工登录 / 过盾就在这里做，之后脚本接上同一个窗口。
+
+### 2) 让技能接上去
+
+`config.json`：
+
+```json
+{"connect_mode": "auto", "debug_addr": "127.0.0.1:9222", "challenge_wait_s": 20, "auto_show_on_challenge": true}
+```
+
+- `auto`：端口在就 attach，不在就回落到自己启动（默认值，最省事）；
+- `attach`：只连外部 Chrome，连不上直接报错（明确要求"必须用我那个有登录态的窗口"时用）；
+- `launch`：老行为，每次独立临时 profile。
+
+### 3) 判断"过没过去"，别看感觉，看返回值
+
+`browser_navigate` 现在固定返回两块：
+
+```json
+{"challenge": {"detected": true, "kind": "cloudflare_interstitial", "reasons": ["页面出现挑战文案：just a moment"]},
+ "render":    {"ok": true, "visibility": "visible", "focused": true, "viewport": [1280, 645], "text_len": 12043}}
+```
+
+`kind` 取值：`none` / `cloudflare_interstitial`（整页挑战）/ `turnstile_widget`（页面上挂件，页面本身可用）/ `hidden_blank`（窗口不可见或没出帧）。
+
+专用工具：
+
+```json
+{"name": "browser_challenge", "arguments": {"wait_s": 20, "show": true}}
+{"name": "browser_show", "arguments": {}}
+```
+
+- `browser_show` 把窗口从屏外/最小化还原到桌面并置前——**Turnstile 需要真实出帧与点击**，屏外窗口点不中；
+- `browser_challenge {wait_s}` 等挑战自行通过（托管挑战常见 5–20 秒），返回 `cleared` / `needs_human` / `timed_out`；
+- `needs_human: true` 就该把窗口摆到桌面上，等人点一下，然后把这条写进 fact 交接给下一环，不要空转重试。
+
+### 4) 什么情况该换路
+
+| 现象 | 处理 |
+|---|---|
+| `attach 失败：127.0.0.1:9222 上没有可用的调试端口` | 先跑 `cmd/open_debug_chrome.py`；或把 `connect_mode` 设回 `auto` |
+| `kind=hidden_blank` | 先 `browser_show`，再看 `render.problems`；这类是渲染问题不是盾 |
+| `kind=cloudflare_interstitial` 且 `wait_s` 到点没过 | 人工过一次（窗口就在桌面上），cf_clearance 进了 profile 后重试导航 |
+| `kind=turnstile_widget` | 页面能用，组件只是挂在表单上；不要为了点它阻塞枚举，先抓接口面 |
 
 ---
 
@@ -95,6 +156,8 @@ mcps: browser-ctl
 |---|---|
 | `找不到元素 ref=N` | 页面已跳转或重渲染，ref 表重建 → 重新 `browser_snapshot` |
 | `截图超时 / Page.captureScreenshot` | 窗口被最小化或隐藏就不出帧。确认 `config.json` 的 `offscreen_minimize` / `offscreen_hide` 为 `false` |
+| 导航回来是 `Just a moment...` / `Checking your browser` | 挑战页，不是站点崩了。看 `challenge.kind`；先 `browser_show` + `browser_challenge{wait_s:20}`，再考虑 attach 真实 Chrome |
+| `render.problems` 里有 `document.visibilityState=hidden` | 窗口没出帧，任何挑战与懒加载都不会正常跑——先还原窗口 |
 | `浏览器已连续启动失败 N 次，熔断中` | 达 `start_fail_threshold`。先 `browser_connectivity` 看 chrome/deps/proxy 哪项不合格 |
 | 导航返回 `note: 协议模式未执行 JS` | 当前 `engine` 是 protocol/hybrid。需要渲染就显式传 `{"engine":"chrome"}` |
 | 留痕为 0 条 | 抓包是按标签页的；换 tab 或导航后要 `browser_capture_start`，且留痕只在**下一次调用前**持续抽干 |

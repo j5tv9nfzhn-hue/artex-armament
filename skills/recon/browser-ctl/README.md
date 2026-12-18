@@ -67,6 +67,10 @@ python cmd\probe.py
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `engine` | `chrome` | `chrome` / `protocol` / `hybrid`（协议优先，被判受控自动切内核） |
+| `connect_mode` | `auto` | `auto` = 调试端口在就 attach 外部有头 Chrome，否则自己启动；`attach` = 只连外部；`launch` = 老行为 |
+| `debug_addr` | `127.0.0.1:9222` | attach 目标；由 `cmd/open_debug_chrome.py` 起的有头 Chrome 提供 |
+| `challenge_wait_s` | `20` | 导航命中 CF 挑战时最多等多少秒自行通过 |
+| `auto_show_on_challenge` | `true` | 命中挑战先把窗口还原到桌面（Turnstile 要真实出帧与点击） |
 | `chrome_path` | 空 | 留空自动找本机 Chrome/Edge |
 | `local_port` | `0` | 0 = 每次挑空闲调试端口 |
 | `unique_profile` | `true` | 每次起独立临时 profile，不碰日常 Chrome 用户数据 |
@@ -98,6 +102,17 @@ python cmd\probe.py
 | `enabled` | `true` |
 
 手动跑：`start-mcp.cmd`（可加 `--headless` / `--headed` / `--config=path` / `--proxy <url>`）。
+
+### 过 CF 盾：先起真实有头 Chrome，再 attach
+
+```bash
+python cmd/open_debug_chrome.py                 # 127.0.0.1:9222 + 专用 profile（Chrome 136+ 必须带 --user-data-dir）
+python cmd/open_debug_chrome.py --url https://target --port 9333 --proxy http://127.0.0.1:7897
+```
+
+在人手过一遍登录 / 盾之后，`connect_mode=auto` 会自动接上同一个窗口，登录态与 `cf_clearance` 都留在那个 profile 里。
+导航返回里的 `challenge` / `render` 两块就是是否通过的判据；专用工具是 `browser_challenge`（wait/show）与 `browser_show`。
+attach 模式下 `browser_close` / 进程退出**不会**关掉外部 Chrome（进程不归本技能管）。
 
 ## 输出文件
 

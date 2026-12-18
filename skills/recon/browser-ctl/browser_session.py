@@ -173,6 +173,87 @@ def _proxies() -> Dict[str, str]:
     return {"http": proxy, "https": proxy} if proxy else {}
 
 
+def connect_mode() -> str:
+    return str(cfg().get("connect_mode") or "launch").strip().lower()
+
+
+def debug_addr() -> str:
+    return str(cfg().get("debug_addr") or "127.0.0.1:9222").strip()
+
+
+def debug_endpoint_info(addr: Optional[str] = None, timeout: float = 2.0) -> Dict:
+    """探 /json/version：确认外部 Chrome 的调试端口真的在。"""
+    import json
+    import urllib.request
+
+    target = str(addr or debug_addr()).strip()
+    with urllib.request.urlopen(f"http://{target}/json/version", timeout=timeout) as resp:  # noqa: S310
+        return json.loads(resp.read().decode("utf-8", "replace") or "{}")
+
+
+def attach_browser(addr: Optional[str] = None) -> Tuple[object, object]:
+    """连到外部已启动的真实 Chrome。
+
+    launch 模式下浏览器是本进程的孩子，退出时可以一起收掉；attach 模式下进程不归我们管，
+    退出时**只断开连接**。这条路径的意义在于：浏览器的启动者不是自动化工具，
+    profile 里有人工登录态与 cf_clearance，Cloudflare 的拦截面显著变小。
+    """
+    target = str(addr or debug_addr()).strip()
+    try:
+        info = debug_endpoint_info(target)
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(
+            f"attach 失败：{target} 上没有可用的调试端口（{exc}）。先执行 "
+            f"python cmd/open_debug_chrome.py 启动有头 Chrome（Chrome 136+ 必须带 --user-data-dir）"
+        ) from exc
+
+    browser_obj = Chromium(target)
+    tabs = browser_obj.get_tabs()
+    page_obj = tabs[-1] if tabs else browser_obj.new_tab()
+    set_browser_session(browser_obj, page_obj)
+    _tls.attached = True
+    _tls.debug_addr = target
+    _tls.started_at = time.time()
+    _note_start_success()
+    log(f"[*] 已 attach 到外部 Chrome：{target}（{info.get('Browser', '?')}）")
+    return browser_obj, page_obj
+
+
+def show_window(browser_obj=None) -> Dict:
+    """把浏览器窗口搬回屏幕并激活。
+
+    Turnstile / 交互式挑战需要在**真实可见窗口**里出帧并接受点击；屏外窗口虽然还在渲染，
+    但拿不到焦点，人工与自动点击都容易落空。这里先停掉屏外守护再还原窗口。
+    """
+    if os.name != "nt":
+        return {"ok": False, "reason": "仅 Windows 支持"}
+    browser = browser_obj or active_browser()
+    root_pid = int(getattr(browser, "process_id", 0) or 0)
+    if root_pid <= 0:
+        return {"ok": False, "reason": "取不到浏览器 PID"}
+    _stop_guard()
+    handles: List[int] = []
+
+    def _collect(hwnd, _lparam):
+        pid = wintypes.DWORD()
+        _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if int(pid.value) in _process_tree(root_pid):
+            handles.append(int(hwnd))
+        return True
+
+    _user32.EnumWindows(_enum_cb(_collect), 0)
+    for hwnd in handles:
+        try:
+            _user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            _user32.SetWindowPos(hwnd, wintypes.HWND(0), 60, 40, 0, 0,
+                                 _FLAG_NOSIZE | 0x0040)  # SWP_NOSIZE | SWP_SHOWWINDOW
+            _user32.SetForegroundWindow(hwnd)
+        except Exception:  # noqa: BLE001
+            continue
+    log(f"[*] 浏览器窗口已还原到桌面（{len(handles)} 个窗口）")
+    return {"ok": bool(handles), "windows": len(handles), "pid": root_pid}
+
+
 def create_browser_options(unique_profile: bool = True) -> ChromiumOptions:
     """构造 ChromiumOptions（headless / 屏外 / UA / 代理 / 扩展 全在这里）。"""
     options = ChromiumOptions()
@@ -368,7 +449,16 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
         raise RuntimeError(
             f"浏览器已连续启动失败 {streak} 次，熔断中；先跑 cmd/probe.py 或查 connectivity 结果")
 
-    last_exc: Optional[BaseException] = None
+    if connect_mode() in ("attach", "auto"):
+        target = debug_addr()
+        try:
+            return attach_browser(target)
+        except Exception as exc:  # noqa: BLE001
+            if connect_mode() == "attach":
+                raise
+            log(f"[debug] 没接上外部 Chrome（{target}），回落自己启动：{exc}")
+
+    last_exc = None
     for attempt in range(1, attempts + 1):
         browser_obj = None
         try:
@@ -403,9 +493,15 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
 
 def stop_browser(del_data: bool = True) -> None:
     _stop_guard()
+    attached = bool(getattr(_tls, "attached", False))
     current = active_browser()
     set_browser_session(None, None)
+    _tls.attached = False
     if current is None:
+        return
+    if attached:
+        # 外部 Chrome 的进程不归我们管，绝不能 quit（那会关掉用户/人工登录的窗口）
+        log("[*] 已断开与外部 Chrome 的连接（浏览器保持运行）")
         return
     try:
         current.quit(del_data=del_data)
@@ -474,6 +570,9 @@ def runtime_info() -> Dict:
         "address": getattr(browser_obj, "address", "") if browser_obj else "",
         "process_id": getattr(browser_obj, "process_id", 0) if browser_obj else 0,
         "tabs": len(browser_obj.tab_ids) if browser_obj else 0,
+        "connect_mode": connect_mode(),
+        "attached": bool(getattr(_tls, "attached", False)),
+        "debug_addr": debug_addr(),
         "profile_dir": getattr(_tls, "profile_dir", ""),
         "debug_port": getattr(_tls, "debug_port", 0),
         "start_fail_streak": get_start_fail_streak(),

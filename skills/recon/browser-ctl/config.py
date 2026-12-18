@@ -16,6 +16,12 @@ EXAMPLE_FILE = os.path.join(APP_DIR, "config.example.json")
 
 DEFAULTS: Dict[str, Any] = {
     "engine": "chrome",
+    # connect_mode: launch = 自己起 Chrome（每次独立临时 profile）；attach = 连到外部已启动的
+    # 真实 Chrome（--remote-debugging-port），profile 里有人工登录态与 cf_clearance。
+    "connect_mode": "auto",
+    "debug_addr": "127.0.0.1:9222",
+    "challenge_wait_s": 20,
+    "auto_show_on_challenge": True,
     "chrome_path": "",
     "local_port": 0,
     "unique_profile": True,
@@ -103,6 +109,11 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
     cfg["capture_limit"] = _as_int(cfg.get("capture_limit"), 200)
     cfg["max_tabs"] = _as_int(cfg.get("max_tabs"), 10)
     cfg["start_fail_threshold"] = _as_int(cfg.get("start_fail_threshold"), 3)
+    cfg["challenge_wait_s"] = _as_int(cfg.get("challenge_wait_s"), 20)
+    cfg["connect_mode"] = str(cfg.get("connect_mode") or "launch").strip().lower()
+    if cfg["connect_mode"] not in ("launch", "attach", "auto"):
+        cfg["connect_mode"] = "launch"
+    cfg["debug_addr"] = str(cfg.get("debug_addr") or "127.0.0.1:9222").strip()
     cfg["engine"] = str(cfg.get("engine") or "chrome").strip().lower()
     if cfg["engine"] not in ("chrome", "protocol", "hybrid"):
         cfg["engine"] = "chrome"

@@ -13,6 +13,7 @@ import time
 from typing import Dict, List, Optional
 
 import browser_session as bs
+import challenge as ch
 import net_capture as nc
 import page_snapshot as ps
 import session_store as ss
@@ -101,6 +102,49 @@ def navigate(url: str, tab_id: str = "", snapshot: bool = True,
     if capture:
         nc.drain(tab, limit=_limit("capture_limit", 200))
         out["captured"] = nc.captured_count(tab)
+
+    # 挑战与渲染健康：CF 拦截、Turnstile 挂件、屏外空白都在这一步给结论，
+    # 避免上层把挑战页当正常页面抓接口，或者盲目重试。
+    state = ch.detect(tab)
+    if state.get("detected"):
+        if state.get("kind") == "hidden_blank" or cfg.get("auto_show_on_challenge", True):
+            out["window"] = bs.show_window()
+        wait_s = int(cfg.get("challenge_wait_s", 20) or 0)
+        clear = ch.wait_clear(tab, timeout_s=wait_s) if wait_s > 0 else state
+        out["challenge"] = clear
+        if clear.get("cleared") and snapshot:
+            snap = ps.take_snapshot(tab, max_nodes=_limit("snapshot_max_nodes", 400))
+            out["snapshot"] = snap["text"]
+            out["refs"] = snap["count"]
+    else:
+        out["challenge"] = {"detected": False, "kind": "none"}
+    out["render"] = ch.render_health(tab)
+    return out
+
+
+def challenge_state(wait_s: int = 0, show: bool = False, tab_id: str = "") -> Dict:
+    """只看挑战与渲染状态；wait_s>0 时等它自行通过，show=true 先把窗口还原到桌面。"""
+    tab = _tab(tab_id or None)
+    out: Dict = {"url": tab.url, "title": tab.title, "tab_id": tab.tab_id}
+    if show:
+        out["window"] = bs.show_window()
+    state = ch.detect(tab)
+    if state.get("detected") and int(wait_s or 0) > 0:
+        state = ch.wait_clear(tab, timeout_s=int(wait_s))
+    out["challenge"] = state
+    out["render"] = ch.render_health(tab)
+    if state.get("detected"):
+        out["hint"] = ("挑战页：先 browser_show 还原窗口（Turnstile 需要真实出帧与点击），"
+                       "人工过一次后 cf_clearance 会留在 profile 里，再重试导航")
+    return out
+
+
+def show_window(tab_id: str = "") -> Dict:
+    """把浏览器窗口还原到桌面并置前（屏外/最小化窗口过不了交互式挑战）。"""
+    tab = _tab(tab_id or None)
+    out = bs.show_window()
+    out["url"] = tab.url
+    out["title"] = tab.title
     return out
 
 
@@ -293,12 +337,23 @@ def evaluate(script: str, tab_id: str = "", args: Optional[List] = None,
     if not text:
         raise ValueError("script 不能为空")
     limit = _limit("body_limit", 20000)
+    first_exc: Optional[BaseException] = None
     try:
         value = tab.run_js(text, *(args or []), as_expr=bool(as_expr))
     except Exception as exc:  # noqa: BLE001
-        value = tab.run_async_js(text, *(args or []))
+        first_exc = exc
+        try:
+            value = tab.run_async_js(text, *(args or []))
+        except Exception as exc2:  # noqa: BLE001
+            raise RuntimeError(
+                f"JS 执行失败（同步）：{exc!r}；异步回退也失败：{exc2!r}；"
+                f"脚本前 80 字：{text[:80]!r}") from exc2
         if value is None:
-            raise RuntimeError(f"JS 执行失败：{exc}") from exc
+            state = ch.detect(tab)
+            ctx = f"；当前页面疑似挑战：{state.get('kind')}" if state.get("detected") else ""
+            raise RuntimeError(
+                f"JS 执行失败（同步异常 {first_exc!r}，异步回退返回 None）{ctx}；"
+                f"脚本前 80 字：{text[:80]!r}") from first_exc
     preview, truncated = clip(value, limit)
     out = {"type": type(value).__name__, "value": preview, "truncated": truncated}
     if truncated:
