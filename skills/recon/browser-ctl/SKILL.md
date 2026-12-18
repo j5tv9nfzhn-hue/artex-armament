@@ -1,6 +1,7 @@
 ---
 name: browser-ctl
 description: 浏览器操作与流量留痕技能（本机 Chrome + DrissionPage 驱动，协议复放走 curl_cffi）。需要在真实浏览器里点页面、过 Cloudflare/JS 渲染、抓 XHR/WebSocket、导出并复用登录态跑批量请求时使用。涉及 browser_navigate / browser_snapshot / browser_network_requests / browser_http_batch 等工具时按本技能流程操作。
+mcps: browser-ctl
 ---
 
 # 浏览器（本机 Chrome / DrissionPage + curl_cffi 协议复放）

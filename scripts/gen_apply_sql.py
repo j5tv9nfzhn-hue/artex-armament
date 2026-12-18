@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""由 prompts/*.md 生成 db/apply.sql（幂等）。
+
+用法：python scripts/gen_apply_sql.py
+产物：db/apply.sql（把提示词追加段与技能可见性、browser-ctl MCP 注册写进 ARTEX 的 PostgreSQL）
+"""
+from __future__ import annotations
+
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+PROMPTS = [
+    {
+        "key": "planner",
+        "file": "prompts/planner-v2.md",
+        "note": "链合成槽位与收尾条件（v2）",
+    },
+    {
+        "key": "worker",
+        "file": "prompts/worker-v2.md",
+        "note": "槽位标签与交接段（v2）",
+    },
+]
+
+VISIBILITY = [
+    ("auto-task-dispatch", ["auto"]),
+    ("browser-ctl", ["worker", "auto", "pentest"]),
+    ("idor-hunt", ["worker", "auto", "pentest", "retester"]),
+    ("hidden-surface", ["worker", "auto", "pentest", "mainagent"]),
+    ("auth-bypass", ["worker", "auto", "pentest", "mainagent"]),
+    ("business-logic", ["worker", "auto", "pentest", "mainagent"]),
+    ("finding-gate", ["mainagent", "worker", "auto", "pentest", "retester"]),
+    ("proof-first", ["worker", "auto", "pentest", "retester"]),
+    ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
+    ("chain-synth", ["planner", "mainagent", "auto", "pentest"]),
+    ("weaponize", ["worker", "auto", "pentest", "reporter"]),
+]
+
+
+def prompt_body(rel: str) -> str:
+    text = (ROOT / rel).read_text(encoding="utf-8")
+    marker = "\n---\n\n"
+    idx = text.find(marker)
+    if idx < 0:
+        raise SystemExit(f"{rel}: 缺少 '---' 分隔，无法提取追加段")
+    return text[idx + len(marker):].rstrip("\n")
+
+
+def prompt_block(entry: dict) -> str:
+    body = prompt_body(entry["file"])
+    key, note = entry["key"], entry["note"]
+    return f"""
+-- {key}：仅在当前提示词不是本版本、且本版本尚不存在时追加
+WITH target AS (
+  SELECT a.id AS aid,
+         p.template_text AS cur_text,
+         coalesce(p.note, '') AS cur_note
+    FROM agents a
+    LEFT JOIN agent_prompts p ON p.id = a.current_prompt_id
+   WHERE a.key = '{key}'
+), created AS (
+  INSERT INTO agent_prompts (agent_id, version, template_text, note, updated_by)
+  SELECT target.aid,
+         (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
+         target.cur_text || $arm${body}$arm$,
+         '{note}',
+         'armament'
+    FROM target
+   WHERE target.cur_note <> '{note}'
+     AND target.cur_text IS NOT NULL
+     AND NOT EXISTS (
+           SELECT 1 FROM agent_prompts p2
+            WHERE p2.agent_id = target.aid AND p2.note = '{note}')
+  RETURNING id, agent_id
+)
+UPDATE agents SET current_prompt_id = created.id
+  FROM created WHERE agents.id = created.agent_id;
+
+-- 已存在该版本（例如切换过 current_prompt_id）时把指针指回最新版本
+UPDATE agents a
+   SET current_prompt_id = (
+         SELECT p.id FROM agent_prompts p
+          WHERE p.agent_id = a.id AND p.note = '{note}'
+          ORDER BY p.version DESC LIMIT 1)
+ WHERE a.key = '{key}'
+   AND EXISTS (SELECT 1 FROM agent_prompts p
+                WHERE p.agent_id = a.id AND p.note = '{note}');
+"""
+
+
+def main() -> None:
+    rows = []
+    for skill, agents in VISIBILITY:
+        for agent in agents:
+            rows.append(f"        ('{skill}', '{agent}')")
+    values_sql = ",\n".join(rows)
+
+    sql = f"""-- ARTEX 武装包 · 数据库侧安装（幂等，可重复执行）
+--
+--   psql -f db/apply.sql      （或用 scripts/artex_arm.py db，会顺带注册 MCP）
+--
+-- 做三件事：
+--   1. 给 planner / worker 追加 v2 提示词（槽位、交接、深度与收尾条件）
+--   2. 写入 11 个技能的 agent 可见性
+-- browser-ctl 的 MCP 注册需要真实安装路径，由 scripts/artex_arm.py 生成，不在本文件内。
+--
+-- 本文件由 scripts/gen_apply_sql.py 从 prompts/*.md 生成，请改源文件后重新生成。
+
+\\set ON_ERROR_STOP on
+BEGIN;
+{''.join(prompt_block(p) for p in PROMPTS)}
+
+-- 技能可见性（agent × skill）
+INSERT INTO agent_skill_visibility (agent_id, skill_name, enabled)
+SELECT a.id, v.skill, true
+  FROM (VALUES
+{values_sql}
+       ) AS v(skill, agent_key)
+  JOIN agents a ON a.key = v.agent_key
+ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;
+
+COMMIT;
+"""
+    out = ROOT / "db" / "apply.sql"
+    out.write_text(sql, encoding="utf-8")
+    print(f"wrote {out.relative_to(ROOT)} ({len(sql)} chars)")
+
+
+if __name__ == "__main__":
+    main()

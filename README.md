@@ -1,167 +1,122 @@
-# ARTEX Skills
+# ARTEX Skills · 武装包
 
-ARTEX 平台使用的技能包，遵循 agentskills.io 的 `SKILL.md` 目录规范。
+把 ARTEX 从「会渗透的模型」变成「在可测时间里打出可复现攻击链的作业系统」。
 
-本仓库收录两个互补的技能：
+仓库分三层：**SKILLS**（试什么、怎么证明）× **MCP**（看得见浏览器）× **提示词**（谁来收尾）。缺任何一层，另外两层都会空转。
 
-| 层次 | 技能 | 一句话 |
-|---|---|---|
-| 决策层 | [`auto-task-dispatch`](auto-task-dispatch/SKILL.md) | 收到网站/目标时先侦察、先讨论、明确许可后再下发；用路径图、Gate 与负证据账本把 AI 渗透的偏移与空转关进流程 |
-| 执行层 | [`browser-ctl`](browser-ctl/SKILL.md) | 用本机真实 Chrome + curl_cffi 协议复放完成导航、交互、过盾、抓包与登录态复用，零浏览器内核下载 |
+---
 
-## 为什么是这两个
+## 一、三层武装
 
-AI 自动化渗透最常见的两类失败：
+| 层 | 载体 | 解决什么 | 不改会怎样 |
+| --- | --- | --- | --- |
+| **SKILLS** | `<ARTEX>/skills/*/SKILL.md` | 该试哪些点、按什么顺序、什么算成功 | 只试两三种就下否定结论 |
+| **MCP** | `browser-ctl`（42 个 `browser_*` 工具） | 真实浏览器渲染、过盾、抓 XHR/WS、登录态复用 | 只能看 HTTP，看不见前端行为与隐藏接口 |
+| **提示词** | `agent_prompts` v2（planner / worker） | 线索以「槽位」留下、有未消费槽位不许收尾 | 三条孤立 finding，拼不成一条链 |
 
-1. **决策失败**：一拿到目标就直接下发，planner 在运行时现猜范围与方法，导致意图冗余、重复立项、把对话当事实、无限试 payload。
-2. **执行失败**：浏览器链路依赖下载内核、Node 包或特定宿主编排，起不来、抓不到包，或者无头指纹过不了人机挑战。
+## 二、两条度量轴
 
-`auto-task-dispatch` 治第 1 类，`browser-ctl` 治第 2 类。前者负责“打不打、打哪里、何时停”，后者负责“怎么稳定地打、怎么留证”。
+**速度 = TTW（Time-to-Weaponization）**，不是扫描速度：
+`TTFF`（首条可用线索）→ `TTV`（验证可利用）→ `TTP`（形成可复用证明）。TTW 的大头通常在 TTP，而并发数与目录爆破只影响 TTFF 的前半段。
 
-## 技能一：auto-task-dispatch（决策层）
+**深度 = ACD（Attack-Chain Depth）**，不是扫描层级：
+一条链至少满足其一才算有深度——**跨身份**（≥2 个角色）、**跨面**（读→写或控制）、**跨资产**（跨端口/子域/内网）。配套看**合成率**：被某条链引用的 finding 数 / 全部 finding 数，等于 0 就是漏洞列表而非攻击路径。
 
-### 解决的问题
+两者的定义、口径与测量 SQL 见 [docs/armament-model.md](docs/armament-model.md)。
 
-- 给网站 ≠ 下发任务；已授权 ≠ 立即下发。
-- description 只写四类内容：强制 CLAUDE-RED、允许并鼓励联网检索（含 CVE 对照）、对话仅参考、技术事实/路线/材料/产出。
-- 禁止写入：授权说明、资产范围、其他额外约束。
-- goal 单点、可验证。
+## 三、为什么是 11 个技能，不是 87 个
 
-### 核心流程
+ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingChars = 8000`、`maxSkillDescChars = 500`。所有可见技能的「名字 + 描述」常驻在 `Skill` 工具提示里，超预算后**后续技能会降级成只有名字**，模型反而选不准。
 
-```
-收到目标
-├─ 未明确许可 → 准备模式：只读侦察 → briefing / task-draft → 汇报 → 等确认
-└─ 明确许可   → 下发模式：定 goal → 四件套 description → spawn_task → 监控与纠偏
-```
+社区包（claude-red 79 个、Claude-BugHunter 87 个、red-run 已归档）的价值是真的，但不可直接搬迁：
 
-### 关键机制
+- Claude Code 的 slash command / subagent / hook / plugin manifest，ARTEX 没有对应概念
+- 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里，本机没有
+- 技能正文是最高优先级指令，第三方内容能改写 agent 行为（绕过 guard、诱导越界）
 
-| 机制 | 作用 |
-|---|---|
-| 路径图 | 把“到目标的路径”拆成可证伪的假设，而不是路线清单 |
-| Gate 0–4 + Gate 0.5 | 目标闸 / 组件 CVE 闸 / 负证据闸 / 预算闸 / 风险闸 / 覆盖闸 |
-| P0 组件版本 → CVE 对照 | 组件 + 版本 → 受影响区间 → 利用条件；未对照只能记 `untested` |
-| 负证据账本 | 没有可复现的结构性拒绝，只能写 `untested`，不能写 `closed/safe` |
-| 运行期 hint | 用 `add_task_hint` 纠偏，不直接改任务，保持 goal 一致 |
-| 预算与收手 | 单路线 20–30 分钟无新事实换路；出现锁号/DoS/PII/写操作立即硬停 |
+所以本仓库只保留 11 个**ARTEX 原生**技能：用 ARTEX 的工具名与图谱语义重写，11 个全可见时 listing 只占 **1,721 / 8,000 字符（21%）**，留 4 倍余量。
 
-### 文件
+## 四、技能一览
 
-- `SKILL.md`：完整协议（决策树、description 模板、质检清单、Gate、失败模式）。
-- `templates/task-description.md`：description 复制即用模板。
-- `templates/stop-card.md`：下发前 5 行停止卡片。
-- `checklists/pre-dispatch.md`：下发前质检。
-- `checklists/stop-and-coverage.md`：换路/收手检查。
+| 组 | 技能 | 一句话 |
+| --- | --- | --- |
+| 编排 | `auto-task-dispatch` | 收到目标先侦察、先讨论，明确许可后才下发；用 Gate 与负证据账本关住空转 |
+| 面 | `browser-ctl` | 本机 Chrome + curl_cffi：导航、交互、过盾、抓包、登录态复用（MCP，42 工具） |
+| 清单 | `idor-hunt` | 越权枚举：双账号协议、引用点矩阵、9 类绕过、证据成对绑定 |
+| 清单 | `hidden-surface` | 前端隐藏但后端裸奔：四象限矩阵 + 前端字段提权路径 |
+| 清单 | `auth-bypass` | 401/403 后的路径与方法变体、头伪造、JWT 七弱点 |
+| 清单 | `business-logic` | 价格数量篡改、状态机跳步、并发双花、批量赋值 |
+| 纪律 | `finding-gate` | 四问 + PASS / CHAIN-REQUIRED / DOWNGRADE / KILL，无证据不许报 |
+| 纪律 | `proof-first` | 先命名成功条件、跟完 3xx、终态断言、三次法则 |
+| 纪律 | `scope-check` | 发前查范围、破坏性红绿灯、限量退避、证据脱敏 |
+| 合成 | `chain-synth` | 槽位模型、缺口意图、交接段、攻击路径输出 |
+| 合成 | `weaponize` | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复 |
 
-> 该协议默认要求任务侧加载 `claude-red` 技能包；`claude-red` 不在本仓库内，需另行部署。
+完整目录、正文体积与可见性矩阵见 [docs/catalog.md](docs/catalog.md)。
 
-## 技能二：browser-ctl（执行层）
+## 五、快速开始
 
-### 解决的问题
+```bash
+# ① 技能
+python scripts/artex_arm.py install --artex-dir "C:/path/to/ARTEX"
 
-- 不再依赖 `npx` / npm 包 / 下载 chromium：直接驱动本机已安装的 Chrome（或 Edge）。
-- 真实浏览器渲染与指纹，适合 SPA、Cloudflare 盾、JS 登录流程。
-- 纯 API 场景走 curl_cffi 协议模式，复用登录态批量复放，不再为每条请求开浏览器。
-- 内建 CDP 网络留痕与证据落盘，敏感头自动脱敏。
+# ② browser-ctl 依赖 + 本地配置
+python -m pip install -r "C:/path/to/ARTEX/skills/browser-ctl/requirements.txt"
+cp "C:/path/to/ARTEX/skills/browser-ctl/config.example.json" \
+   "C:/path/to/ARTEX/skills/browser-ctl/config.json"
 
-### 三引擎
+# ③ 数据库：提示词 v2 + 可见性 + MCP 注册（读 config.json 拿连接串）
+python scripts/artex_arm.py db --artex-dir "C:/path/to/ARTEX"
 
-| 引擎 | 使用场景 | 特点 |
-|---|---|---|
-| `chrome` | JS 渲染、SPA、Cloudflare、需要真实交互 | DrissionPage 驱动本机 Chrome，有 DOM 快照与 ref |
-| `protocol` | 纯 API 探测、越权矩阵、参数枚举 | curl_cffi TLS 指纹降级 + storage_state 复用，不执行 JS |
-| `hybrid` | 不确定目标是否受控 | 先协议，命中 403/429/503 或 CF 标记自动切 chrome，返回 `fallback_reason` |
-
-### 标准循环
-
-```
-browser_status / browser_connectivity   ← 出问题先自检
-browser_navigate                         ← 自动回 DOM 快照（带 ref）+ 开始留痕
-browser_click / browser_type / ...       ← 用 ref 交互
-browser_network_requests                 ← 看页面真实接口
-browser_network_request {index}          ← 取单条全量（超限落 evidence/）
-browser_storage_export                   ← 登录成功后导出会话
-browser_http_request / browser_http_batch← 带会话批量复放
-browser_close                            ← 关浏览器并删除临时 profile
+# 校验
+python scripts/artex_arm.py verify --artex-dir "C:/path/to/ARTEX"
 ```
 
-### 运行要求
+启动 ARTEX 后日志应出现 `[mcp] browser-ctl 发现 42 个工具并已缓存`。细节与回滚见 [docs/install.md](docs/install.md)。
 
-- Windows + 本机 Chrome / Edge（零下载）
-- Python 3.9+（`python` 或 `py -3`）
-- `pip install -r browser-ctl/requirements.txt`
+## 六、目录结构
 
-### 文件
-
-- `SKILL.md`：怎么用（边界、标准循环、引擎选择、常见坑）。
-- `README.md`：实现、配置、安装、运行、稳定性与排障。
-- `references/`：工具全表、ref 与定位符、storage_state、network capture。
-- `cmd/probe.py`：9 步离线端到端自检。
-
-## 安装与路径约定
-
-1. 克隆仓库：
-
-   ```bash
-   git clone https://github.com/j5tv9nfzhn-hue/artex-skills.git
-   ```
-
-2. 将技能目录放入 ARTEX 的 `skills/` 下：
-
-   ```text
-   <ARTEX_ROOT>/skills/auto-task-dispatch/
-   <ARTEX_ROOT>/skills/browser-ctl/
-   ```
-
-3. 在 ARTEX 的 `mcp_servers` 中注册 `browser-ctl`：
-
-   | 字段 | 值 |
-   |---|---|
-   | `name` | `browser-ctl` |
-   | `transport` | `stdio` |
-   | `command` | `python`（或 `py`） |
-   | `args` | `["<ARTEX_ROOT>/skills/browser-ctl/mcp_server.py"]` |
-   | `enabled` | `true` |
-
-4. 重新加载技能与 MCP 服务器。
-
-> 仓库内所有文档使用 `<ARTEX_ROOT>` 占位，不绑定具体机器盘符或用户目录。
-
-## 目录结构
-
-```text
-ARTEX-SKILLS/
-├── auto-task-dispatch/
-│   ├── SKILL.md
-│   ├── checklists/
-│   │   ├── pre-dispatch.md
-│   │   └── stop-and-coverage.md
-│   └── templates/
-│       ├── task-description.md
-│       └── stop-card.md
-├── browser-ctl/
-│   ├── SKILL.md
-│   ├── README.md
-│   ├── mcp_server.py
-│   ├── engines/
-│   ├── references/
-│   ├── tests/
-│   ├── cmd/probe.py
-│   ├── config.example.json
-│   ├── requirements.txt
-│   └── start-*.cmd
+```
+artex-skills/
+├── skills/
+│   ├── orchestration/auto-task-dispatch/   # 决策层：下发协议、检查清单、模板
+│   ├── recon/browser-ctl/                  # 执行层：MCP 服务器 + 引擎 + 引用文档
+│   ├── hunt/                               # 清单层：idor / hidden-surface / auth / logic
+│   ├── discipline/                         # 纪律层：finding-gate / proof-first / scope-check
+│   └── synthesis/                          # 合成层：chain-synth / weaponize
+├── prompts/                                # planner v2 / worker v2 的追加段（源文件）
+├── db/apply.sql                            # 幂等：提示词 + 可见性（由脚本生成）
+├── scripts/
+│   ├── artex_arm.py                        # install / db / verify
+│   └── gen_apply_sql.py                    # prompts/*.md → db/apply.sql
 ├── docs/
-│   ├── auto-task-dispatch-demo.md
-│   └── browser-ctl-demo.md
+│   ├── armament-model.md                   # TTW / ACD 定义与测量 SQL
+│   ├── catalog.md                          # 技能目录与可见性矩阵
+│   ├── prompt-hardening.md                 # 提示词 v2 的规则、版本与回滚
+│   ├── install.md                          # 安装、验证、卸载
+│   └── demos/                              # auto-task-dispatch 与 browser-ctl 的详解
 └── README.md
 ```
 
-## 文档索引
+## 七、设计原则
 
-- [auto-task-dispatch 详细说明与演练](docs/auto-task-dispatch-demo.md)
-- [browser-ctl 详细说明与示例](docs/browser-ctl-demo.md)
+1. **技能只放作业规程，不放漏洞百科**——知识模型本来就有，缺的是覆盖、判据与收尾。
+2. **每个清单型技能必须回答三问**：这漏洞怎么打才会出现（触发条件）/ 打到什么程度算过（验证强度）/ 怎么复现武器化证明（PoC 包）。
+3. **证据成对**：任何越权/绕过/逻辑漏洞都要 `baseline` + `proof` 两条流量，缺一条就无法排除"他本来就有权限"。
+4. **线索要能交接**：`[槽位:*]` 标签 + `[交接]` 事实，让下一个 agent 不必从零开始。
+5. **收尾要有闸门**：没证据不报、有未消费槽位不收——这两条写在技能里，也写进 planner 提示词。
 
-## 免责声明
+## 八、文档索引
+
+- [武装模型：TTW 与 ACD](docs/armament-model.md)
+- [技能目录与可见性矩阵](docs/catalog.md)
+- [提示词加固：planner v2 / worker v2](docs/prompt-hardening.md)
+- [安装、验证与卸载](docs/install.md)
+- [auto-task-dispatch 详解](docs/demos/auto-task-dispatch-demo.md)
+- [browser-ctl 详解](docs/demos/browser-ctl-demo.md)
+
+## 九、来源与免责
+
+`auto-task-dispatch` 与 `browser-ctl` 为本仓库原有技能；`hunt` / `discipline` / `synthesis` 三组与提示词 v2 为新增，方法论参考了 `claude-red`、`Claude-BugHunter` 等公开红队技能包，但**未直接搬运**：所有技能按 ARTEX 的工具面与图谱模型重写，正文控制在 2–10 KB。
 
 本仓库内容仅用于**已获授权的安全测试、红队演练、研究与防御**。使用者需自行确保对目标拥有合法授权，并遵守当地法律法规。作者不对任何未授权或非法使用承担责任。
