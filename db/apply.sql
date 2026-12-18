@@ -51,15 +51,16 @@ WITH target AS (
 UPDATE agents SET current_prompt_id = created.id
   FROM created WHERE agents.id = created.agent_id;
 
--- 已存在该版本（例如切换过 current_prompt_id）时把指针指回最新版本
+-- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来追加的环境段）
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2）'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'planner'
-   AND EXISTS (SELECT 1 FROM agent_prompts p
-                WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2）');
+   AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
+       < (SELECT max(p.version) FROM agent_prompts p
+           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2）');
 
 -- worker：仅在当前提示词不是本版本、且本版本尚不存在时追加
 WITH target AS (
@@ -91,15 +92,16 @@ WITH target AS (
 UPDATE agents SET current_prompt_id = created.id
   FROM created WHERE agents.id = created.agent_id;
 
--- 已存在该版本（例如切换过 current_prompt_id）时把指针指回最新版本
+-- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来追加的环境段）
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2）'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'worker'
-   AND EXISTS (SELECT 1 FROM agent_prompts p
-                WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2）');
+   AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
+       < (SELECT max(p.version) FROM agent_prompts p
+           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2）');
 
 
 -- 技能可见性（agent × skill）
@@ -140,6 +142,13 @@ SELECT a.id, v.skill, true
         ('scope-check', 'worker'),
         ('scope-check', 'auto'),
         ('scope-check', 'pentest'),
+        ('gitbash-env', 'planner'),
+        ('gitbash-env', 'mainagent'),
+        ('gitbash-env', 'worker'),
+        ('gitbash-env', 'auto'),
+        ('gitbash-env', 'pentest'),
+        ('gitbash-env', 'reporter'),
+        ('gitbash-env', 'retester'),
         ('chain-synth', 'planner'),
         ('chain-synth', 'mainagent'),
         ('chain-synth', 'auto'),

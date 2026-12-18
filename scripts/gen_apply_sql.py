@@ -33,6 +33,7 @@ VISIBILITY = [
     ("finding-gate", ["mainagent", "worker", "auto", "pentest", "retester"]),
     ("proof-first", ["worker", "auto", "pentest", "retester"]),
     ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
+    ("gitbash-env", ["planner", "mainagent", "worker", "auto", "pentest", "reporter", "retester"]),
     ("chain-synth", ["planner", "mainagent", "auto", "pentest"]),
     ("weaponize", ["worker", "auto", "pentest", "reporter", "retester"]),
 ]
@@ -77,15 +78,16 @@ WITH target AS (
 UPDATE agents SET current_prompt_id = created.id
   FROM created WHERE agents.id = created.agent_id;
 
--- 已存在该版本（例如切换过 current_prompt_id）时把指针指回最新版本
+-- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来追加的环境段）
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
           WHERE p.agent_id = a.id AND p.note = '{note}'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = '{key}'
-   AND EXISTS (SELECT 1 FROM agent_prompts p
-                WHERE p.agent_id = a.id AND p.note = '{note}');
+   AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
+       < (SELECT max(p.version) FROM agent_prompts p
+           WHERE p.agent_id = a.id AND p.note = '{note}');
 """
 
 

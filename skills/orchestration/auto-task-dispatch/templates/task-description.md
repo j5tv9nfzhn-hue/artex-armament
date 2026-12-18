@@ -7,6 +7,9 @@
 
 对 {{TARGET}}（{{可选：源站 IP / API 面 / 网关}}）获取上游模型供应商密钥明文与调用地址
 
+【执行环境（本机）】
+0) Windows + Git Bash：所有命令写成 E:\Git\bin\bash.exe -lc '<命令>'，路径用 /c/... 形式；已装 git/curl/sed/awk/grep/python/node/nslookup，未装 rg/jq/dig/nmap（搜索用 grep -rn，JSON 用 python -c）。
+
 【强制执行要求】
 1) 全局强制使用 CLAUDE RED SKILLS：每一轮规划与执行前先加载 claude-red 技能索引，按攻击面 Read 对应子技能（{{按面列出，如 api/offensive-api-security、web/offensive-ssrf、web/offensive-idor、auth/offensive-jwt、cloud/offensive-cloud、infrastructure/offensive-advanced-redteam、web/offensive-rce 等}}），严格按其步骤执行，不得跳过。
 2) 允许并鼓励联网检索：学术论文、NVD API、GitHub Advisory（GHSA）、厂商通告、修复 commit/patch、npm/PyPI 版本元数据；用「组件 + 版本 → 受影响区间 → 利用条件」确认已知漏洞。注意：仅凭 banner / 版本字符串不判定受影响，须版本区间与行为双证。

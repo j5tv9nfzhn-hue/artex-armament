@@ -173,7 +173,7 @@ DELETE FROM agent_visibility v
 """
     psql = _find_psql(args.psql)
     env = dict(os.environ, PGCLIENTENCODING="UTF8")
-    for sql_file in (ROOT / "db" / "apply.sql", None):
+    for sql_file in (ROOT / "db" / "apply.sql", ROOT / "db" / "env-gitbash.sql", None):
         if sql_file is None:
             tmp = pathlib.Path(tempfile.mkstemp(suffix=".sql")[1])
             tmp.write_text(mcp_sql, encoding="utf-8")

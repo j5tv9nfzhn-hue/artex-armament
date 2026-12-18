@@ -26,6 +26,12 @@ CORE = """【满血门槛（四类通用，不允许简化）】
 
 HEAD = "满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开，不允许简化成扫一遍就交。"
 
+ENV = r"""【执行环境（本机 Windows + Git Bash，强制）】
+E1. 外层执行器是 PowerShell：每条命令都写成 E:\Git\bin\bash.exe -lc '<命令>'，管道与 && 写在引号内。直接写 head / grep / dig / $VAR / ~/路径 会在 PowerShell 层失败（报 head 不是 cmdlet、At line:1 char:N）。
+E2. 路径用 POSIX 形式（/c/Users/...、/e/PostgreSQL/bin/psql.exe）。可用命令：git curl sed awk grep find head tail uniq xargs tee unzip ssh openssl python node nslookup base64 md5sum sha256sum；未装：rg jq dig nmap gobuster ffuf sqlmap python3（搜索用 grep -rn，JSON 用 python -c，DNS 用 nslookup）。
+E3. 长脚本先 Write 落盘再 E:\Git\bin\bash.exe -lc 'bash /c/.../x.sh'，不要把 heredoc 塞进一条命令；输出过大先重定向落盘再用 head -n / grep 读。"""
+
+
 DELIVERY = """【交付（硬）】
 11. 结束时输出：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 修复建议。只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单 + 否定证据 + 仍未覆盖的原因。"""
 
@@ -104,7 +110,7 @@ HEADER = """-- ARTEX 任务模板：四类授权站点 × 满血标准
 
 
 def desc(cat):
-    return HEAD + "\n\n" + CORE + "\n\n【本类站点（通用，按层级套用）】\n" + cat["block"] + "\n\n" + DELIVERY
+    return HEAD + "\n\n" + CORE + "\n\n" + ENV + "\n\n【本类站点（通用，按层级套用）】\n" + cat["block"] + "\n\n" + DELIVERY
 
 
 def main():

@@ -68,7 +68,11 @@ cp "C:/path/to/ARTEX/skills/browser-ctl/config.example.json" \
 # ③ 数据库：提示词 v2 + 可见性 + MCP 注册（读 config.json 拿连接串）
 python scripts/artex_arm.py db --artex-dir "C:/path/to/ARTEX"
 
-# ④ 任务模板：四类站点 × 满血标准（含任务分类，幂等 upsert）
+# ④ 执行环境：给每个 agent 追加 Git Bash 段（Windows 本机必做）
+python scripts/gen_env_sql.py
+psql "$DSN" -f db/env-gitbash.sql
+
+# ⑤ 任务模板：四类站点 × 满血标准（含任务分类，幂等 upsert）
 python scripts/gen_task_templates.py
 psql "$DSN" -f db/task-templates.sql
 
@@ -88,17 +92,19 @@ artex-skills/
 │   ├── orchestration/auto-task-dispatch/   # 决策层：下发协议、检查清单、模板
 │   ├── recon/browser-ctl/                  # 执行层：MCP 服务器 + 引擎 + 引用文档
 │   ├── hunt/                               # 清单层：idor / hidden-surface / auth / logic
-│   ├── discipline/                         # 纪律层：finding-gate / proof-first / scope-check
+│   ├── discipline/                         # 纪律层：finding-gate / proof-first / scope-check / gitbash-env
 │   └── synthesis/                          # 合成层：chain-synth / weaponize
-├── prompts/                                # planner v2 / worker v2 的追加段（源文件）
+├── prompts/                                # planner/worker v2 追加段 + env-windows.md（执行环境段）
 ├── db/
 │   ├── apply.sql                           # 幂等：提示词 + 可见性（由脚本生成）
+│   ├── env-gitbash.sql                     # 幂等：每个 agent 追加 Git Bash 执行环境段（由脚本生成）
 │   ├── task-templates.sql                  # 幂等：四类站点的满血模板 + 任务分类（由脚本生成）
 │   └── audit-queries.sql                   # 只读：武装生效审计（TTFF / fact / 技能 / finding）
 ├── scripts/
 │   ├── artex_arm.py                        # install / db / verify
 │   ├── gen_apply_sql.py                    # prompts/*.md → db/apply.sql
-│   └── gen_task_templates.py               # CORE + 四类面 → db/task-templates.sql
+│   ├── gen_task_templates.py               # CORE + 四类面 → db/task-templates.sql
+│   └── gen_env_sql.py                      # prompts/env-windows.md → db/env-gitbash.sql
 ├── docs/
 │   ├── armament-model.md                   # TTW / ACD 定义与测量 SQL
 │   ├── catalog.md                          # 技能目录与可见性矩阵

@@ -61,3 +61,15 @@ WHERE key IN ('planner','worker');
 **只改提示词不装技能**：有槽位但没有可试的清单，TTFF/TTV 不会改善。
 
 两者必须一起上，这是"三层武装"的含义。
+
+## 执行环境层（`db/env-gitbash.sql`）
+
+ARTEX 原生按 Linux 设计，本机是 Windows：Bash 工具的外层执行器是 PowerShell，
+`head` / `dig` / `$VAR` / `~/x` 会在 PowerShell 层就失败（实测 `head : 无法将 head 项识别为 cmdlet`、`At line:1 char:62`）。
+
+这一层不进 prompts/*.md 的 v2 段，而是**给 8 个 agent 各自追加一段**并升版本：
+
+- 规则：所有命令写成 `E:\Git\bin\bash.exe -lc '<命令>'`（绝对路径，不依赖 PATH）；路径用 POSIX；已装/未装工具清单；长脚本落盘再执行；
+- 另写一条 `kind=shell` 的工具行（`git-bash`），它会被拼到 Bash 工具描述后面——即使 agent 没加载技能，也能看到这条约束；
+- 生成器 `scripts/gen_env_sql.py`，源文件 `prompts/env-windows.md`，产物 `db/env-gitbash.sql`；
+- `db/apply.sql` 的"指针指回"逻辑只在当前指针更旧时生效，避免把环境段挤掉（已修）。

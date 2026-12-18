@@ -87,3 +87,10 @@ description: 外发请求前的范围与破坏性自检：先核对 task_scope /
 - 上传真实 webshell 证明上传漏洞
 - 把别人的 Cookie 原文写进 finding 的 evidence
 - 被拦截后换编码/换工具重试，试图让规则匹配不到
+
+---
+
+## 命令执行环境（Windows 本机，强制）
+
+本机外层执行器是 PowerShell，**所有命令写成 `E:\Git\bin\bash.exe -lc '<命令>'`**，路径用 POSIX 形式（`/c/...`、`/e/...`）；直接写 `head`/`dig`/`$VAR`/`~/x` 会在 PowerShell 层失败。可用 `git curl sed awk grep find head tail unzip ssh openssl python node nslookup`；未装 `rg jq dig nmap python3`。细则见 `gitbash-env` 技能。
+

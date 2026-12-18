@@ -1,6 +1,6 @@
 # 技能目录
 
-11 个技能，按「面 / 清单 / 纪律 / 合成 / 编排」分组。仓库内按目录分组只为可读性；安装时全部**摊平**到 `<ARTEX>/skills/<name>/`，因为 ARTEX 只扫描一层子目录，且用目录名匹配可见性。
+12 个技能，按「面 / 清单 / 纪律 / 合成 / 编排」分组。仓库内按目录分组只为可读性；安装时全部**摊平**到 `<ARTEX>/skills/<name>/`，因为 ARTEX 只扫描一层子目录，且用目录名匹配可见性。
 
 ## 一、技能清单
 
@@ -15,6 +15,7 @@
 | discipline | `finding-gate` | 3,558 | 163 | 裁决 | 四问 + PASS/CHAIN-REQUIRED/DOWNGRADE/KILL，无证据不许报 |
 | discipline | `proof-first` | 2,804 | 114 | TTV→TTP | 先命名成功条件、跟完 3xx、终态断言、三次法则 |
 | discipline | `scope-check` | 2,436 | 125 | 边界 | 发前查范围、破坏性红绿灯、限量退避、脱敏 |
+| discipline | `gitbash-env` | 2,770 | 118 | 环境 | Windows 下命令走 `E:\Git\bin\bash.exe -lc`、POSIX 路径、可用/未装工具清单与报错对照 |
 | synthesis | `chain-synth` | 3,132 | 117 | ACD | 槽位模型、缺口意图、交接段、攻击路径输出 |
 | synthesis | `weaponize` | 3,015 | 99 | TTP | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复 |
 

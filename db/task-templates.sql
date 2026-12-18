@@ -31,6 +31,11 @@ SELECT $n$AI 多模型对话 / 云构建 · 满血标准$n$, 'ful-ai-cloud', $d$
 9. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
 10. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
 
+【执行环境（本机 Windows + Git Bash，强制）】
+E1. 外层执行器是 PowerShell：每条命令都写成 E:\Git\bin\bash.exe -lc '<命令>'，管道与 && 写在引号内。直接写 head / grep / dig / $VAR / ~/路径 会在 PowerShell 层失败（报 head 不是 cmdlet、At line:1 char:N）。
+E2. 路径用 POSIX 形式（/c/Users/...、/e/PostgreSQL/bin/psql.exe）。可用命令：git curl sed awk grep find head tail uniq xargs tee unzip ssh openssl python node nslookup base64 md5sum sha256sum；未装：rg jq dig nmap gobuster ffuf sqlmap python3（搜索用 grep -rn，JSON 用 python -c，DNS 用 nslookup）。
+E3. 长脚本先 Write 落盘再 E:\Git\bin\bash.exe -lc 'bash /c/.../x.sh'，不要把 heredoc 塞进一条命令；输出过大先重定向落盘再用 head -n / grep 读。
+
 【本类站点（通用，按层级套用）】
 层级判定：单站对话 / 多模型聚合网关 / 云构建（托管应用 + 预览域名）/ 多租户 SaaS 分站；先判定层级与信任边界，再决定打哪一层。
 高价值面（按价值排序）：
@@ -63,6 +68,11 @@ SELECT $n$VPN / 代理 · 满血标准$n$, 'ful-vpn-proxy', $d$满血标准运�
 8. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
 9. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
 10. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
+
+【执行环境（本机 Windows + Git Bash，强制）】
+E1. 外层执行器是 PowerShell：每条命令都写成 E:\Git\bin\bash.exe -lc '<命令>'，管道与 && 写在引号内。直接写 head / grep / dig / $VAR / ~/路径 会在 PowerShell 层失败（报 head 不是 cmdlet、At line:1 char:N）。
+E2. 路径用 POSIX 形式（/c/Users/...、/e/PostgreSQL/bin/psql.exe）。可用命令：git curl sed awk grep find head tail uniq xargs tee unzip ssh openssl python node nslookup base64 md5sum sha256sum；未装：rg jq dig nmap gobuster ffuf sqlmap python3（搜索用 grep -rn，JSON 用 python -c，DNS 用 nslookup）。
+E3. 长脚本先 Write 落盘再 E:\Git\bin\bash.exe -lc 'bash /c/.../x.sh'，不要把 heredoc 塞进一条命令；输出过大先重定向落盘再用 head -n / grep 读。
 
 【本类站点（通用，按层级套用）】
 层级判定：单站售卖 / 订阅制 / 白牌分站与分销 / 多协议节点池（vmess、vless、ss、trojan、clash）；先判定层级与计费归属，再选面。
@@ -97,6 +107,11 @@ SELECT $n$手机号 / 邮箱接码 · 满血标准$n$, 'ful-sms-mail', $d$满血
 9. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
 10. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
 
+【执行环境（本机 Windows + Git Bash，强制）】
+E1. 外层执行器是 PowerShell：每条命令都写成 E:\Git\bin\bash.exe -lc '<命令>'，管道与 && 写在引号内。直接写 head / grep / dig / $VAR / ~/路径 会在 PowerShell 层失败（报 head 不是 cmdlet、At line:1 char:N）。
+E2. 路径用 POSIX 形式（/c/Users/...、/e/PostgreSQL/bin/psql.exe）。可用命令：git curl sed awk grep find head tail uniq xargs tee unzip ssh openssl python node nslookup base64 md5sum sha256sum；未装：rg jq dig nmap gobuster ffuf sqlmap python3（搜索用 grep -rn，JSON 用 python -c，DNS 用 nslookup）。
+E3. 长脚本先 Write 落盘再 E:\Git\bin\bash.exe -lc 'bash /c/.../x.sh'，不要把 heredoc 塞进一条命令；输出过大先重定向落盘再用 head -n / grep 读。
+
 【本类站点（通用，按层级套用）】
 层级判定：公开接码池 / 私有号池 / API 售卖 / 多租户分发；先判定「谁能看到哪条短信」的数据边界，再选面。
 高价值面（按价值排序，核心是读他人验证码）：
@@ -129,6 +144,11 @@ SELECT $n$卡网 / 号池 · 满血标准$n$, 'ful-cardpool', $d$满血标准运
 8. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
 9. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
 10. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
+
+【执行环境（本机 Windows + Git Bash，强制）】
+E1. 外层执行器是 PowerShell：每条命令都写成 E:\Git\bin\bash.exe -lc '<命令>'，管道与 && 写在引号内。直接写 head / grep / dig / $VAR / ~/路径 会在 PowerShell 层失败（报 head 不是 cmdlet、At line:1 char:N）。
+E2. 路径用 POSIX 形式（/c/Users/...、/e/PostgreSQL/bin/psql.exe）。可用命令：git curl sed awk grep find head tail uniq xargs tee unzip ssh openssl python node nslookup base64 md5sum sha256sum；未装：rg jq dig nmap gobuster ffuf sqlmap python3（搜索用 grep -rn，JSON 用 python -c，DNS 用 nslookup）。
+E3. 长脚本先 Write 落盘再 E:\Git\bin\bash.exe -lc 'bash /c/.../x.sh'，不要把 heredoc 塞进一条命令；输出过大先重定向落盘再用 head -n / grep 读。
 
 【本类站点（通用，按层级套用）】
 层级判定：单卡网 / 多供应商聚合 / 分销分站 / 卡密批发；先判定「卡密与订单属于谁」的数据边界，再选面。
