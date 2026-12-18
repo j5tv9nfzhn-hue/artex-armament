@@ -68,11 +68,17 @@ cp "C:/path/to/ARTEX/skills/browser-ctl/config.example.json" \
 # ③ 数据库：提示词 v2 + 可见性 + MCP 注册（读 config.json 拿连接串）
 python scripts/artex_arm.py db --artex-dir "C:/path/to/ARTEX"
 
+# ④ 任务模板：四类站点 × 满血标准（含任务分类，幂等 upsert）
+python scripts/gen_task_templates.py
+psql "$DSN" -f db/task-templates.sql
+
 # 校验
 python scripts/artex_arm.py verify --artex-dir "C:/path/to/ARTEX"
 ```
 
 启动 ARTEX 后日志应出现 `[mcp] browser-ctl 发现 42 个工具并已缓存`。细节与回滚见 [docs/install.md](docs/install.md)。
+
+建任务时选对应类别的模板，描述、目标、任务分类会一起带入。满血门槛写在模板正文里：技能按面加载、browser-ctl 强制取证、baseline/proof 成对、槽位标签与 `[交接]`、验证与扩面并行。跑完用 [db/audit-queries.sql](db/audit-queries.sql) 量 TTFF / 首条 fact / 清单技能命中 / 首个 finding。
 
 ## 六、目录结构
 
@@ -85,14 +91,20 @@ artex-skills/
 │   ├── discipline/                         # 纪律层：finding-gate / proof-first / scope-check
 │   └── synthesis/                          # 合成层：chain-synth / weaponize
 ├── prompts/                                # planner v2 / worker v2 的追加段（源文件）
-├── db/apply.sql                            # 幂等：提示词 + 可见性（由脚本生成）
+├── db/
+│   ├── apply.sql                           # 幂等：提示词 + 可见性（由脚本生成）
+│   ├── task-templates.sql                  # 幂等：四类站点的满血模板 + 任务分类（由脚本生成）
+│   └── audit-queries.sql                   # 只读：武装生效审计（TTFF / fact / 技能 / finding）
 ├── scripts/
 │   ├── artex_arm.py                        # install / db / verify
-│   └── gen_apply_sql.py                    # prompts/*.md → db/apply.sql
+│   ├── gen_apply_sql.py                    # prompts/*.md → db/apply.sql
+│   └── gen_task_templates.py               # CORE + 四类面 → db/task-templates.sql
 ├── docs/
 │   ├── armament-model.md                   # TTW / ACD 定义与测量 SQL
 │   ├── catalog.md                          # 技能目录与可见性矩阵
 │   ├── prompt-hardening.md                 # 提示词 v2 的规则、版本与回滚
+│   ├── effectiveness-audit.md              # 一次真实运行的生效审计
+│   ├── reference-review.md                 # 三个社区包的评估与取舍
 │   ├── install.md                          # 安装、验证、卸载
 │   └── demos/                              # auto-task-dispatch 与 browser-ctl 的详解
 └── README.md
@@ -111,12 +123,14 @@ artex-skills/
 - [武装模型：TTW 与 ACD](docs/armament-model.md)
 - [技能目录与可见性矩阵](docs/catalog.md)
 - [提示词加固：planner v2 / worker v2](docs/prompt-hardening.md)
+- [生效审计：一次真实运行的实测](docs/effectiveness-audit.md)
+- [参考文献评估：三个社区包与取舍](docs/reference-review.md)
 - [安装、验证与卸载](docs/install.md)
 - [auto-task-dispatch 详解](docs/demos/auto-task-dispatch-demo.md)
 - [browser-ctl 详解](docs/demos/browser-ctl-demo.md)
 
 ## 九、来源与免责
 
-`auto-task-dispatch` 与 `browser-ctl` 为本仓库原有技能；`hunt` / `discipline` / `synthesis` 三组与提示词 v2 为新增，方法论参考了 `claude-red`、`Claude-BugHunter` 等公开红队技能包，但**未直接搬运**：所有技能按 ARTEX 的工具面与图谱模型重写，正文控制在 2–10 KB。
+`auto-task-dispatch` 与 `browser-ctl` 为本仓库原有技能；`hunt` / `discipline` / `synthesis` 三组与提示词 v2 为新增，方法论参考了 `claude-red`、`Claude-BugHunter` 等公开红队技能包，但**未直接搬运**：所有技能按 ARTEX 的工具面与图谱模型重写，正文控制在 2–10 KB。对照与取舍见 [docs/reference-review.md](docs/reference-review.md)。
 
 本仓库内容仅用于**已获授权的安全测试、红队演练、研究与防御**。使用者需自行确保对目标拥有合法授权，并遵守当地法律法规。作者不对任何未授权或非法使用承担责任。
