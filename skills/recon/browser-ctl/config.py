@@ -21,6 +21,7 @@ DEFAULTS: Dict[str, Any] = {
     "connect_mode": "auto",
     "debug_addr": "127.0.0.1:9222",
     "challenge_wait_s": 20,
+    "idle_close_s": 600,
     "auto_show_on_challenge": True,
     "chrome_path": "",
     "local_port": 0,
@@ -110,6 +111,7 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
     cfg["max_tabs"] = _as_int(cfg.get("max_tabs"), 10)
     cfg["start_fail_threshold"] = _as_int(cfg.get("start_fail_threshold"), 3)
     cfg["challenge_wait_s"] = _as_int(cfg.get("challenge_wait_s"), 20)
+    cfg["idle_close_s"] = _as_int(cfg.get("idle_close_s"), 600)
     cfg["connect_mode"] = str(cfg.get("connect_mode") or "launch").strip().lower()
     if cfg["connect_mode"] not in ("launch", "attach", "auto"):
         cfg["connect_mode"] = "launch"

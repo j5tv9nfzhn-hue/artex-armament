@@ -71,6 +71,7 @@ python cmd\probe.py
 | `debug_addr` | `127.0.0.1:9222` | attach 目标；由 `cmd/open_debug_chrome.py` 起的有头 Chrome 提供 |
 | `challenge_wait_s` | `20` | 导航命中 CF 挑战时最多等多少秒自行通过 |
 | `auto_show_on_challenge` | `true` | 命中挑战先把窗口还原到桌面（Turnstile 要真实出帧与点击） |
+| `idle_close_s` | `600` | 浏览器空闲多少秒后自动回收；`0` = 关闭。自己启动的连进程一起收，attach 的只断开 |
 | `chrome_path` | 空 | 留空自动找本机 Chrome/Edge |
 | `local_port` | `0` | 0 = 每次挑空闲调试端口 |
 | `unique_profile` | `true` | 每次起独立临时 profile，不碰日常 Chrome 用户数据 |

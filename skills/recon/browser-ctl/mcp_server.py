@@ -582,6 +582,7 @@ def call_tool(name: str, args: Dict) -> Dict:
     fn = DISPATCH.get(name)
     if fn is None:
         raise RuntimeError(f"未知工具 {name}")
+    bs.touch()  # 空闲回收以“最后一次工具调用”为准
     result = fn(args or {})
     return {
         "content": [{"type": "text", "text": _render(name, result)}],

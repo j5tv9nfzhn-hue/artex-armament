@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import atexit
 import gc
 import os
 import socket
@@ -46,6 +47,64 @@ if os.name == "nt":
 
 _tls = threading.local()
 _cfg: Dict = {}
+
+# 模块级登记表：线程本地变量只有创建它的线程看得见，回收线程与退出钩子看不到，
+# 所以这里再存一份。任何“这个浏览器还活着吗 / 它多久没动过”的判断都读这张表。
+_SESSION: Dict = {
+    "browser": None,
+    "page": None,
+    "attached": False,
+    "last_active": time.time(),
+    "guard_stop": None,
+}
+_reaper_lock = threading.Lock()
+_reaper_started = False
+
+# 空闲回收的检查间隔（秒）：粒度不需要很细，但也不能太粗，否则“空闲”会拖很久才收
+REAPER_TICK_S = 10.0
+
+
+def touch() -> None:
+    """每次工具调用都记一次活跃时间；空闲回收以它为准。"""
+    _SESSION["last_active"] = time.time()
+
+
+def idle_for() -> float:
+    return max(0.0, time.time() - float(_SESSION.get("last_active") or 0))
+
+
+def idle_close_s() -> int:
+    try:
+        return int(cfg().get("idle_close_s", 600) or 0)
+    except (TypeError, ValueError):
+        return 600
+
+
+def _ensure_reaper() -> None:
+    """起一个后台线程：浏览器空闲超过 idle_close_s 就回收。
+
+    自己启动的浏览器连进程一起收；attach 的外部 Chrome 只断开连接，绝不杀进程。
+    """
+    global _reaper_started
+    with _reaper_lock:
+        if _reaper_started:
+            return
+        _reaper_started = True
+
+    def _loop():
+        while True:
+            time.sleep(REAPER_TICK_S)
+            try:
+                limit = idle_close_s()
+                if limit <= 0 or active_browser() is None:
+                    continue
+                if idle_for() >= limit:
+                    log(f"[*] 浏览器空闲 {int(idle_for())}s ≥ idle_close_s={limit}，回收（attach 只断开连接）")
+                    stop_browser()
+            except Exception as exc:  # noqa: BLE001
+                log(f"[debug] 空闲回收线程异常（继续运行）：{exc}")
+
+    threading.Thread(target=_loop, name="artex-browser-idle-reaper", daemon=True).start()
 _log: Optional[Callable[[str], None]] = None
 _start_fail_lock = threading.Lock()
 _start_fail_streak = 0
@@ -107,16 +166,28 @@ def _threshold() -> int:
 
 
 def active_browser():
-    return getattr(_tls, "browser", None)
+    current = getattr(_tls, "browser", None)
+    shared = _SESSION.get("browser")
+    if current is not None and current is not shared:
+        # 已经被回收（别的线程收的），把本线程的陈旧引用也清掉
+        _tls.browser = None
+        _tls.page = None
+        current = None
+    return current if current is not None else shared
 
 
 def active_page():
-    return getattr(_tls, "page", None)
+    current = getattr(_tls, "page", None)
+    return current if current is not None else _SESSION.get("page")
 
 
 def set_browser_session(browser_obj=None, page_obj=None) -> None:
     _tls.browser = browser_obj
     _tls.page = page_obj
+    _SESSION["browser"] = browser_obj
+    _SESSION["page"] = page_obj
+    if browser_obj is None:
+        _SESSION["attached"] = False
 
 
 class _SessionProxy:
@@ -214,7 +285,10 @@ def attach_browser(addr: Optional[str] = None) -> Tuple[object, object]:
     _tls.attached = True
     _tls.debug_addr = target
     _tls.started_at = time.time()
+    _SESSION["attached"] = True
+    touch()
     _note_start_success()
+    _ensure_reaper()
     log(f"[*] 已 attach 到外部 Chrome：{target}（{info.get('Browser', '?')}）")
     return browser_obj, page_obj
 
@@ -389,11 +463,15 @@ def _hide_windows(pids: set) -> int:
 
 
 def _stop_guard() -> None:
-    stop_event = getattr(_tls, "guard_stop", None)
-    if stop_event is not None:
-        stop_event.set()
+    for event in (getattr(_tls, "guard_stop", None), _SESSION.get("guard_stop")):
+        if event is not None:
+            try:
+                event.set()
+            except Exception:  # noqa: BLE001
+                pass
     _tls.guard_stop = None
     _tls.guard_thread = None
+    _SESSION["guard_stop"] = None
 
 
 def _start_guard(browser_obj) -> None:
@@ -411,6 +489,7 @@ def _start_guard(browser_obj) -> None:
 
     stop_event = threading.Event()
     _tls.guard_stop = stop_event
+    _SESSION["guard_stop"] = stop_event
     known: set = set()
 
     def _apply():
@@ -470,6 +549,8 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
                 _start_guard(browser_obj)
             _note_start_success()
             _tls.started_at = time.time()
+            touch()
+            _ensure_reaper()
             _tls.start_attempt = attempt
             log(f"[debug] 浏览器就绪（第 {attempt} 次尝试，端口={getattr(_tls, 'debug_port', '?')}）")
             return browser_obj, page_obj
@@ -493,10 +574,11 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
 
 def stop_browser(del_data: bool = True) -> None:
     _stop_guard()
-    attached = bool(getattr(_tls, "attached", False))
+    attached = bool(getattr(_tls, "attached", False) or _SESSION.get("attached"))
     current = active_browser()
     set_browser_session(None, None)
     _tls.attached = False
+    _SESSION["attached"] = False
     if current is None:
         return
     if attached:
@@ -563,6 +645,17 @@ def list_tabs() -> List[Dict[str, str]]:
     return out
 
 
+def _shutdown_hook() -> None:
+    try:
+        if active_browser() is not None:
+            stop_browser()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+atexit.register(_shutdown_hook)
+
+
 def runtime_info() -> Dict:
     browser_obj = active_browser()
     return {
@@ -577,6 +670,8 @@ def runtime_info() -> Dict:
         "debug_port": getattr(_tls, "debug_port", 0),
         "start_fail_streak": get_start_fail_streak(),
         "engine": cfg().get("engine", "chrome"),
+        "idle_close_s": idle_close_s(),
+        "idle_for_s": round(idle_for(), 1),
         "headless": bool(cfg().get("headless")),
         "proxy": str(cfg().get("proxy") or ""),
     }

@@ -8,6 +8,8 @@
   "_comment_challenge": "challenge_wait_s: 导航命中 CF 挑战时最多等多少秒让它自行通过；auto_show_on_challenge: 命中挑战先把窗口还原到桌面（Turnstile 需要真实出帧与点击）。",
   "challenge_wait_s": 20,
   "auto_show_on_challenge": true,
+  "_comment_idle": "idle_close_s: 浏览器空闲多少秒后自动回收（0 = 关闭自动回收）。自己启动的内核连进程一起收，attach 的外部 Chrome 只断开连接、不杀进程；MCP 服务器退出时也会兜底清理自己启动的内核。",
+  "idle_close_s": 600,
   "_comment_chrome": "chrome_path 留空 = 自动找本机 Chrome（本机为 C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe）。local_port=0 表示自动挑空闲端口；unique_profile=true 每次起独立临时 profile，绝不碰你日常使用的 Chrome 用户数据。",
   "chrome_path": "",
   "local_port": 0,

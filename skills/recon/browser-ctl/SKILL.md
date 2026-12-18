@@ -100,6 +100,13 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 - `browser_challenge {wait_s}` 等挑战自行通过（托管挑战常见 5–20 秒），返回 `cleared` / `needs_human` / `timed_out`；
 - `needs_human: true` 就该把窗口摆到桌面上，等人点一下，然后把这条写进 fact 交接给下一环，不要空转重试。
 
+### 空闲回收（别让浏览器在后台挂着）
+
+- 空闲超过 `idle_close_s`（默认 600 秒）自动回收：**自己启动的内核连进程一起收**，attach 的外部 Chrome **只断开连接、不杀进程**；
+- 每次工具调用都会刷新活跃时间，所以任务在跑时不会误收；
+- MCP 服务器退出（ARTEX 重启/崩溃）时也会兜底关掉自己启动的内核；
+- 想立刻收：`browser_close`；想关掉自动回收：`idle_close_s: 0`。
+
 ### 4) 什么情况该换路
 
 | 现象 | 处理 |
