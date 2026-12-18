@@ -24,7 +24,7 @@
 
 两者的定义、口径与测量 SQL 见 [docs/armament-model.md](docs/armament-model.md)。
 
-## 三、为什么是 11 个技能，不是 87 个
+## 三、为什么是 13 个技能，不是 87 个
 
 ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingChars = 8000`、`maxSkillDescChars = 500`。所有可见技能的「名字 + 描述」常驻在 `Skill` 工具提示里，超预算后**后续技能会降级成只有名字**，模型反而选不准。
 
@@ -34,7 +34,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里，本机没有
 - 技能正文是最高优先级指令，第三方内容能改写 agent 行为（绕过 guard、诱导越界）
 
-所以本仓库只保留 11 个**ARTEX 原生**技能：用 ARTEX 的工具名与图谱语义重写，11 个全可见时 listing 只占 **1,721 / 8,000 字符（21%）**，留 4 倍余量。
+所以本仓库只保留 13 个**ARTEX 原生**技能：用 ARTEX 的工具名与图谱语义重写，11 个全可见时 listing 只占 **1,721 / 8,000 字符（21%）**，留 4 倍余量。
 
 ## 四、技能一览
 

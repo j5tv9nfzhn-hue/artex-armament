@@ -1,6 +1,6 @@
 # 技能目录
 
-12 个技能，按「面 / 清单 / 纪律 / 合成 / 编排」分组。仓库内按目录分组只为可读性；安装时全部**摊平**到 `<ARTEX>/skills/<name>/`，因为 ARTEX 只扫描一层子目录，且用目录名匹配可见性。
+13 个技能，按「面 / 清单 / 纪律 / 合成 / 编排」分组。仓库内按目录分组只为可读性；安装时全部**摊平**到 `<ARTEX>/skills/<name>/`，因为 ARTEX 只扫描一层子目录，且用目录名匹配可见性。
 
 ## 一、技能清单
 
@@ -15,11 +15,12 @@
 | discipline | `finding-gate` | 3,558 | 163 | 裁决 | 四问 + PASS/CHAIN-REQUIRED/DOWNGRADE/KILL，无证据不许报 |
 | discipline | `proof-first` | 2,804 | 114 | TTV→TTP | 先命名成功条件、跟完 3xx、终态断言、三次法则 |
 | discipline | `scope-check` | 2,436 | 125 | 边界 | 发前查范围、破坏性红绿灯、限量退避、脱敏 |
+| hunt | `cred-hunt` | 5,269 | 118 | 高风险 | 服务端密钥与凭证泄露：sk-/AKIA/base_url、云凭证，含最小成本验证与计费影响证明 |
 | discipline | `gitbash-env` | 2,770 | 118 | 环境 | Windows 下命令走 `E:\Git\bin\bash.exe -lc`、POSIX 路径、可用/未装工具清单与报错对照 |
 | synthesis | `chain-synth` | 3,132 | 117 | ACD | 槽位模型、缺口意图、交接段、攻击路径输出 |
 | synthesis | `weaponize` | 3,015 | 99 | TTP | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复 |
 
-正文 2.2–10 KB，描述全部 ≤ 223 字符（上限 500）。**11 个全部可见时 listing = 1,721 / 8,000 字符（21%）**，留 4 倍余量。
+正文 2.2–10 KB，描述全部 ≤ 223 字符（上限 500）。**13 个全部可见时 listing ≈ 2,000+ / 8,000 字符（约 25%）**，留 4 倍余量。
 
 ## 二、可见性矩阵（`agent_skill_visibility`）
 
@@ -31,6 +32,7 @@
 | hidden-surface | | ✓ | ✓ | ✓ | ✓ | | |
 | auth-bypass | | ✓ | ✓ | ✓ | ✓ | | |
 | business-logic | | ✓ | ✓ | ✓ | ✓ | | |
+| cred-hunt | | ✓ | ✓ | ✓ | ✓ | | ✓ |
 | finding-gate | | ✓ | ✓ | ✓ | ✓ | | ✓ |
 | proof-first | | | ✓ | ✓ | ✓ | | ✓ |
 | scope-check | ✓ | ✓ | ✓ | ✓ | ✓ | | |

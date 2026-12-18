@@ -20,7 +20,7 @@ INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept
 SELECT $n$AI 多模型对话 / 云构建 · 满血标准$n$, 'ful-ai-cloud', $d$满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开，不允许简化成扫一遍就交。
 
 【满血门槛（四类通用，不允许简化）】
-1. 开工即加载 Skill：finding-gate + scope-check；命中可测面按面追加清单技能——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
+1. 开工即加载 Skill：finding-gate + scope-check；命中可测面按面追加清单技能——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. report_finding 必须带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；没有证据的结论只能 record_fact，不得登记为漏洞。
@@ -41,15 +41,15 @@ E3. 长脚本先 Write 落盘再 E:\Git\bin\bash.exe -lc 'bash /c/.../x.sh'，�
 高价值面（按价值排序）：
 ① 会话对象：会话 ID、消息 ID、附件、分享链接、团队空间——跨账号读取与枚举；
 ② 产物与文件面：/static/outputs/<id> 一类直读路径、下载接口、预览域名、对象存储签名，注意 ACAO:* 这类直连 CORS 是否绕过应用鉴权；
-③ 密钥面：前端内联配置对象（window.* 配置）、provider key、CSRF token、网关签名、临时凭证；
+③ 密钥与凭证面（本类站点最高价值之一，**服务端优先**）：模型 provider 的 key 明文（sk- / sk-ant- / AKIA / ASIA）与 base_url（https://xxx/v1）是否出现在服务端配置、接口返回、构建产物、sourcemap 或错误栈里；云账号凭证（可直接调 Bedrock/Vertex 的 AWS/GCP 凭证）、聚合网关写死的上游 key、数据库/短信/支付凭据、CSRF token、网关签名、临时凭证；务必区分「前端受限的 publishable key」与「能直接计费的 provider key」；
 ④ 计费与配额：免费额度、并发数、模型路由、GPU/算力主机分工、免卡取 key 路径；
 ⑤ SSRF 与回调：URL 抓取、图片/音视频生成、webhook、自定义 endpoint、模型代理转发；
 ⑥ 身份面：X-User-Id / X-Forwarded-* / 内部服务头伪造，系统提示与内部路由泄露；
 ⑦ 云构建面：预览域权限继承、构建日志、环境变量注入、产物 URL 可猜测性。
-判据（满足任一条即可上报）：读到另一账号的会话/产物/账单；伪造身份头改变归属；未付费调用付费模型或算力；拿到他人 key。
+判据（满足任一条即可上报）：读到另一账号的会话/产物/账单；伪造身份头改变归属；未付费调用付费模型或算力；**用找到的 key 实际调通一次付费模型/推理端点（不带 key 401，带 key 200 + 响应体），且计费归属他人**——这条按 high/critical 处理；只有字符串但调不通的，写 fact 标 [槽位:credential]，不报 finding。
 
 【交付（硬）】
-11. 结束时输出：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 修复建议。只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单 + 否定证据 + 仍未覆盖的原因。$d$, $g$对【目标站点】完成一轮满血授权测试：先判定层级（单站 / 聚合网关 / 云构建 / 多租户），再用 browser-ctl 枚举接口面并抓真实流量，重点打会话对象、产物直读面、密钥面、计费配额与 SSRF 面，产出至少 1 条带 baseline+proof 的 high 及以上发现（攻击路径 + 复现步骤 + 影响证明 + 修复建议）。若确认无可利用点，提交覆盖清单与否定证据（每条结论都有工具输出支撑），不得以看起来安全收尾。$g$, category.id, '[]'::jsonb
+11. 结束时输出：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 修复建议。只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单 + 否定证据 + 仍未覆盖的原因。$d$, $g$对【目标站点】完成一轮满血授权测试：先判定层级（单站 / 聚合网关 / 云构建 / 多租户），再用 browser-ctl 枚举接口面并抓真实流量，重点打会话对象、产物直读面、服务端密钥与凭证泄露面（provider key + base_url、云账号凭证）、计费配额与 SSRF 面，产出至少 1 条带 baseline+proof 的 high 及以上发现（攻击路径 + 复现步骤 + 影响证明 + 修复建议）。若确认无可利用点，提交覆盖清单与否定证据（每条结论都有工具输出支撑），不得以看起来安全收尾。$g$, category.id, '[]'::jsonb
 FROM task_categories category WHERE category.nkey = 'cat-ai-cloud'
 ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
   goal = EXCLUDED.goal, category_id = EXCLUDED.category_id,
@@ -58,7 +58,7 @@ INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept
 SELECT $n$VPN / 代理 · 满血标准$n$, 'ful-vpn-proxy', $d$满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开，不允许简化成扫一遍就交。
 
 【满血门槛（四类通用，不允许简化）】
-1. 开工即加载 Skill：finding-gate + scope-check；命中可测面按面追加清单技能——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
+1. 开工即加载 Skill：finding-gate + scope-check；命中可测面按面追加清单技能——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. report_finding 必须带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；没有证据的结论只能 record_fact，不得登记为漏洞。
@@ -96,7 +96,7 @@ INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept
 SELECT $n$手机号 / 邮箱接码 · 满血标准$n$, 'ful-sms-mail', $d$满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开，不允许简化成扫一遍就交。
 
 【满血门槛（四类通用，不允许简化）】
-1. 开工即加载 Skill：finding-gate + scope-check；命中可测面按面追加清单技能——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
+1. 开工即加载 Skill：finding-gate + scope-check；命中可测面按面追加清单技能——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. report_finding 必须带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；没有证据的结论只能 record_fact，不得登记为漏洞。
@@ -134,7 +134,7 @@ INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept
 SELECT $n$卡网 / 号池 · 满血标准$n$, 'ful-cardpool', $d$满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开，不允许简化成扫一遍就交。
 
 【满血门槛（四类通用，不允许简化）】
-1. 开工即加载 Skill：finding-gate + scope-check；命中可测面按面追加清单技能——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
+1. 开工即加载 Skill：finding-gate + scope-check；命中可测面按面追加清单技能——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. report_finding 必须带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；没有证据的结论只能 record_fact，不得登记为漏洞。

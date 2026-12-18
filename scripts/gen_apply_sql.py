@@ -30,6 +30,7 @@ VISIBILITY = [
     ("hidden-surface", ["worker", "auto", "pentest", "mainagent"]),
     ("auth-bypass", ["worker", "auto", "pentest", "mainagent"]),
     ("business-logic", ["worker", "auto", "pentest", "mainagent"]),
+    ("cred-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("finding-gate", ["mainagent", "worker", "auto", "pentest", "retester"]),
     ("proof-first", ["worker", "auto", "pentest", "retester"]),
     ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
