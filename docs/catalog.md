@@ -34,7 +34,7 @@
 | proof-first | | | ✓ | ✓ | ✓ | | ✓ |
 | scope-check | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | chain-synth | ✓ | ✓ | | ✓ | ✓ | | |
-| weaponize | | | ✓ | ✓ | ✓ | ✓ | |
+| weaponize | | | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 设计依据：
 
@@ -42,6 +42,7 @@
 - **worker / pentest / auto** 拿清单层与执行层
 - **retester** 只拿「怎么证明成立/不成立」相关的 `finding-gate` + `proof-first` + `idor-hunt`
 - **reporter** 只拿 `weaponize`（它写报告，需要证明包结构）
+- **retester** 除了裁决类，还拿 `weaponize`——复核修复时需要可重放的证明包
 
 ## 三、与 MCP 的关系
 
@@ -50,6 +51,16 @@
 - 技能目录内是 Python 实现（`mcp_server.py`），暴露 42 个 `browser_*` 工具，调用前缀 `mcp__browser-ctl__`
 - 注册在 `mcp_servers`：`transport=stdio`、`command=python`、`args=["<ARTEX>/skills/browser-ctl/mcp_server.py"]`
 - 技能 front matter 声明 `mcps: browser-ctl`，ARTEX 加载该技能时会解锁这些工具；同时 `agent_visibility` 让它们对 agent 直接可见（两条路都通，任一条生效即可）
+
+MCP 的 agent 绑定比技能更窄，只给真正要浏览器的 5 个：
+
+| agent | browser-ctl |
+| --- | :-: |
+| worker / auto / pentest / mainagent / retester | ✓ |
+| planner | ✗（提示词明确禁止 planner 自行探测，给它浏览器工具等于放开越权探测） |
+| goals / reporter | ✗（不需要） |
+
+安装脚本会写入这 5 行，并删除其余 agent 上残留的 browser-ctl 绑定，保证重装后仍然收敛。
 
 ## 四、安装映射
 

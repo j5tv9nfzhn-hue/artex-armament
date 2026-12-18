@@ -147,7 +147,8 @@ SELECT a.id, v.skill, true
         ('weaponize', 'worker'),
         ('weaponize', 'auto'),
         ('weaponize', 'pentest'),
-        ('weaponize', 'reporter')
+        ('weaponize', 'reporter'),
+        ('weaponize', 'retester')
        ) AS v(skill, agent_key)
   JOIN agents a ON a.key = v.agent_key
 ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;

@@ -34,7 +34,7 @@ VISIBILITY = [
     ("proof-first", ["worker", "auto", "pentest", "retester"]),
     ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
     ("chain-synth", ["planner", "mainagent", "auto", "pentest"]),
-    ("weaponize", ["worker", "auto", "pentest", "reporter"]),
+    ("weaponize", ["worker", "auto", "pentest", "reporter", "retester"]),
 ]
 
 

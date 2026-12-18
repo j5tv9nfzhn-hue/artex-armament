@@ -158,10 +158,18 @@ ON CONFLICT (name) DO UPDATE
    SET transport = EXCLUDED.transport, command = EXCLUDED.command,
        args = EXCLUDED.args, enabled = true, updated_at = now();
 
+-- 只给真正要用浏览器的 agent：planner 的提示词禁止自行探测，goals/reporter 不需要浏览器
 INSERT INTO agent_visibility (agent_id, resource_kind, resource_id, mcp_tool_name, enabled)
 SELECT a.id, 'mcp', m.id, '', true FROM agents a CROSS JOIN mcp_servers m
  WHERE m.name = 'browser-ctl'
+   AND a.key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester')
 ON CONFLICT (agent_id, resource_kind, resource_id, mcp_tool_name) DO UPDATE SET enabled = true;
+
+DELETE FROM agent_visibility v
+ USING mcp_servers m, agents a
+ WHERE v.resource_kind = 'mcp' AND v.resource_id = m.id AND m.name = 'browser-ctl'
+   AND v.agent_id = a.id
+   AND a.key NOT IN ('worker', 'auto', 'pentest', 'mainagent', 'retester');
 """
     psql = _find_psql(args.psql)
     env = dict(os.environ, PGCLIENTENCODING="UTF8")
