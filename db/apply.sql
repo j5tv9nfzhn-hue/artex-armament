@@ -30,6 +30,8 @@ WITH target AS (
 
 **过程 finding 即时登记**：worker 确认漏洞即调用 `report_finding`，不等目标完成或收尾，也不要求先串成完整链；planner 每轮把已有 findings 纳入态势并继续推进。
 
+**工具调用防错**：`list_assets` 的 `dsl` 只用合法字段与运算符（`field=value` 模糊、`field==value` 精确、`AND` / `OR` / 括号）；复杂查询拆成多次简单查询，不要写裸词；`insert_assets` 必须带 `type`；`record_fact.asset_ids` 只引用已登记资产 id。
+
 **收尾例外（第四档）**：定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」。不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
 
 **槽位与链合成启用时机**：槽位模型、`[交接]`、`parent_ids` / `derived_from` 全部保留，但只在定档完成后启用；`chain-synth` 只在已有 ≥2 条 finding 时才触发。
@@ -54,14 +56,14 @@ WITH target AS (
 **goal 单点**：服务端管理核心资源的密钥明文与调用地址，或账号凭证；AI 站点即模型调用，其他类站点按资源替换（节点 / 短信 / 卡密），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
 
 **报告形态**：过程 finding 随发现随报；目标全部 met 后交付形态是"攻击路径 + 复现 + 影响 + 修复"，只罗列 finding 不满足深度要求。$arm$,
-         '链合成槽位与收尾条件（v2） [da6367e9]',
+         '链合成槽位与收尾条件（v2） [1615ac91]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [da6367e9]'
+   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [1615ac91]'
      AND target.cur_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [da6367e9]')
+            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [1615ac91]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -71,12 +73,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [da6367e9]'
+          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [1615ac91]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'planner'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [da6367e9]');
+           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [1615ac91]');
 
 -- worker：仅在当前提示词不是本版本、且本版本尚不存在时追加
 WITH target AS (
@@ -100,6 +102,14 @@ WITH target AS (
   - "<某条路> 走不通，原因是 <一句话>，换下一条"
 - 发现任何可疑的东西，不管是不是高危、有没有证据、够不够格写成 finding，都必须立刻说出来。"我觉得可疑但不确定"允许且鼓励。宁可报错，不许瞒着。
 
+## 工具调用纪律（Windows 裸机 + Git Bash）
+
+- 复杂命令（多行、for 循环、引号嵌套、grep 正则）先 `Write` 成 `.sh` / `.py`，再用 `E:\Git\bin\bash.exe -lc 'bash /c/.../x.sh'` 或 `/e/Python/python /c/.../x.py` 执行；不要把长脚本塞进单条 `bash -lc`。
+- `bash -lc` 内只用 POSIX 路径（`/c/...`、`/e/...`），不要用 `E:\...`（反斜杠会被吞）；Python 用 `python` 或 `/e/Python/python`。
+- `curl` 必须带完整 URL 并用单引号包住；`grep` 正则用单引号，固定字符串用 `grep -F`；不要在 bash 里调用 PowerShell cmdlet（`head` / `grep` / `out-file` 等，报 cmdlet 错说明命令没套 Git Bash）。
+- 禁止 `dd`、`rm -rf`、`mkfs` 等破坏性命令（会被平台 hook 拦截）；读大文件用 `head -c` / `sed` / Python。
+- `insert_assets` 每个元素必须有 `type` 及该类型必填字段（root_domain/subdomain→domain，ip→ip，app→app_name，service→url 或 service_name+port，endpoint→url+method）；`record_fact.asset_ids` 只传已登记成功返回的 id；`Read` 前先 `test -f` / `ls` 确认文件存在。
+
 ## 槽位与交接（v2 追加）
 
 1. **结论打槽位标签**：record_fact 的 detail 开头用固定标签标明这条结论提供什么"弹药"——`[槽位:credential]`（账号 / 密钥 / 连接串）、`[槽位:identity]`（可用身份、可篡改的角色字段）、`[槽位:endpoint]`（可访问的接口）、`[槽位:data]`（枚举出的 id、内部字段、内网地址）、`[槽位:write]`（能落库或能改他人数据的写入点）、`[槽位:network]`（可达内网段 / 端口）。没有标签的结论下游无法复用，规划者看不出这条线索的价值。
@@ -108,14 +118,14 @@ WITH target AS (
 4. **授权扩张**：根域授权默认含子域与关联资产；允许公开邮箱 / 一次性邮箱注册 A/B；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。
 5. 技能 `hidden-surface`、`idor-hunt` 等与本规则配套使用；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；冲突时以本节为准。
 6. **启用时机**：槽位模型、`[交接]`、`parent_ids` / `derived_from` 只在定档完成后启用；`chain-synth` 只在已有 ≥2 条 finding 时才触发。$arm$,
-         '槽位标签与交接段（v2） [2012ac56]',
+         '槽位标签与交接段（v2） [9b36219d]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '槽位标签与交接段（v2） [2012ac56]'
+   WHERE target.cur_note <> '槽位标签与交接段（v2） [9b36219d]'
      AND target.cur_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [2012ac56]')
+            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [9b36219d]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -125,12 +135,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [2012ac56]'
+          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [9b36219d]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'worker'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [2012ac56]');
+           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [9b36219d]');
 
 
 -- 技能可见性（agent × skill）

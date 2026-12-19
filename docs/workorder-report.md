@@ -43,7 +43,16 @@
 - `scripts/gen_task_templates.py` 四套模板 rule 4/5/7：确认漏洞立即 `report_finding`；finding-gate 四问改为自检（不再依赖 worker 默认不可见的技能）；去掉「可测面标 CHAIN-REQUIRED」导致的只记 fact 倾向。
 - 重新生成 `db/apply.sql`、`db/task-templates.sql` 并应用到本机 ARTEX 数据库；未清理 `mcp_tools_cache`，保持 44 个工具。
 
-## 六、第 3 / 4 节确认
+## 六、实测纠偏：工具调用失败治理（不改 ARTEX 源码）
+
+根据 `activity` 表 `kind='tool_result'` 统计（任务 8 快照）：452 次工具结果、54 次失败（11.9%）；Bash 48/225（21.3%），insert_assets 2/9（22.2%），Write 1/101，record_fact 1/20，list_assets 1/10，Read 1/7。已在不改 ARTEX 源码、保持 Windows 裸机运行的前提下，把防错规则写入外部武装：
+
+- `prompts/worker-v2.md` 新增「工具调用纪律（Windows 裸机 + Git Bash）」：复杂命令先 Write 成 `.sh`/`.py` 再执行；bash 内只用 POSIX 路径；Python 用 `python` 或 `/e/Python/python`；`curl` 必带 URL；`grep` 正则用单引号；禁止 `dd`/`rm -rf`；`insert_assets` 必须带 `type` 及类型必填字段；`record_fact.asset_ids` 只传已登记 id；`Read` 前先确认文件存在。
+- `prompts/planner-v2.md` 新增「工具调用防错」：`list_assets` DSL 只用合法字段与运算符，复杂查询拆多次。
+- `scripts/gen_task_templates.py` 四套模板新增 rule 15，将同一纪律写入任务描述。
+- 重新生成 `db/apply.sql`、`db/task-templates.sql` 并应用到本机 ARTEX 数据库（不清理 `mcp_tools_cache`，保持 44 工具）。
+
+## 七、第 3 / 4 节确认
 
 - 未新增运行时检查器、钩子、状态表、门禁、验收表或运行时状态机。
 - 未以安全合规为由给攻击主线增加审批、弹窗、沙箱或二次校验。
