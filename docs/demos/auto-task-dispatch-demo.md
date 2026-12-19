@@ -52,7 +52,7 @@ chat.example.test-task-draft.md
 | 参数 | 值 | 说明 |
 |---|---|---|
 | `description` | 见下方模板 | 只含四件套 |
-| `goal` | `获取上游模型供应商 API Key 明文与调用地址` | 单点、可验证 |
+| `goal` | `获取服务端管理模型调用的密钥明文与调用地址，或账号凭证` | 单点、可验证 |
 | `seed_first_intent` | `false` | 复杂目标先规划 |
 | `plan_heartbeat_seconds` | `300` | 需要快反馈 |
 | `parent_ref` | 父任务 id（如有） | 建立父子关联 |
@@ -61,13 +61,15 @@ chat.example.test-task-draft.md
 ### description 示例（四件套）
 
 ```markdown
-对 chat.example.test（Web 主站 + API 网关 + 子域模型网关）获取上游模型供应商 API Key 明文与调用地址
+对 chat.example.test（Web 主站 + API 网关 + 子域模型网关）获取服务端管理模型调用的密钥明文与调用地址，或账号凭证
 
 【强制执行要求】
-1) 全局强制使用 CLAUDE RED SKILLS：每一轮规划与执行前先加载 claude-red 技能索引，按攻击面 Read 对应子技能（web/offensive-auth-bypass、api/offensive-api-security、web/offensive-ssrf、auth/offensive-jwt、cloud/offensive-cloud 等），严格按其步骤执行，不得跳过。
+1) 全局强制使用本仓库 SKILLS：每一轮规划与执行前先加载 `auto-task-dispatch`，按攻击面加载对应技能（`browser-ctl`、`idor-hunt`、`auth-bypass`、`hidden-surface`、`business-logic`、`cred-hunt`、`finding-gate`、`proof-first`、`scope-check`、`chain-synth`、`weaponize`），严格按其步骤执行，不得跳过。
 2) 允许并鼓励联网检索：学术论文、NVD API、GitHub Advisory（GHSA）、厂商通告、修复 commit/patch、npm/PyPI 版本元数据；用「组件 + 版本 → 受影响区间 → 利用条件」确认已知漏洞。注意：仅凭 banner / 版本字符串不判定受影响，须版本区间与行为双证。
 3) 以下对话/附件/落盘材料仅作提示参考，以实测为准，避免臆测与偏移。
-4) 直连异常时可选系统代理（海外 IP）。
+4) 授权范围：根域 chat.example.test 及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）均在授权内；允许公开邮箱 / 一次性邮箱注册 A/B 测试账号。
+5) 并发用满 worker：每轮优先派满 5 条意图（不足时至少 3 条，1 验证 + 1 扩面 + 1 高价值面），不要只派 1–2 条。
+6) 直连异常时可选系统代理（海外 IP）。
 
 【技术事实（已实测，供参考）】
 - 主站 Next.js（App Router）+ OpenAI 兼容网关 /v1/*，管理面板 /panel。
@@ -83,19 +85,19 @@ P3 SSRF：渠道测试、图片抓取、知识库外链抓取。
 P4 供应链：one-api / new-api 等组件的源码、默认配置与历史 CVE。
 
 【参考：低概率方向（避免重复投入）】
-前端硬编码 key、.env/.git/sourcemap、纯端口扫描、纯提示注入索要 key。
+纯端口扫描、纯提示注入索要 key；前端硬编码 key 仍要扫，但只作线索，必须验证服务端可用性。
 
 【参考材料（本机）】
 uploads/、recon/、*-briefing.md
 
 【产出要求】
-取得上游供应商 API Key 明文与调用地址（base_url/endpoint），按 CLAUDE-RED reporting 规范留证据与复现。
+取得服务端管理模型调用的密钥明文与调用地址（base_url/endpoint），或账号凭证；按 `weaponize` 五件套留证据与复现。
 ```
 
 ### goal
 
 ```text
-获取上游模型供应商 API Key 明文与调用地址
+获取服务端管理模型调用的密钥明文与调用地址，或账号凭证
 ```
 
 **不写**方法、范围、约束、验收标准。
@@ -106,7 +108,7 @@ uploads/、recon/、*-briefing.md
 
 planner 不直接打目标，它做：
 
-1. 加载 `claude-red` 索引，预选子技能池；
+1. 加载本仓库技能索引，按面预选子技能池；
 2. 把 description 拆成可证伪的路径图；
 3. 先过 Gate 0.5（组件 CVE 闸），再排业务面；
 4. 吐出第一批 intent。
@@ -115,10 +117,10 @@ planner 不直接打目标，它做：
 
 | # | intent | 目的 | 关联技能 |
 |---|---|---|---|
-| A1 | 识别 Next.js / 网关版本，检索 NVD/GHSA/修复 commit，确认受影响区间并做窗口内验证 | 组件 CVE 对照（P0） | recon + auth-bypass |
-| A2 | 枚举公开面与注册流程（`/api/status`、`/api/config`、sign-up） | 找鉴权模型与入口 | api-security |
+| A1 | 识别 Next.js / 网关版本，检索 NVD/GHSA/修复 commit，确认受影响区间并做窗口内验证 | 组件 CVE 对照（P0） | browser-ctl + auth-bypass |
+| A2 | 枚举公开面与注册流程（`/api/status`、`/api/config`、sign-up） | 找鉴权模型与入口 | browser-ctl + hidden-surface |
 | A3 | 管理端鉴权 / 越权 / mass-assignment | 直达 key 配置 | idor + auth |
-| A4 | 上游代理 / SSRF 面（渠道测试、图片抓取） | 拿 base_url / 内网 | ssrf |
+| A4 | 上游代理 / SSRF 面（渠道测试、图片抓取） | 拿 base_url / 内网 | browser-ctl + hidden-surface |
 | A5 | 供应链：组件源码、默认口令、默认 secret、历史 CVE | 低成本高命中 | 供应链 |
 
 ---

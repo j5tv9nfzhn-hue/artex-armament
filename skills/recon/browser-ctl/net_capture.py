@@ -16,6 +16,16 @@ from engines.common import evidence_name, host_of, redact, write_json
 _LOCK = threading.Lock()
 _CACHE: Dict[str, List[dict]] = {}
 _STARTED: Dict[str, tuple] = {}
+DEFAULT_BODY_LIMIT = 1_000_000
+
+
+def _body_limit() -> int:
+    try:
+        from browser_session import cfg
+
+        return int((cfg() or {}).get("capture_body_limit", DEFAULT_BODY_LIMIT) or DEFAULT_BODY_LIMIT)
+    except (TypeError, ValueError):
+        return DEFAULT_BODY_LIMIT
 
 
 def ensure_listening(tab, targets: str = "", res_type: Optional[str] = None,
@@ -58,6 +68,9 @@ def _packet_to_row(pk, index: int) -> dict:
         status = int(res.status) if res is not None and res.status is not None else 0
     except (TypeError, ValueError, AttributeError):
         status = 0
+    limit = _body_limit()
+    post_full = post[:limit]
+    body_full = body[:limit]
     return {
         "n": index,
         "ts": time.strftime("%H:%M:%S"),
@@ -71,9 +84,13 @@ def _packet_to_row(pk, index: int) -> dict:
         "req_headers": req_headers,
         "post_len": len(post),
         "post_preview": post[:400],
+        "post_full": post_full,
+        "post_truncated": len(post) > len(post_full),
         "resp_headers": res_headers,
         "body_len": len(body),
         "body_preview": body[:400],
+        "body_full": body_full,
+        "body_truncated": len(body) > len(body_full),
     }
 
 
@@ -116,7 +133,8 @@ def rows(tab, limit: int = 200, host: str = "", keyword: str = "",
         if types and row["type"].lower() not in [str(t).lower() for t in types]:
             continue
         out.append({k: v for k, v in row.items()
-                    if k not in ("req_headers", "resp_headers", "body_preview", "post_preview")})
+                    if k not in ("req_headers", "resp_headers", "body_preview", "post_preview",
+                                 "body_full", "post_full")})
     return out[-int(limit or 200):]
 
 
@@ -134,11 +152,19 @@ def detail(tab, index: int, body_limit: int = 20000,
     if pos < 0 or pos >= len(items):
         raise IndexError(f"没有第 {index} 条留痕（当前 {len(items)} 条，先 browser_navigate 触发请求）")
     row = dict(items[pos])
+    body_full = row.pop("body_full", "")
+    post_full = row.pop("post_full", "")
+    if body_full:
+        row["body_preview"] = body_full if body_limit <= 0 else body_full[:body_limit]
+    if post_full:
+        row["post_preview"] = post_full if body_limit <= 0 else post_full[:body_limit]
     path = ""
     if save_full and evidence_dir and (row.get("body_len", 0) > body_limit or row.get("post_len", 0) > body_limit):
-        path = write_json(evidence_dir, evidence_name("net", row.get("url", "")), row)
+        payload = dict(row)
+        payload["body"] = body_full
+        payload["post"] = post_full
+        path = write_json(evidence_dir, evidence_name("net", row.get("url", "")), payload)
         row["evidence_file"] = path
-        row["body_preview"] = row["body_preview"][:body_limit]
     return row
 
 

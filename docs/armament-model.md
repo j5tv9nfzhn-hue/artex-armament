@@ -2,18 +2,24 @@
 
 这套技能包不是"漏洞知识合集"，而是围绕两个可测指标设计的作业规程。搞清这两个指标，才知道每个技能为什么存在、该不该加。
 
-## 一、速度：TTW（Time-to-Weaponization）
+## 一、速度：TTW-C 与 TTW（Time-to-Weaponization）
 
-**从任务开始到产出「高价值且可复现的利用证明」的端到端时间。**
+**默认作业目标：TTW-C（Time-to-Controllable-Evidence）**——从任务创建到产出「可证明控制权」的证据。满足任一即可：
 
-不是扫描速度，不是并发数，不是目录爆破快慢——那些只影响 TTFF 的前半段，而 TTW 的大头通常在验证与武器化。
+- **管理员后台可访问**：一张截图 + 一条请求响应
+- **敏感数据可读取**：一条脱敏样本 + 一条请求响应
+- **命令执行回显**：`whoami` 级别一行
+
+TTW-C 不要求：漏洞评级、影响论证、`finding_traffic_bindings` 的 `role='proof'`、第三方可重放。只要求「操作者自己能看到结果」。不为 TTW-C 新建表或运行时钩子。
+
+**TTW（Time-to-Weaponization）** 保留为**交付模式指标**，不再是默认作业目标：从任务开始到产出「高价值且可复现的利用证明」的端到端时间。
 
 | 指标 | 定义 | 数据来源 |
 | --- | --- | --- |
 | **TTFF** | 首次产出可用线索（不是漏洞） | 任务 `created_at` → 首条 `exploration_nodes`（fact / 意图） |
 | **TTV** | 线索 → 验证可利用 | TTFF → 首条 `findings` 记录 |
 | **TTP** | 验证 → 可复用的武器化证明 | finding → 首个 `finding_traffic_bindings`（`role='proof'`） |
-| **TTW** | 端到端 | 任务 `created_at` → 首个 high+ 且带证据的 finding |
+| **TTW** | 端到端（交付模式） | 任务 `created_at` → 首个 high+ 且带证据的 finding |
 
 ```sql
 WITH t AS (SELECT created_at FROM tasks WHERE id = :task),
@@ -87,7 +93,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里
 - 技能正文是最高优先级指令，第三方内容会改写 agent 行为（绕过 guard、诱导越界）
 
-本包的取舍：**只保留 11 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，正文 2.2–4.6 KB，描述 ≤ 223 字符。
+本包的取舍：**只保留 12 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，正文 2.2–10.8 KB，描述 ≤ 223 字符。
 
 ## 五、三层结构
 

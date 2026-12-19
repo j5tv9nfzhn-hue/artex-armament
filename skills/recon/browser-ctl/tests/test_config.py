@@ -8,7 +8,8 @@ import config
 def test_defaults_cover_every_tool_limit_key():
     cfg = config.load_config(os.devnull)
     for key in ("engine", "headless", "offscreen", "snapshot_max_nodes", "body_limit",
-                "capture_limit", "max_tabs", "start_fail_threshold", "block_hosts"):
+                "capture_limit", "capture_body_limit", "max_tabs", "start_fail_threshold",
+                "block_hosts"):
         assert key in cfg, key
 
 

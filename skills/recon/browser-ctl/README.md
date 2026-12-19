@@ -41,12 +41,12 @@ mcp_server.py（stdio JSON-RPC）
 - 协议模式 HTTP：curl_cffi 指纹降级、复用会话、批量复放、回等价 curl
 - `browser_status` / `browser_connectivity` 自诊断（不再是干巴巴的 `context canceled`）
 
-共 **42 个工具**：25 个沿用上一代的名字（`browser_navigate` / `browser_click` / `browser_drag` …），17 个新增。全表见 [references/tools.md](references/tools.md)。
+共 **44 个工具**：25 个沿用上一代的名字（`browser_navigate` / `browser_click` / `browser_drag` …），19 个新增。全表见 [references/tools.md](references/tools.md)。
 
 ## 环境要求
 
 - Windows + 本机 Chrome（或 Edge）；**不需要** Node / npx / npm
-- Python 3.9+（命令 `python` 或 `py -3`；示例环境 3.13）
+- Python 3.10+（命令 `python` 或 `py -3`；示例环境 3.13）
 - 依赖见 `requirements.txt`：`DrissionPage==4.1.1.4`、`curl_cffi==0.17.0`、`psutil>=5.9.0`
 
 ## 安装
@@ -84,6 +84,7 @@ python cmd\probe.py
 | `snapshot_max_nodes` | `400` | 单次快照节点上限 |
 | `body_limit` | `20000` | 回传给 LLM 的字符上限，超出落 `evidence/` |
 | `capture_limit` | `200` | 每标签页留痕条数上限 |
+| `capture_body_limit` | `1000000` | 单条留痕缓存完整 body/post 的字符上限，超出只留预览 |
 | `capture_types` | `document,xhr,fetch,websocket` | 清单过滤器；**必须含 document**，空数组=不过滤 |
 | `max_tabs` | `10` | 超过拒绝开新标签 |
 | `start_fail_threshold` | `3` | 连续启动失败 N 次熔断 |
@@ -162,7 +163,7 @@ localStorage 只在同源可写。`browser_storage_apply` 会先导航到导出�
 
 ```text
 skills/browser-ctl/
-├── mcp_server.py          # 主程序：stdio JSON-RPC MCP，42 个工具
+├── mcp_server.py          # 主程序：stdio JSON-RPC MCP，44 个工具
 ├── browser_session.py     # Chrome 启停 / 线程本地 / 屏外守护 / 失败熔断
 ├── page_snapshot.py       # DOM 快照 + ref 表
 ├── net_capture.py         # 留痕缓存 + evidence 落盘
@@ -177,7 +178,7 @@ skills/browser-ctl/
 │   └── protocol.py        # protocol 引擎实现体
 ├── cmd/probe.py           # 9 步端到端自检（离线）
 ├── references/            # tools / refs-and-locator / storage-state / network-capture
-├── tests/                 # 71 个纯逻辑单测，不触浏览器不触网
+├── tests/                 # 80 个纯逻辑单测，不触浏览器不触网
 ├── config.example.json
 ├── requirements.txt
 ├── conftest.py
@@ -192,4 +193,4 @@ skills/browser-ctl/
 
 要退回上一代：自行装回那个 npm 包，把 `command` 改回 `npx`、`args` 换成 `["<包名>", "--headless"]` 即可——本技能内不再保留其名称与文件。
 
-改名已同步处理的部分：技能目录换成 `browser-ctl`；`mcp_servers.name` 与 `args` 路径同步更新；`agent_skill_visibility.skill_name`（8 行）与 `skill_usage`（20 行）一并改名，历史不丢；`mcp_tools_cache` 中该服务器的旧缓存已清空，ARTEX 首次连接会重新发现 42 个工具。
+改名已同步处理的部分：技能目录换成 `browser-ctl`；`mcp_servers.name` 与 `args` 路径同步更新；`agent_skill_visibility.skill_name`（8 行）与 `skill_usage`（20 行）一并改名，历史不丢；`mcp_tools_cache` 中该服务器的旧缓存已清空，ARTEX 首次连接会重新发现 44 个工具。

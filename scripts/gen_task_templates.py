@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """生成 db/task-templates.sql：四类「满血标准」任务模板 + 对应任务分类。
 
-模板正文 = 通用满血门槛（11 条，四类共享）+ 该类站点的高价值面 + 交付要求。
+模板正文 = 通用满血门槛（13 条，四类共享）+ 该类站点的高价值面 + 交付要求。
 改模板只改本脚本里的 CORE / CATS，重新生成即可；SQL 按 nkey upsert，可重复执行。
 
 用法：
@@ -13,27 +13,27 @@ import hashlib
 import pathlib
 
 CORE = """【满血门槛（四类通用，不允许简化）】
-1. 开工即加载 Skill：finding-gate + scope-check；命中可测面按面追加清单技能——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*、禁止派满意图。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+1. 开工先加载 scope-check 并完成定档；命中可测面按面加载清单技能（worker 默认只开 browser-ctl / idor-hunt / hidden-surface / scope-check，其余按需加载）——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. report_finding 必须带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；没有证据的结论只能 record_fact，不得登记为漏洞。
 5. 登记前过 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；任何一问「不能」就按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
-6. 每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么。
-7. 出现可测面（有明确对照的端点）立即写 fact 并标 CHAIN-REQUIRED，不要攒到本环结束；规划每轮至少并行派 1 条验证意图 + 1 条扩面意图，禁止「全量枚举跑完再验证」。
-8. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
-9. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
-10. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。"""
+6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，chain-synth 只在已有 ≥2 条 finding 时触发。
+7. 出现可测面（有明确对照的端点）立即口头报出并标 CHAIN-REQUIRED；首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
+8. 并发用满 worker：每轮优先派满 5 条意图（worker 上限即 5），至少 1 条验证 + 1 条扩面 + 1 条高价值面；确实凑不满 5 条时至少 3 条；有空闲 worker 就是浪费，禁止只派 1–2 条。
+9. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
+10. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
+11. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
+12. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
+13. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
+14. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。"""
 
-HEAD = "满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开，不允许简化成扫一遍就交。"
-
-ENV = r"""【执行环境（本机 Windows + Git Bash，强制）】
-E1. 外层执行器是 PowerShell：每条命令都写成 E:\Git\bin\bash.exe -lc '<命令>'，管道与 && 写在引号内。直接写 head / grep / dig / $VAR / ~/路径 会在 PowerShell 层失败（报 head 不是 cmdlet、At line:1 char:N）。
-E2. 路径用 POSIX 形式（/c/Users/...、/e/PostgreSQL/bin/psql.exe）。可用命令：git curl sed awk grep find head tail uniq xargs tee unzip ssh openssl python node nslookup base64 md5sum sha256sum；未装：rg jq dig nmap gobuster ffuf sqlmap python3（搜索用 grep -rn，JSON 用 python -c，DNS 用 nslookup）。
-E3. 长脚本先 Write 落盘再 E:\Git\bin\bash.exe -lc 'bash /c/.../x.sh'，不要把 heredoc 塞进一条命令；输出过大先重定向落盘再用 head -n / grep 读。"""
+HEAD = "满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开；并发用满 worker，授权面按根域扩张，goal 单点。"
 
 
 DELIVERY = """【交付（硬）】
-11. 结束时输出：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 修复建议。只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单 + 否定证据 + 仍未覆盖的原因。"""
+结束时输出：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 修复建议。只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单 + 否定证据 + 仍未覆盖的原因。"""
 
 CATS = {
     "ful-ai-cloud": {
@@ -49,7 +49,7 @@ CATS = {
 ⑥ 身份面：X-User-Id / X-Forwarded-* / 内部服务头伪造，系统提示与内部路由泄露；
 ⑦ 云构建面：预览域权限继承、构建日志、环境变量注入、产物 URL 可猜测性。
 判据（满足任一条即可上报）：读到另一账号的会话/产物/账单；伪造身份头改变归属；未付费调用付费模型或算力；**用找到的 key 实际调通一次付费模型/推理端点（不带 key 401，带 key 200 + 响应体），且计费归属他人**——这条按 high/critical 处理；只有字符串但调不通的，写 fact 标 [槽位:credential]，不报 finding。""",
-        "goal": "对【目标站点】完成一轮满血授权测试：先判定层级（单站 / 聚合网关 / 云构建 / 多租户），再用 browser-ctl 枚举接口面并抓真实流量，重点打会话对象、产物直读面、服务端密钥与凭证泄露面（provider key + base_url、云账号凭证）、计费配额与 SSRF 面，产出至少 1 条带 baseline+proof 的 high 及以上发现（攻击路径 + 复现步骤 + 影响证明 + 修复建议）。若确认无可利用点，提交覆盖清单与否定证据（每条结论都有工具输出支撑），不得以看起来安全收尾。",
+        "goal": "获取服务端管理模型调用的密钥明文与调用地址，或账号凭证",
     },
     "ful-vpn-proxy": {
         "name": "VPN / 代理 · 满血标准",
@@ -64,7 +64,7 @@ CATS = {
 ⑥ 管理面板与节点运维接口暴露；
 ⑦ 找回密码、邮箱验证、绑定与换绑逻辑。
 判据（满足任一条即可上报）：拿到他人订阅配置或可用节点；把套餐/流量/设备数改成对自己有利；未付费获得可用出口。""",
-        "goal": "对【目标站点】完成一轮满血授权测试：先判定层级（单站 / 订阅 / 白牌分站 / 节点池），重点打订阅与节点配置越权、订单与套餐 IDOR、流量与设备数逻辑、支付回调与试用滥用，产出至少 1 条带 baseline+proof 的 high 及以上发现（攻击路径 + 复现步骤 + 影响证明 + 修复建议）。若确认无可利用点，提交覆盖清单与否定证据，不得以看起来安全收尾。",
+        "goal": "获取服务端管理节点 / 订阅 / 支付配置的密钥或账号凭证（含调用地址）",
     },
     "ful-sms-mail": {
         "name": "手机号 / 邮箱接码 · 满血标准",
@@ -79,7 +79,7 @@ CATS = {
 ⑥ 管理端批量导出、统计、号池维护接口暴露；
 ⑦ 注册/绑定链路的身份校验缺失（拿别人号码完成绑定与找回）。
 判据（满足任一条即可上报）：读到非本订单的验证码或邮件正文；免费拿到可用号码/短信；看到他人余额或订单。""",
-        "goal": "对【目标站点】完成一轮满血授权测试：先判定层级与数据边界（公开池 / 私有池 / API 售卖 / 多租户），重点打短信与邮件正文读取接口、号池分配状态机、订单越权、计费与回调鉴权，产出至少 1 条带 baseline+proof 的 high 及以上发现（攻击路径 + 复现步骤 + 影响证明 + 修复建议）。若确认无可利用点，提交覆盖清单与否定证据，不得以看起来安全收尾。",
+        "goal": "获取服务端接码 / 邮件服务的账号凭证或管理密钥（含调用地址）",
     },
     "ful-cardpool": {
         "name": "卡网 / 号池 · 满血标准",
@@ -95,7 +95,7 @@ CATS = {
 ⑦ 管理端（卡密生成、导出、统计、库存调整）未授权访问；
 ⑧ 号池与卡池的批次泄露：批次号可枚举、导出接口只校验前端。
 判据（满足任一条即可上报）：查到他人卡密或订单；0 元或篡改价格拿到商品；未授权导出卡池。""",
-        "goal": "对【目标站点】完成一轮满血授权测试：先判定层级（单卡网 / 聚合 / 分销 / 批发），重点打卡密与卡池查询导出、订单越权、库存价格逻辑、分销提现与支付回调，产出至少 1 条带 baseline+proof 的 high 及以上发现（攻击路径 + 复现步骤 + 影响证明 + 修复建议）。若确认无可利用点，提交覆盖清单与否定证据，不得以看起来安全收尾。",
+        "goal": "获取服务端卡密 / 支付 / 供应商管理的账号凭证或密钥（含调用地址）",
     },
 }
 
@@ -105,12 +105,12 @@ HEADER = """-- ARTEX 任务模板：四类授权站点 × 满血标准
 -- 由 scripts/gen_task_templates.py 生成，请改脚本后重新生成，不要手改本文件。
 -- 幂等：分类按 nkey upsert，模板按 nkey upsert；只清理本仓库早期的 arm-* 原型模板。
 -- 满血口径统一：技能按面加载 + browser-ctl 强制取证 + baseline/proof 证据门槛 +
---               槽位标签与 [交接] + 验证与扩面并行 + 双身份对照。
+--               槽位标签与 [交接] + 每轮优先 5 条并发 + 根域扩张 + goal 单点 + 双身份对照。
 """
 
 
 def desc(cat):
-    return HEAD + "\n\n" + CORE + "\n\n" + ENV + "\n\n【本类站点（通用，按层级套用）】\n" + cat["block"] + "\n\n" + DELIVERY
+    return HEAD + "\n\n" + CORE + "\n\n【本类站点（通用，按层级套用）】\n" + cat["block"] + "\n\n" + DELIVERY
 
 
 def main():
@@ -133,8 +133,7 @@ def main():
             "SELECT $n$%s$n$, '%s', $d$%s$d$, $g$%s$g$, category.id, '[]'::jsonb\n"
             "FROM task_categories category WHERE category.nkey = '%s'\n"
             "ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,\n"
-            "  goal = EXCLUDED.goal, category_id = EXCLUDED.category_id,\n"
-            "  intercept_rules = EXCLUDED.intercept_rules, updated_at = now();"
+            "  goal = EXCLUDED.goal, category_id = EXCLUDED.category_id, updated_at = now();"
             % (c["name"], nkey, desc(c), c["goal"], c["cat"][0])
         )
     sql.append("")

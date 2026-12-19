@@ -41,7 +41,7 @@ mcp_server.py（stdio JSON-RPC）
 cd browser-ctl
 python -m pip install -r requirements.txt
 cp config.example.json config.json      # Windows: copy config.example.json config.json
-python -m pytest tests -q               # 71 个纯逻辑单测，不触浏览器不触网
+python -m pytest tests -q               # 80 个纯逻辑单测，不触浏览器不触网
 python cmd/probe.py                     # 9 步端到端自检，离线
 ```
 

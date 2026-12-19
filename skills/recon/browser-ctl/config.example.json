@@ -45,6 +45,8 @@
   "snapshot_max_nodes": 400,
   "body_limit": 20000,
   "capture_limit": 200,
+  "_comment_capture_body": "单条留痕最多缓存多少字符的完整 body/post（默认 1MB）；browser_network_request 仍按 body_limit 回给 LLM，完整内容落 evidence/。",
+  "capture_body_limit": 1000000,
   "_comment_capture_types": "browser_network_requests 清单的资源类型过滤器。**必须含 document**，否则刚导航完查留痕是空的（主文档被滤掉）；填 [] 表示不过滤。",
   "capture_types": [
     "document",

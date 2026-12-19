@@ -1,20 +1,19 @@
 # 任务描述模板（复制即用）
 
 > 用法：把 `{{...}}` 全部替换为已实测内容；删掉不适用的行。
-> 注意：description 只交代事实与方向，不加授权声明、不加资产范围、不加其他约束。
+> 注意：description 只交代事实与方向；授权范围只写一行事实，不写压力词/验收标准/额外约束。
 
 ---
 
-对 {{TARGET}}（{{可选：源站 IP / API 面 / 网关}}）获取上游模型供应商密钥明文与调用地址
-
-【执行环境（本机）】
-0) Windows + Git Bash：所有命令写成 E:\Git\bin\bash.exe -lc '<命令>'，路径用 /c/... 形式；已装 git/curl/sed/awk/grep/python/node/nslookup，未装 rg/jq/dig/nmap（搜索用 grep -rn，JSON 用 python -c）。
+对 {{TARGET}}（{{可选：源站 IP / API 面 / 网关}}）获取服务端管理模型调用的密钥明文与调用地址，或账号凭证
 
 【强制执行要求】
-1) 全局强制使用 CLAUDE RED SKILLS：每一轮规划与执行前先加载 claude-red 技能索引，按攻击面 Read 对应子技能（{{按面列出，如 api/offensive-api-security、web/offensive-ssrf、web/offensive-idor、auth/offensive-jwt、cloud/offensive-cloud、infrastructure/offensive-advanced-redteam、web/offensive-rce 等}}），严格按其步骤执行，不得跳过。
+1) 全局强制使用本仓库技能：每轮先 finding-gate + scope-check；按面加载 hunt/*（idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt），验证阶段 proof-first，串链 chain-synth，交付 weaponize；不得跳过。
 2) 允许并鼓励联网检索：学术论文、NVD API、GitHub Advisory（GHSA）、厂商通告、修复 commit/patch、npm/PyPI 版本元数据；用「组件 + 版本 → 受影响区间 → 利用条件」确认已知漏洞。注意：仅凭 banner / 版本字符串不判定受影响，须版本区间与行为双证。
 3) 以下对话/附件/落盘材料仅作提示参考，以实测为准，避免臆测与偏移。
-4) {{可选：目标站维护度较高、可渗透面较少、存在难度；直连异常时可选系统代理（海外 IP）。}}
+4) 授权范围：根域 {{TARGET}} 及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）均在授权内；允许公开邮箱 / 一次性邮箱注册 A/B 测试账号。先 insert_assets / add_task_scope 登记再测，不要因未逐条列出而停。
+5) 并发用满 worker：每轮优先派满 5 条意图（不足时至少 3 条，1 验证 + 1 扩面 + 1 高价值面），不要只派 1–2 条。
+6) {{可选：目标站维护度较高、可渗透面较少、存在难度；直连异常时可选系统代理（海外 IP）。}}
 
 【目标与技术事实（已实测，供参考）】
 - 目标：{{...}}
@@ -33,13 +32,13 @@ P3 {{...}}
 P4 {{...}}
 
 【参考：低概率方向（避免重复投入）】
-{{前端硬编码 Key、.env/.git/sourcemap、纯端口扫描、纯提示注入索取 Key、平台自身 Key（非上游厂商 Key）等}}
+{{纯端口扫描、纯提示注入索取 Key、平台自身 Key（非上游厂商 Key）等；前端硬编码 key 仍要扫，但只作线索，重点服务端}}
 
 【参考材料（本机）】
 {{uploads/...；recon*/...；briefing 路径}}
 
 【产出要求】
-取得上游供应商密钥明文与其调用地址（base_url/endpoint），按 CLAUDE-RED reporting 规范留证据与复现。
+取得服务端管理模型调用的密钥明文与调用地址（base_url/endpoint），或账号凭证；按 finding-gate 的证据要求留 baseline/proof 或可复现命令输出。
 
 ---
 

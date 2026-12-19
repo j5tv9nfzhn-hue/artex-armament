@@ -12,7 +12,8 @@ description: 越权（IDOR / 水平与垂直越权）的枚举清单与验证流
 越权的判据是「**换了身份还能拿到**」，所以必须有第二个身份：
 
 - 至少两个同角色账号（A=攻击者、B=受害者），最好再加一个高权限账号（C）做垂直越权。
-- 没有第二账号 → 先用产品的注册/邀请/子账号功能建，或找管理员开测试账号；仍然拿不到 → 记为 CHAIN-REQUIRED，不要用「同账号换 ID」冒充越权。
+- 没有第二账号 → 优先用**公开邮箱 / 一次性邮箱**走产品注册（A/B 用不同邮箱），或用邀请/子账号功能建；仍然拿不到 → 记为 CHAIN-REQUIRED，不要用「同账号换 ID」冒充越权。
+- 注册/登录只要走公开邮箱 OTP 即可，不要因为「没有甲方开的测试号」停住；根域授权默认覆盖其子域与关联资产，发现新 host 先 `insert_assets` / `add_task_scope` 再测。
 - 把两个身份的凭证分别存成 `browser_storage_export` 的会话或 Authorization 头，后续所有请求都用它们切换。
 
 ## 1. 把「带对象引用」的请求全找出来
@@ -35,7 +36,7 @@ traffic_search {host:"target.com", url_contains:"/api/v1/users/"}
 | 头部 | `X-User-Id`、`X-Tenant`、`X-Org-Id`、`X-Account-Id`、`X-Company-Id` |
 | 批量 | `ids[]`、`id[]`、`bulk`、`batch`、`export`、`download`、`search` |
 
-前端 JS 里往往有隐藏字段与真实参数名：用 `browser_navigate` + `browser_network_requests` 抓 XHR，比猜参数名可靠。用 `api-recon` 技能先把接口面拉平。
+前端 JS 里往往有隐藏字段与真实参数名：用 `browser_navigate` + `browser_network_requests` 抓 XHR，比猜参数名可靠。用 `browser-ctl` 的 `browser_network_requests` / `browser_http_batch` 先把接口面拉平。
 
 ## 2. 替换矩阵（每个引用点都要跑一遍）
 

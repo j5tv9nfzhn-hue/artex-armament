@@ -23,7 +23,7 @@ description: 前端隐藏但后端裸露的接口猎取：从 JS bundle / source
 4. **开放式 API 描述**：`/swagger.json`、`/openapi.json`、`/v2/api-docs`、`/actuator/mappings`、`/__graphql`（introspection）。
 5. **静态清单**：`robots.txt`、`sitemap.xml`、注释里的待办（`// TODO: admin`）。
 
-`api-recon` 技能负责这一步的完整流程；本技能只关心**产出端点集合后怎么验**。
+`browser-ctl` 的 `browser_network_requests` / `browser_http_batch` 负责把接口面拉平；本技能只关心**产出端点集合后怎么验**。
 
 ## 2. 前端可见性 × 后端鉴权：四象限
 

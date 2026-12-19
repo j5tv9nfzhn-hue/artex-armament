@@ -16,7 +16,7 @@ SENSITIVE_HEADERS = {
     "openai-key", "anthropic-key", "x-goog-api-key",
 }
 
-REF_RE = re.compile(r"^(?:e|ref)?\.?(\d+)$", re.IGNORECASE)
+REF_RE = re.compile(r"^(?:e|ref)?\.?\[?(\d+)\]?$", re.IGNORECASE)
 
 
 ALLOWED_SCHEMES = ("http", "https", "file", "about", "data", "ws", "wss")

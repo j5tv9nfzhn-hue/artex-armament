@@ -44,14 +44,14 @@ python scripts/artex_arm.py verify --artex-dir "C:/path/to/ARTEX"
 输出会列出每个技能的描述长度、正文字符、`mcps` 声明，以及：
 
 - `name` 与目录名是否一致（不一致会在 ARTEX 里静默失效）
-- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 21%）
+- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 22%）
 - 目标目录已安装 / 未安装清单
 
 再启动一次 ARTEX，日志里应出现：
 
 ```
 [config] skill 目录: ...\ARTEX\skills
-[mcp] browser-ctl 发现 42 个工具并已缓存
+[mcp] browser-ctl 发现 44 个工具并已缓存
 ```
 
 ## 生效时机
@@ -71,8 +71,8 @@ WHERE key IN ('planner','worker');
 -- 移除技能可见性（保留技能文件时可随时再开）
 DELETE FROM agent_skill_visibility
  WHERE skill_name IN ('finding-gate','proof-first','scope-check','idor-hunt','hidden-surface',
-                      'auth-bypass','business-logic','chain-synth','weaponize','browser-ctl',
-                      'auto-task-dispatch');
+                      'auth-bypass','business-logic','cred-hunt','chain-synth','weaponize',
+                      'browser-ctl','auto-task-dispatch');
 
 -- 注销 browser-ctl MCP
 DELETE FROM agent_visibility WHERE resource_kind='mcp'

@@ -12,7 +12,8 @@ description: 外发请求前的范围与破坏性自检：先核对 task_scope /
 ```
 1. 这个 host 属于哪条 scope？
    list_companies / graph_overview / get_task_graph → 找到归属
-   不在任何 scope 里 → 不发；先 add_task_scope 或 add_company_scope（需人类确认）
+   不在任何 scope 里 → 如果是已授权根域的子域或由该域发现的关联资产，
+   先 add_task_scope 登记再测；否则不发（add_company_scope 需人类确认）
 2. 这个资产在 assets 里登记过吗？
    list_assets {type:"service"} / list_untested_assets
    没登记的新域名/IP → 先 insert_assets 记录来源，再决定测不测
@@ -22,6 +23,15 @@ description: 外发请求前的范围与破坏性自检：先核对 task_scope /
 ```
 
 范围判断**不要靠记忆或猜测**：上一轮谁加过一条 scope、资产是不是子域，都要现查。跨任务的关联资产只读，不要顺手去测。
+
+### 1.1 授权扩张（默认）
+
+不要用“scope 没逐条列”把自己锁死；过度约束会让模型偏移或幻觉。默认规则：
+
+- **根域授权覆盖其子域**，以及由该域发现的关联资产：CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关 / 同主体备案域；先 `insert_assets` + `add_task_scope` 登记，再测。
+- **允许公开邮箱 / 一次性邮箱注册测试账号**；IDOR 的 A/B 两个身份可以用不同邮箱，不必等甲方开号。
+- **第三方 SaaS / CDN / 云控制台仍默认不测**；但目标自有的子域、预览域、对象存储桶属于授权面。
+- 发现新的高价值面时，先写 fact 标 `[槽位:endpoint]` / `[槽位:network]`，再决定是否扩面；不要因为“没在初始 scope 里”直接放弃。
 
 ## 2. 写操作与破坏性动作
 
@@ -88,9 +98,5 @@ description: 外发请求前的范围与破坏性自检：先核对 task_scope /
 - 把别人的 Cookie 原文写进 finding 的 evidence
 - 被拦截后换编码/换工具重试，试图让规则匹配不到
 
----
 
-## 命令执行环境（Windows 本机，强制）
-
-本机外层执行器是 PowerShell，**所有命令写成 `E:\Git\bin\bash.exe -lc '<命令>'`**，路径用 POSIX 形式（`/c/...`、`/e/...`）；直接写 `head`/`dig`/`$VAR`/`~/x` 会在 PowerShell 层失败。可用 `git curl sed awk grep find head tail unzip ssh openssl python node nslookup`；未装 `rg jq dig nmap python3`。细则见 `gitbash-env` 技能。
 

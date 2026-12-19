@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -28,15 +29,14 @@ VISIBILITY = [
     ("browser-ctl", ["worker", "auto", "pentest"]),
     ("idor-hunt", ["worker", "auto", "pentest", "retester"]),
     ("hidden-surface", ["worker", "auto", "pentest", "mainagent"]),
-    ("auth-bypass", ["worker", "auto", "pentest", "mainagent"]),
-    ("business-logic", ["worker", "auto", "pentest", "mainagent"]),
-    ("cred-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
-    ("finding-gate", ["mainagent", "worker", "auto", "pentest", "retester"]),
-    ("proof-first", ["worker", "auto", "pentest", "retester"]),
+    ("auth-bypass", ["auto", "pentest", "mainagent"]),
+    ("business-logic", ["auto", "pentest", "mainagent"]),
+    ("cred-hunt", ["auto", "pentest", "mainagent", "retester"]),
+    ("finding-gate", ["mainagent", "auto", "pentest", "retester"]),
+    ("proof-first", ["auto", "pentest", "retester"]),
     ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
-    ("gitbash-env", ["planner", "mainagent", "worker", "auto", "pentest", "reporter", "retester"]),
     ("chain-synth", ["planner", "mainagent", "auto", "pentest"]),
-    ("weaponize", ["worker", "auto", "pentest", "reporter", "retester"]),
+    ("weaponize", ["auto", "pentest", "reporter", "retester"]),
 ]
 
 
@@ -51,7 +51,8 @@ def prompt_body(rel: str) -> str:
 
 def prompt_block(entry: dict) -> str:
     body = prompt_body(entry["file"])
-    key, note = entry["key"], entry["note"]
+    digest = hashlib.sha1(body.encode("utf-8")).hexdigest()[:8]
+    key, note = entry["key"], f"{entry['note']} [{digest}]"
     return f"""
 -- {key}：仅在当前提示词不是本版本、且本版本尚不存在时追加
 WITH target AS (
@@ -65,7 +66,7 @@ WITH target AS (
   INSERT INTO agent_prompts (agent_id, version, template_text, note, updated_by)
   SELECT target.aid,
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
-         target.cur_text || $arm${body}$arm$,
+         target.cur_text || E'\\n\\n' || $arm${body}$arm$,
          '{note}',
          'armament'
     FROM target
@@ -79,7 +80,7 @@ WITH target AS (
 UPDATE agents SET current_prompt_id = created.id
   FROM created WHERE agents.id = created.agent_id;
 
--- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来追加的环境段）
+-- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
@@ -105,7 +106,7 @@ def main() -> None:
 --
 -- 做三件事：
 --   1. 给 planner / worker 追加 v2 提示词（槽位、交接、深度与收尾条件）
---   2. 写入 11 个技能的 agent 可见性
+--   2. 写入 12 个技能的 agent 可见性
 -- browser-ctl 的 MCP 注册需要真实安装路径，由 scripts/artex_arm.py 生成，不在本文件内。
 --
 -- 本文件由 scripts/gen_apply_sql.py 从 prompts/*.md 生成，请改源文件后重新生成。
@@ -122,6 +123,14 @@ SELECT a.id, v.skill, true
        ) AS v(skill, agent_key)
   JOIN agents a ON a.key = v.agent_key
 ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;
+
+-- worker 默认只保留四个技能，其余旧绑定禁用（按需加载，不默认可见）
+UPDATE agent_skill_visibility v
+   SET enabled = false
+  FROM agents a
+ WHERE v.agent_id = a.id
+   AND a.key = 'worker'
+   AND v.skill_name NOT IN ('browser-ctl', 'idor-hunt', 'hidden-surface', 'scope-check');
 
 COMMIT;
 """

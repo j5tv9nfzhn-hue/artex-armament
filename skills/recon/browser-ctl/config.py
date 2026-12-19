@@ -49,6 +49,7 @@ DEFAULTS: Dict[str, Any] = {
     "snapshot_max_nodes": 400,
     "body_limit": 20000,
     "capture_limit": 200,
+    "capture_body_limit": 1000000,
     "capture_types": ["document", "xhr", "fetch", "websocket"],
     "max_tabs": 10,
     "start_fail_threshold": 3,
@@ -108,6 +109,7 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
     cfg["snapshot_max_nodes"] = _as_int(cfg.get("snapshot_max_nodes"), 400)
     cfg["body_limit"] = _as_int(cfg.get("body_limit"), 20000)
     cfg["capture_limit"] = _as_int(cfg.get("capture_limit"), 200)
+    cfg["capture_body_limit"] = _as_int(cfg.get("capture_body_limit"), 1000000)
     cfg["max_tabs"] = _as_int(cfg.get("max_tabs"), 10)
     cfg["start_fail_threshold"] = _as_int(cfg.get("start_fail_threshold"), 3)
     cfg["challenge_wait_s"] = _as_int(cfg.get("challenge_wait_s"), 20)

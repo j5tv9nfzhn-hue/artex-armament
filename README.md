@@ -11,12 +11,12 @@
 | 层 | 载体 | 解决什么 | 不改会怎样 |
 | --- | --- | --- | --- |
 | **SKILLS** | `<ARTEX>/skills/*/SKILL.md` | 该试哪些点、按什么顺序、什么算成功 | 只试两三种就下否定结论 |
-| **MCP** | `browser-ctl`（42 个 `browser_*` 工具） | 真实浏览器渲染、过盾、抓 XHR/WS、登录态复用 | 只能看 HTTP，看不见前端行为与隐藏接口 |
+| **MCP** | `browser-ctl`（44 个 `browser_*` 工具） | 真实浏览器渲染、过盾、抓 XHR/WS、登录态复用 | 只能看 HTTP，看不见前端行为与隐藏接口 |
 | **提示词** | `agent_prompts` v2（planner / worker） | 线索以「槽位」留下、有未消费槽位不许收尾 | 三条孤立 finding，拼不成一条链 |
 
 ## 二、两条度量轴
 
-**速度 = TTW（Time-to-Weaponization）**，不是扫描速度：
+**速度 = TTW-C（默认目标）**：从任务开始到产出「可证明控制权」的证据（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，满足任一即可，只要求操作者自己能看到结果）。原 **TTW（Time-to-Weaponization）** 保留为交付模式指标：
 `TTFF`（首条可用线索）→ `TTV`（验证可利用）→ `TTP`（形成可复用证明）。TTW 的大头通常在 TTP，而并发数与目录爆破只影响 TTFF 的前半段。
 
 **深度 = ACD（Attack-Chain Depth）**，不是扫描层级：
@@ -24,7 +24,7 @@
 
 两者的定义、口径与测量 SQL 见 [docs/armament-model.md](docs/armament-model.md)。
 
-## 三、为什么是 13 个技能，不是 87 个
+## 三、为什么是 12 个技能，不是 87 个
 
 ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingChars = 8000`、`maxSkillDescChars = 500`。所有可见技能的「名字 + 描述」常驻在 `Skill` 工具提示里，超预算后**后续技能会降级成只有名字**，模型反而选不准。
 
@@ -34,14 +34,14 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里，本机没有
 - 技能正文是最高优先级指令，第三方内容能改写 agent 行为（绕过 guard、诱导越界）
 
-所以本仓库只保留 13 个**ARTEX 原生**技能：用 ARTEX 的工具名与图谱语义重写，11 个全可见时 listing 只占 **1,721 / 8,000 字符（21%）**，留 4 倍余量。
+所以本仓库只保留 12 个**ARTEX 原生**技能：用 ARTEX 的工具名与图谱语义重写，全部 12 个可见时 listing 占 **1,839 / 8,000 字符（22%）**，留 4 倍余量。
 
 ## 四、技能一览
 
 | 组 | 技能 | 一句话 |
 | --- | --- | --- |
 | 编排 | `auto-task-dispatch` | 收到目标先侦察、先讨论，明确许可后才下发；用 Gate 与负证据账本关住空转 |
-| 面 | `browser-ctl` | 本机 Chrome + curl_cffi：导航、交互、过盾、抓包、登录态复用（MCP，42 工具） |
+| 面 | `browser-ctl` | 本机 Chrome + curl_cffi：导航、交互、过盾、抓包、登录态复用（MCP，44 工具） |
 | 清单 | `idor-hunt` | 越权枚举：双账号协议、引用点矩阵、9 类绕过、证据成对绑定 |
 | 清单 | `hidden-surface` | 前端隐藏但后端裸奔：四象限矩阵 + 前端字段提权路径 |
 | 清单 | `auth-bypass` | 401/403 后的路径与方法变体、头伪造、JWT 七弱点 |
@@ -68,11 +68,7 @@ cp "C:/path/to/ARTEX/skills/browser-ctl/config.example.json" \
 # ③ 数据库：提示词 v2 + 可见性 + MCP 注册（读 config.json 拿连接串）
 python scripts/artex_arm.py db --artex-dir "C:/path/to/ARTEX"
 
-# ④ 执行环境：给每个 agent 追加 Git Bash 段（Windows 本机必做）
-python scripts/gen_env_sql.py
-psql "$DSN" -f db/env-gitbash.sql
-
-# ⑤ 任务模板：四类站点 × 满血标准（含任务分类，幂等 upsert）
+# ④ 任务模板：四类站点 × 满血标准（含任务分类，幂等 upsert）
 python scripts/gen_task_templates.py
 psql "$DSN" -f db/task-templates.sql
 
@@ -80,9 +76,9 @@ psql "$DSN" -f db/task-templates.sql
 python scripts/artex_arm.py verify --artex-dir "C:/path/to/ARTEX"
 ```
 
-启动 ARTEX 后日志应出现 `[mcp] browser-ctl 发现 42 个工具并已缓存`。细节与回滚见 [docs/install.md](docs/install.md)。
+启动 ARTEX 后日志应出现 `[mcp] browser-ctl 发现 44 个工具并已缓存`。细节与回滚见 [docs/install.md](docs/install.md)。
 
-建任务时选对应类别的模板，描述、目标、任务分类会一起带入。满血门槛写在模板正文里：技能按面加载、browser-ctl 强制取证、baseline/proof 成对、槽位标签与 `[交接]`、验证与扩面并行。跑完用 [db/audit-queries.sql](db/audit-queries.sql) 量 TTFF / 首条 fact / 清单技能命中 / 首个 finding。
+建任务时选对应类别的模板，描述、目标、任务分类会一起带入。满血门槛写在模板正文里：技能按面加载、browser-ctl 强制取证、baseline/proof 成对、槽位标签与 `[交接]`、每轮优先 5 条并发、授权面按根域扩张、goal 单点。跑完用 [db/audit-queries.sql](db/audit-queries.sql) 量 TTFF / 首条 fact / 清单技能命中 / 首个 finding。
 
 ## 六、目录结构
 
@@ -91,20 +87,18 @@ artex-skills/
 ├── skills/
 │   ├── orchestration/auto-task-dispatch/   # 决策层：下发协议、检查清单、模板
 │   ├── recon/browser-ctl/                  # 执行层：MCP 服务器 + 引擎 + 引用文档
-│   ├── hunt/                               # 清单层：idor / hidden-surface / auth / logic
-│   ├── discipline/                         # 纪律层：finding-gate / proof-first / scope-check / gitbash-env
+│   ├── hunt/                               # 清单层：idor / hidden-surface / auth / logic / cred
+│   ├── discipline/                         # 纪律层：finding-gate / proof-first / scope-check
 │   └── synthesis/                          # 合成层：chain-synth / weaponize
-├── prompts/                                # planner/worker v2 追加段 + env-windows.md（执行环境段）
+├── prompts/                                # planner/worker v2 追加段
 ├── db/
 │   ├── apply.sql                           # 幂等：提示词 + 可见性（由脚本生成）
-│   ├── env-gitbash.sql                     # 幂等：每个 agent 追加 Git Bash 执行环境段（由脚本生成）
 │   ├── task-templates.sql                  # 幂等：四类站点的满血模板 + 任务分类（由脚本生成）
 │   └── audit-queries.sql                   # 只读：武装生效审计（TTFF / fact / 技能 / finding）
 ├── scripts/
 │   ├── artex_arm.py                        # install / db / verify
 │   ├── gen_apply_sql.py                    # prompts/*.md → db/apply.sql
-│   ├── gen_task_templates.py               # CORE + 四类面 → db/task-templates.sql
-│   └── gen_env_sql.py                      # prompts/env-windows.md → db/env-gitbash.sql
+│   └── gen_task_templates.py               # CORE + 四类面 → db/task-templates.sql
 ├── docs/
 │   ├── armament-model.md                   # TTW / ACD 定义与测量 SQL
 │   ├── catalog.md                          # 技能目录与可见性矩阵
@@ -126,7 +120,7 @@ artex-skills/
 
 ## 八、文档索引
 
-- [武装模型：TTW 与 ACD](docs/armament-model.md)
+- [武装模型：TTW-C / TTW 与 ACD](docs/armament-model.md)
 - [技能目录与可见性矩阵](docs/catalog.md)
 - [提示词加固：planner v2 / worker v2](docs/prompt-hardening.md)
 - [生效审计：一次真实运行的实测](docs/effectiveness-audit.md)
@@ -137,6 +131,6 @@ artex-skills/
 
 ## 九、来源与免责
 
-`auto-task-dispatch` 与 `browser-ctl` 为本仓库原有技能；`hunt` / `discipline` / `synthesis` 三组与提示词 v2 为新增，方法论参考了 `claude-red`、`Claude-BugHunter` 等公开红队技能包，但**未直接搬运**：所有技能按 ARTEX 的工具面与图谱模型重写，正文控制在 2–10 KB。对照与取舍见 [docs/reference-review.md](docs/reference-review.md)。
+`auto-task-dispatch` 与 `browser-ctl` 为本仓库原有技能；`hunt` / `discipline` / `synthesis` 三组与提示词 v2 为新增，方法论参考了 `claude-red`、`Claude-BugHunter` 等公开红队技能包，但**未直接搬运**：所有技能按 ARTEX 的工具面与图谱模型重写，正文控制在 2–11 KB。对照与取舍见 [docs/reference-review.md](docs/reference-review.md)。
 
 本仓库内容仅用于**已获授权的安全测试、红队演练、研究与防御**。使用者需自行确保对目标拥有合法授权，并遵守当地法律法规。作者不对任何未授权或非法使用承担责任。

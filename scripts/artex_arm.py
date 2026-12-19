@@ -143,17 +143,31 @@ def _find_psql(explicit: str | None) -> str:
     found = shutil.which("psql")
     if found:
         return found
-    for candidate in pathlib.Path("C:/").glob("**/bin/psql.exe"):
-        return str(candidate)
+    roots = (
+        r"C:\Program Files\PostgreSQL",
+        r"C:\Program Files (x86)\PostgreSQL",
+        r"E:\PostgreSQL",
+        r"D:\PostgreSQL",
+    )
+    for root in roots:
+        base = pathlib.Path(root)
+        direct = base / "bin" / "psql.exe"
+        if direct.is_file():
+            return str(direct)
+        for candidate in sorted(base.glob("*/bin/psql.exe"), reverse=True):
+            return str(candidate)
     raise SystemExit("未找到 psql，请用 --psql 指定路径")
 
 
 def cmd_db(args: argparse.Namespace) -> int:
     artex = pathlib.Path(args.artex_dir).resolve()
     mcp_script = (artex / "skills" / "browser-ctl" / "mcp_server.py").as_posix()
+    mcp_script_sql = mcp_script.replace("'", "''")
     dsn = args.dsn or _dsn_from_config(artex)
+    if not dsn.startswith("postgres"):
+        raise SystemExit("--dsn 需要 postgres:// URL")
     mcp_sql = f"""INSERT INTO mcp_servers (name, transport, command, args, env, enabled)
-VALUES ('browser-ctl', 'stdio', 'python', jsonb_build_array('{mcp_script}'), '{{}}'::jsonb, true)
+VALUES ('browser-ctl', 'stdio', 'python', jsonb_build_array('{mcp_script_sql}'), '{{}}'::jsonb, true)
 ON CONFLICT (name) DO UPDATE
    SET transport = EXCLUDED.transport, command = EXCLUDED.command,
        args = EXCLUDED.args, enabled = true, updated_at = now();
@@ -170,31 +184,45 @@ DELETE FROM agent_visibility v
  WHERE v.resource_kind = 'mcp' AND v.resource_id = m.id AND m.name = 'browser-ctl'
    AND v.agent_id = a.id
    AND a.key NOT IN ('worker', 'auto', 'pentest', 'mainagent', 'retester');
+
+-- 工具清单变更后必须让 ARTEX 重新发现，否则会继续用旧缓存（例如 44 个工具）
+DELETE FROM mcp_tools_cache
+ WHERE server_id IN (SELECT id FROM mcp_servers WHERE name = 'browser-ctl');
 """
-    psql = _find_psql(args.psql)
+    psql = args.psql or ("psql" if args.dry_run else _find_psql(args.psql))
     env = dict(os.environ, PGCLIENTENCODING="UTF8")
-    for sql_file in (ROOT / "db" / "apply.sql", ROOT / "db" / "env-gitbash.sql", None):
-        if sql_file is None:
-            tmp = pathlib.Path(tempfile.mkstemp(suffix=".sql")[1])
-            tmp.write_text(mcp_sql, encoding="utf-8")
-            sql_file = tmp
-        cmd = [psql, "-v", "ON_ERROR_STOP=1", "-f", str(sql_file)]
-        if dsn.startswith("postgres"):
-            cmd += ["-d", dsn]
-        else:
-            raise SystemExit("--dsn 需要 postgres:// URL")
-        print("$ " + re.sub(r"://([^:/@]+):[^@]*@", r"://:***@", " ".join(cmd)))
-        if not args.dry_run:
+    tmp = pathlib.Path(tempfile.mkstemp(suffix=".sql")[1])
+    tmp.write_text(mcp_sql, encoding="utf-8")
+    try:
+        for sql_file in (ROOT / "db" / "apply.sql", tmp):
+            cmd = [psql, "-v", "ON_ERROR_STOP=1", "-f", str(sql_file), "-d", dsn]
+            print("$ " + re.sub(r"://([^:/@]+):[^@]*@", r"://\1:***@", " ".join(cmd)))
+            if args.dry_run:
+                continue
             proc = subprocess.run(cmd, env=env, text=True, capture_output=True)
             if proc.returncode != 0:
                 print(proc.stdout, proc.stderr, sep="\n")
                 return proc.returncode
             print(proc.stdout.strip() or "(no output)")
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
     print(f"\nMCP 注册路径: {mcp_script}")
     return 0
 
 
+def _force_utf8_stdout() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main() -> int:
+    _force_utf8_stdout()
     ap = argparse.ArgumentParser(description="ARTEX 武装包 installer / verifier")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

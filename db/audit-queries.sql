@@ -73,7 +73,7 @@ FROM skill_usage
 WHERE task_id = :task_id
 ORDER BY ts;
 
-\echo '== 7. 技能加载计数（本仓库 10 个技能里实际用到几个） =='
+\echo '== 7. 技能加载计数（本仓库 12 个技能里实际用到几个） =='
 SELECT skill, count(*) AS loads, min(ts)::text AS first_at, max(ts)::text AS last_at
 FROM skill_usage
 WHERE task_id = :task_id

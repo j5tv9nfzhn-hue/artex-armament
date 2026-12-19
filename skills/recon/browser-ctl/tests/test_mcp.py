@@ -189,3 +189,33 @@ def test_curl_helper_redacts_credentials():
                                                   "X-Test": "1"}, {"q": "1"})
     assert "topsecretvalue1" not in text
     assert "-X POST" in text and "a.test/api" in text
+
+
+def test_batch_requests_and_invalid_members():
+    batch = m.handle([
+        {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        42,
+    ])
+    assert isinstance(batch, list)
+    assert batch[0] == {"jsonrpc": "2.0", "id": 1, "result": {}}
+    assert batch[1]["error"]["code"] == -32600
+    assert m.handle([]) is None
+
+
+def test_navigate_honors_single_call_engine_override(monkeypatch):
+    """单次 engine=protocol 不能被 config 的 chrome 覆盖。"""
+    calls = []
+
+    class FakeProtocol:
+        @staticmethod
+        def http_request(*args, **kwargs):
+            calls.append(kwargs)
+            return {"status": 200, "body": "ok", "engine": "protocol"}
+
+    monkeypatch.setattr(m.bs, "cfg", lambda: {"engine": "chrome"})
+    monkeypatch.setattr(m, "P", FakeProtocol)
+    out = m._navigate({"url": "https://a.test", "engine": "protocol", "snapshot": False})
+    assert out["status"] == 200
+    assert len(calls) == 1
+    assert calls[0]["url"] == "https://a.test"

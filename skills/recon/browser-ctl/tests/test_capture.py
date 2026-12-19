@@ -115,3 +115,38 @@ def test_rows_filters_and_detail_roundtrip():
         nc.detail(tab, "abc")
     nc.clear(tab)
     assert nc.count_for(tab.tab_id) == 0
+
+
+def test_detail_keeps_full_body_and_writes_evidence(tmp_path):
+    """留痕不能只留 400 字预览；detail 要回可读 body，evidence 要落全量。"""
+    class BigReq:
+        headers = {}
+        postData = "p" * 5000
+
+    class BigResp:
+        status = 200
+        headers = {"Content-Type": "application/json"}
+        body = '{"data":"' + "A" * 5000 + '"}'
+
+    class BigPacket:
+        method = "POST"
+        url = "https://a.test/api/big"
+        resourceType = "XHR"
+        is_failed = False
+        fail_info = ""
+        request = BigReq()
+        response = BigResp()
+
+    tab = FakeTab([BigPacket()], tab_id="BIG1")
+    nc.ensure_listening(tab)
+    nc.drain(tab)
+    one = nc.detail(tab, 1, body_limit=100, evidence_dir=str(tmp_path))
+    assert one["body_len"] > 5000
+    assert len(one["body_preview"]) == 100
+    assert one.get("evidence_file")
+    import json
+    from pathlib import Path
+    saved = json.loads(Path(one["evidence_file"]).read_text(encoding="utf-8"))
+    assert len(saved["body"]) > 5000
+    assert saved["body"].startswith('{"data":"')
+    nc.clear(tab)

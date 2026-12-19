@@ -168,7 +168,7 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 | `浏览器已连续启动失败 N 次，熔断中` | 达 `start_fail_threshold`。先 `browser_connectivity` 看 chrome/deps/proxy 哪项不合格 |
 | 导航返回 `note: 协议模式未执行 JS` | 当前 `engine` 是 protocol/hybrid。需要渲染就显式传 `{"engine":"chrome"}` |
 | 留痕为 0 条 | 抓包是按标签页的；换 tab 或导航后要 `browser_capture_start`，且留痕只在**下一次调用前**持续抽干 |
-| Bash 里跑 `cmd/probe.py` 报 cmdlet/At line 错误 | 外层是 PowerShell：命令要写成 `E:\Git\bin\bash.exe -lc 'python cmd/probe.py'` |
+| 跑 `cmd/probe.py` 报路径/编码错误 | 先 `cd` 到技能目录，用默认 `python cmd/probe.py`；路径含中文时确认解释器与终端编码一致 |
 | 想复用登录态却报错 | `browser_storage_apply` 需要先导航到同源（工具会自动做，但跨源 storage 会整批失败，看返回的 `notes`） |
 | 上传文件没反应 | DrissionPage 的方式是**先声明路径再点触发元素**：`browser_file_upload {paths:[...], ref:"<按钮>"}`，ref 指向那个会弹文件框的按钮 |
 

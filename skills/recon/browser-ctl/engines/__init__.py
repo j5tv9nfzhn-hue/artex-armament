@@ -23,6 +23,8 @@ ALIAS = {
 def resolve(name: str) -> str:
     key = str(name or "chrome").strip().lower()
     key = ALIAS.get(key, key)
+    if key == "hybrid":
+        return "hybrid"
     return key if key in ENGINES else "chrome"
 
 

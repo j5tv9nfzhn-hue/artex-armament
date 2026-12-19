@@ -26,6 +26,7 @@ import engines  # noqa: E402
 from config import load_config  # noqa: E402
 from engines import chrome as E  # noqa: E402
 from engines import protocol as P  # noqa: E402
+from engines.common import write_json  # noqa: E402
 
 SERVER_NAME = "browser-ctl"
 SERVER_VERSION = "2.0.0"
@@ -115,12 +116,13 @@ def _looks_blocked(status: int, body: str) -> bool:
 
 def _navigate(args: Dict) -> Dict:
     cfg = bs.cfg() or load_config()
-    engine = engines.resolve(cfg.get("engine", "chrome"))
+    requested = _s(args, "engine").strip().lower()
+    engine = engines.resolve(requested or cfg.get("engine", "chrome"))
     url = _s(args, "url")
 
     if engine in ("protocol", "hybrid"):
-        forced = _s(args, "engine")
-        want_browser = forced.lower() in ("chrome", "browser")
+        forced = requested
+        want_browser = forced in ("chrome", "browser")
         if not want_browser:
             try:
                 got = P.http_request("GET", url=url, headers=_d(args, "headers") or None,
@@ -151,7 +153,8 @@ def _navigate(args: Dict) -> Dict:
 
 
 def _open_browser(args: Dict) -> Dict:
-    browser_obj, page_obj = bs.start_browser()
+    if bs.active_browser() is None:
+        bs.start_browser()
     info = bs.runtime_info()
     info["checks"] = connectivity.format_check_results(
         connectivity.run_connectivity_checks(bs.cfg() or load_config()))
@@ -182,6 +185,7 @@ DISPATCH = {
                                        snapshot_after=_b(a, "snapshot_after", True)),
     "browser_type": lambda a: E.fill(_s(a, "ref"), _s(a, "text"), tab_id=_s(a, "tab_id"),
                                      clear=_b(a, "clear", True), submit=_b(a, "submit", False),
+                                     slowly=_b(a, "slowly", False),
                                      snapshot_after=_b(a, "snapshot_after", True)),
     "browser_fill_form": lambda a: {"filled": [
         E.fill(_s(item, "ref") or _s(item, "element"), _s(item, "value"),
@@ -215,7 +219,8 @@ DISPATCH = {
                                                       as_base64=_b(a, "base64", False),
                                                       tab_id=_s(a, "tab_id")),
     "browser_tabs": lambda a: E.tabs(action=_s(a, "action", "list"), tab_id=_s(a, "tab_id"),
-                                     url=_s(a, "url")),
+                                     url=_s(a, "url"),
+                                     index=_i(a, "index", 0) if a.get("index") not in (None, "") else None),
     "browser_navigate_back": lambda a: E.back(tab_id=_s(a, "tab_id")),
     "browser_refresh": lambda a: E.refresh(tab_id=_s(a, "tab_id"), snapshot=_b(a, "snapshot", True)),
     "browser_html": lambda a: E.html(tab_id=_s(a, "tab_id"), selector=_s(a, "selector"),
@@ -237,11 +242,16 @@ DISPATCH = {
                                                           keyword=_s(a, "filter") or _s(a, "keyword"),
                                                           status=_i(a, "status"),
                                                           types=_l(a, "types"),
+                                                          static=_b(a, "static", False),
+                                                          filename=_s(a, "filename"),
                                                           tab_id=_s(a, "tab_id")),
-    "browser_network_request": lambda a: E.request_detail(_i(a, "index", 1), tab_id=_s(a, "tab_id")),
+    "browser_network_request": lambda a: E.request_detail(_i(a, "index", 1),
+                                                          filename=_s(a, "filename"),
+                                                          tab_id=_s(a, "tab_id")),
     "browser_capture_start": lambda a: E.capture_start(targets=_s(a, "targets"),
                                                         res_type=_s(a, "resource_type"),
                                                         method=_s(a, "method"),
+                                                        clear=_b(a, "clear", False),
                                                         tab_id=_s(a, "tab_id")),
     "browser_capture_clear": lambda a: E.capture_clear(tab_id=_s(a, "tab_id")),
     "browser_http_request": lambda a: P.http_request(
@@ -295,11 +305,21 @@ def _resize(args: Dict) -> Dict:
 def _emulate_media(args: Dict) -> Dict:
     tab = E._tab(_s(args, "tab_id") or None)
     media = _s(args, "media", "no-preference")
-    features = _l(args, "features") or _d(args, "features")
+    raw = _l(args, "features")
+    features = []
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict):
+                features.append({str(k): str(v) for k, v in item.items()})
+            elif str(item).strip():
+                features.append({"name": str(item)})
+    for name, value in (("prefers-color-scheme", _s(args, "colorScheme")),
+                        ("prefers-reduced-motion", _s(args, "reducedMotion"))):
+        if value:
+            features.append({"name": name, "value": value})
     try:
-        if isinstance(features, list) and features:
-            tab.run_cdp("Emulation.setEmulatedMedia", media=media,
-                        features=[{"name": str(f)} for f in features])
+        if features:
+            tab.run_cdp("Emulation.setEmulatedMedia", media=media, features=features)
         else:
             tab.run_cdp("Emulation.setEmulatedMedia", media=media)
     except Exception as exc:  # noqa: BLE001
@@ -311,6 +331,7 @@ def _console(args: Dict) -> Dict:
     tab = E._tab(_s(args, "tab_id") or None)
     level = _s(args, "level", "")
     limit = _i(args, "limit", 50) or 50
+    all_flag = _b(args, "all", False)
     try:
         messages = list(tab.console.messages or [])
     except Exception as exc:  # noqa: BLE001
@@ -320,12 +341,16 @@ def _console(args: Dict) -> Dict:
         if not isinstance(item, dict):
             rows.append({"text": str(item)[:200]})
             continue
-        if level and str(item.get("level", "")).lower() != level.lower():
+        if level and not all_flag and str(item.get("level", "")).lower() != level.lower():
             continue
         rows.append({k: str(v)[:200] for k, v in item.items() if k in ("level", "text", "url")})
     if _b(args, "clear", False):
         tab.console.clear()
-    return {"count": len(rows), "messages": rows[-limit:]}
+    out = {"count": len(rows), "messages": rows if all_flag else rows[-limit:]}
+    filename = _s(args, "filename")
+    if filename:
+        out["evidence_file"] = write_json(E._dirs()["evidence"], filename, out)
+    return out
 
 
 # ---------------------------------------------------------------- 工具清单
@@ -354,15 +379,14 @@ TOOLS: List[Dict] = [
      "inputSchema": _schema({"tab_id": _p("string", "指定标签页")}, [])},
     {"name": "browser_open_browser", "description": "显式起一个 Chrome 实例（本机已装内核，无需下载）。可选直接导航。",
      "inputSchema": _schema({"url": _p("string", "启动后立即打开的 URL"),
-                             "snapshot": _p("boolean", "导航后是否回快照", default=True),
-                             "tab_id": _p("string", "复用指定标签页")}, [])},
+                             "snapshot": _p("boolean", "导航后是否回快照", default=True)}, [])},
     {"name": "browser_navigate", "description": "导航到 URL，返回标题 + DOM 快照（带 ref，后续动作按 ref 点）。",
      "inputSchema": _schema({"url": _p("string", "目标 URL（可省协议，自动补 https://）"),
                              "snapshot": _p("boolean", "是否返回 DOM 快照", default=True),
                              "capture": _p("boolean", "是否同时开网络留痕", default=True),
                              "wait_idle": _p("boolean", "是否等文档加载完成", default=True),
                              "tab_id": _p("string", "在指定标签页里导航"),
-                             "engine": _p("string", "单次覆盖：chrome / protocol", enum=["chrome", "protocol"]),
+                             "engine": _p("string", "单次覆盖：chrome / protocol / hybrid", enum=["chrome", "protocol", "hybrid"]),
                              "headers": _p("object", "协议模式的请求头"),
                              "impersonate": _p("string", "协议模式 TLS 指纹"),
                              "state_path": _p("string", "协议模式复用哪个 storage_state"),
@@ -435,7 +459,6 @@ TOOLS: List[Dict] = [
      "inputSchema": _schema({"function": _p("string", "JS 体，需 return"),
                              "args": {"type": "array", "description": "传给 JS 的参数", "items": {}},
                              "as_expr": _p("boolean", "按表达式执行", default=False),
-                             "element": _p("string", "兼容旧参数名，等价 ref"),
                              "tab_id": _p("string", "标签页 id")}, ["function"])},
     {"name": "browser_run_code_unsafe", "description": "执行任意 JS 片段（等价 evaluate，工具名沿用历史命名）。",
      "inputSchema": _schema({"code": _p("string", "JS 代码"), "tab_id": _p("string", "标签页 id")}, ["code"])},
@@ -602,6 +625,20 @@ def _reply(rid, result=None, error=None) -> Optional[dict]:
 
 
 def handle(request: dict) -> Optional[dict]:
+    if isinstance(request, list):
+        replies = []
+        for item in request:
+            if isinstance(item, dict):
+                reply = handle(item)
+            else:
+                reply = {"jsonrpc": "2.0", "id": None,
+                         "error": {"code": -32600, "message": "invalid request"}}
+            if reply is not None:
+                replies.append(reply)
+        return replies or None
+    if not isinstance(request, dict):
+        return {"jsonrpc": "2.0", "id": None,
+                "error": {"code": -32600, "message": "invalid request"}}
     method = str(request.get("method") or "")
     rid = request.get("id")
     params = request.get("params") or {}
@@ -699,9 +736,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             response = handle(request)
         except Exception as exc:  # noqa: BLE001
             log(f"处理异常: {type(exc).__name__}: {exc}")
-            response = {"jsonrpc": "2.0", "id": request.get("id"),
+            rid = request.get("id") if isinstance(request, dict) else None
+            response = {"jsonrpc": "2.0", "id": rid,
                         "error": {"code": -32603, "message": f"{type(exc).__name__}: {exc}"}}
-        if response is not None:
+        if response is not None and response != []:
             stdout.write(json.dumps(response, ensure_ascii=False, default=str) + "\n")
             stdout.flush()
     log("stdin 结束，退出前清理浏览器")

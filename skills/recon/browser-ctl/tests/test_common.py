@@ -59,6 +59,7 @@ def test_clip_flags_truncation():
 
 @pytest.mark.parametrize("raw,expect", [
     ("3", "@ref=3"), ("e12", "@ref=12"), ("ref.7", "@ref=7"),
+    ("[3]", "@ref=3"), ("e[12]", "@ref=12"),
     ("css:#a", "css:#a"), ("//div[1]", "xpath://div[1]"),
     ("#id", "css:#id"), (".cls", "css:.cls"), ("[name=q]", "css:[name=q]"),
     ("tag:input", "tag:input"),

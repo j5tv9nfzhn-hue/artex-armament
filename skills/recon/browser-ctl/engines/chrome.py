@@ -233,11 +233,19 @@ def _key_token(name: str):
 
 
 def fill(ref: str, value: str = "", tab_id: str = "", clear: bool = True,
-         submit: bool = False, by_js: bool = False, snapshot_after: bool = True) -> Dict:
+         submit: bool = False, by_js: bool = False, slowly: bool = False,
+         snapshot_after: bool = True) -> Dict:
     tab = _tab(tab_id or None)
     nc.ensure_listening(tab)
     ele = _resolve(tab, ref)
-    ele.input("" if value is None else str(value), clear=bool(clear), by_js=bool(by_js))
+    text = "" if value is None else str(value)
+    if slowly:
+        if clear:
+            ele.clear()
+        for ch in text:
+            ele.input(ch, clear=False)
+    else:
+        ele.input(text, clear=bool(clear), by_js=bool(by_js))
     submitted = "input-newline"
     if submit:
         try:
@@ -249,8 +257,7 @@ def fill(ref: str, value: str = "", tab_id: str = "", clear: bool = True,
             except Exception:  # noqa: BLE001
                 tab.run_js("var f=arguments[0]; if(f && f.form) f.form.submit();", ele)
                 submitted = "form-submit"
-    out = {"filled": str(ref), "length": len("" if value is None else str(value)),
-           "url": tab.url}
+    out = {"filled": str(ref), "length": len(text), "url": tab.url}
     if submit:
         out["submitted_via"] = submitted
     if snapshot_after:
@@ -429,7 +436,8 @@ def screenshot(name: str = "", ref: str = "", full_page: bool = False,
     return out
 
 
-def tabs(action: str = "list", tab_id: str = "", url: str = "") -> Dict:
+def tabs(action: str = "list", tab_id: str = "", url: str = "",
+         index: Optional[int] = None) -> Dict:
     browser_obj = bs.active_browser()
     if browser_obj is None:
         return {"action": action, "tabs": [], "note": "浏览器未启动"}
@@ -442,12 +450,23 @@ def tabs(action: str = "list", tab_id: str = "", url: str = "") -> Dict:
             raise RuntimeError(f"已达 max_tabs={max_tabs}，先关掉不用的标签")
         tab = browser_obj.new_tab(url if url else None)
         return {"action": "new", "tab_id": tab.tab_id, "url": tab.url, "tabs": bs.list_tabs()}
+    ids = list(browser_obj.tab_ids)
     if act in ("select", "activate"):
-        tab = browser_obj.get_tab(tab_id)
-        browser_obj.activate_tab(tab_id or tab.tab_id)
+        target = tab_id
+        if not target and index is not None:
+            if index < 0 or index >= len(ids):
+                raise RuntimeError(f"index={index} 越界（当前 {len(ids)} 个标签）")
+            target = ids[index]
+        tab = browser_obj.get_tab(target) if target else browser_obj.latest_tab
+        browser_obj.activate_tab(tab.tab_id)
         return {"action": "select", "tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
     if act == "close":
-        target = tab_id or browser_obj.latest_tab.tab_id
+        target = tab_id
+        if not target and index is not None:
+            if index < 0 or index >= len(ids):
+                raise RuntimeError(f"index={index} 越界（当前 {len(ids)} 个标签）")
+            target = ids[index]
+        target = target or browser_obj.latest_tab.tab_id
         try:
             browser_obj.get_tab(target).close()
         except Exception as exc:  # noqa: BLE001
@@ -529,32 +548,42 @@ def storage_apply(path: str = "", name: str = "", tab_id: str = "") -> Dict:
 
 
 def requests_list(limit: int = 0, host: str = "", keyword: str = "", status: int = 0,
-                  types: Optional[List[str]] = None, tab_id: str = "") -> Dict:
+                  types: Optional[List[str]] = None, static: bool = False,
+                  filename: str = "", tab_id: str = "") -> Dict:
     tab = _tab(tab_id or None)
     nc.ensure_listening(tab)
     rows = nc.rows(tab, limit=int(limit or _limit("capture_limit", 200)), host=host,
                    keyword=keyword, status=status or None,
-                   types=types or _cfg().get("capture_types"))
+                   types=None if static else (types or _cfg().get("capture_types")))
     lines = [f"# 留痕 {len(rows)} 条（详情用 browser_network_request index=N）",
              "序号  状态  方法   类型        URL"]
     for row in rows:
         lines.append(f"{row['n']:>3}  {row['status'] or '---'}  {row['method']:<6} "
                      f"{row['type'][:10]:<10} {row['url'][:110]}")
-    return {"count": len(rows), "table": "\n".join(lines),
-            "captured_total": nc.captured_count(tab)}
+    out = {"count": len(rows), "table": "\n".join(lines),
+           "captured_total": nc.captured_count(tab)}
+    if filename:
+        out["evidence_file"] = write_json(_dirs()["evidence"], filename, out)
+    return out
 
 
-def request_detail(index: int, tab_id: str = "") -> Dict:
+def request_detail(index: int, filename: str = "", tab_id: str = "") -> Dict:
     tab = _tab(tab_id or None)
-    return nc.detail(tab, int(index), body_limit=_limit("body_limit", 20000),
-                     evidence_dir=_dirs()["evidence"])
+    out = nc.detail(tab, int(index), body_limit=_limit("body_limit", 20000),
+                    evidence_dir=_dirs()["evidence"])
+    if filename:
+        out["evidence_file"] = write_json(_dirs()["evidence"], filename, out)
+    return out
 
 
-def capture_start(targets: str = "", res_type: str = "", method: str = "", tab_id: str = "") -> Dict:
+def capture_start(targets: str = "", res_type: str = "", method: str = "",
+                  clear: bool = False, tab_id: str = "") -> Dict:
     tab = _tab(tab_id or None)
+    cleared = nc.clear(tab) if clear else 0
     fresh = nc.ensure_listening(tab, targets=targets, res_type=res_type or None,
                                 method=method or None)
-    return {"listening": True, "restarted": fresh, "targets": targets, "tab_id": tab.tab_id}
+    return {"listening": True, "restarted": fresh, "cleared": cleared,
+            "targets": targets, "tab_id": tab.tab_id}
 
 
 def capture_clear(tab_id: str = "") -> Dict:
