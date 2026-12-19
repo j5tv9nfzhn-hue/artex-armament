@@ -31,10 +31,19 @@
 - **2.5** 槽位、`[交接]`、`parent_ids` / `derived_from` 保留，改为定档完成后启用；`chain-synth` 改为已有 ≥2 条 finding 时触发（均写在提示词内）。
 - **2.6** 已执行 `python scripts/artex_arm.py db --artex-dir "C:/Users/Administrator/Desktop/ARTEX程序"`；启动 ARTEX 后确认 `browser-ctl 发现 44 个工具并已缓存`，随后停止临时进程。
 - **生成物**：重新生成 `db/apply.sql`、`db/task-templates.sql`；`scripts/gen_task_templates.py` 的四套模板共用 CORE 已对齐——加入「定档先行 + 每 3 分钟播报 + 第四档直接收尾」；rule 1 改为先加载 scope-check 并定档、标注 worker 默认四个技能；rule 6 槽位/交接/链合成改为定档完成后启用、chain-synth ≥2 finding；rule 7 删除「首条 fact ≤180 秒」，改为首条可测面口头报出。四套模板已重新生成并应用到数据库（长度 3091 / 2607 / 2616 / 2591）。
-- **一致性顺手项**：`docs/catalog.md` 可见性矩阵与说明；`docs/prompt-hardening.md` 规则与字符口径（旧正文 1,214 / 642，新正文 1,583 / 1,037，头部旧标注为整文件长度）；`README.md` TTW-C 说明；`docs/effectiveness-audit.md` 验收行；`db/audit-queries.sql:76` 注释 10→12；`skills/recon/browser-ctl/README.md` Python 3.10+；补 `LICENSE`（MIT）；`git init -b main`。
+- **一致性顺手项**：`docs/catalog.md` 可见性矩阵与说明；`docs/prompt-hardening.md` 规则与字符口径（旧正文 1,214 / 642，修正后正文 1,705 / 1,240，头部旧标注为整文件长度）；`README.md` TTW-C 说明；`docs/effectiveness-audit.md` 验收行；`db/audit-queries.sql:76` 注释 10→12；`skills/recon/browser-ctl/README.md` Python 3.10+；补 `LICENSE`（MIT）；`git init -b main`。
 - **未动**：`browser-ctl` 的 44 个工具与配置；`db/audit-queries.sql` 的 `a.id % 2 = 0` 去重口径；`db --dry-run` 写临时文件；`config.json` 手工复制；`verify` 不校验已安装副本；治理类机制（scope-check、审批、出网限制、guard/台账/撤离闭环）。
 
-## 五、第 3 / 4 节确认
+## 五、实测纠偏：确认漏洞必须即时 report_finding
+
+本机实测任务（`tasks.id = 8`）发现：AI 执行中记录了 15 条 `record_fact`（含未认证端点、前端 HMAC 密钥、COS 面等），`report_finding` 调用为 0；用户只能看到事实而看不到漏洞发现进度，漏洞要等目标完成才提交。已修正：
+
+- `prompts/worker-v2.md` 最高优先级规则改为「播报与漏洞提交」：确认漏洞（真实触发、可复现证据）必须立即调用 `report_finding` 提交漏洞发现；不要只写 `record_fact`，不要等目标完成、收尾或链合成；低危 / 中危 / 单点 / 链条一环也先报；未确认可疑点才用 `record_fact`。
+- `prompts/planner-v2.md` 增加「过程 finding 即时登记」，并把「报告形态」改为过程 finding 随发现随报、目标 met 后再交完整攻击路径报告。
+- `scripts/gen_task_templates.py` 四套模板 rule 4/5/7：确认漏洞立即 `report_finding`；finding-gate 四问改为自检（不再依赖 worker 默认不可见的技能）；去掉「可测面标 CHAIN-REQUIRED」导致的只记 fact 倾向。
+- 重新生成 `db/apply.sql`、`db/task-templates.sql` 并应用到本机 ARTEX 数据库；未清理 `mcp_tools_cache`，保持 44 个工具。
+
+## 六、第 3 / 4 节确认
 
 - 未新增运行时检查器、钩子、状态表、门禁、验收表或运行时状态机。
 - 未以安全合规为由给攻击主线增加审批、弹窗、沙箱或二次校验。

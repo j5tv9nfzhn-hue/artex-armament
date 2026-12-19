@@ -17,10 +17,10 @@ CORE = """【满血门槛（四类通用，不允许简化）】
 1. 开工先加载 scope-check 并完成定档；命中可测面按面加载清单技能（worker 默认只开 browser-ctl / idor-hunt / hidden-surface / scope-check，其余按需加载）——出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
-4. report_finding 必须带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；没有证据的结论只能 record_fact，不得登记为漏洞。
-5. 登记前过 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；任何一问「不能」就按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
+4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
+5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
 6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，chain-synth 只在已有 ≥2 条 finding 时触发。
-7. 出现可测面（有明确对照的端点）立即口头报出并标 CHAIN-REQUIRED；首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
+7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
 8. 并发用满 worker：每轮优先派满 5 条意图（worker 上限即 5），至少 1 条验证 + 1 条扩面 + 1 条高价值面；确实凑不满 5 条时至少 3 条；有空闲 worker 就是浪费，禁止只派 1–2 条。
 9. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
 10. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
