@@ -128,6 +128,7 @@ artex-skills/
 - [安装、验证与卸载](docs/install.md)
 - [auto-task-dispatch 详解](docs/demos/auto-task-dispatch-demo.md)
 - [browser-ctl 详解](docs/demos/browser-ctl-demo.md)
+- [2026-12-19 分析与总结](docs/daily-analysis-2026-12-19.md)
 
 ## 九、来源与免责
 
