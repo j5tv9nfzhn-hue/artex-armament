@@ -52,7 +52,19 @@
 - `scripts/gen_task_templates.py` 四套模板新增 rule 15，将同一纪律写入任务描述。
 - 重新生成 `db/apply.sql`、`db/task-templates.sql` 并应用到本机 ARTEX 数据库（不清理 `mcp_tools_cache`，保持 44 工具）。
 
-## 七、第 3 / 4 节确认
+
+
+## 八、攻击型纠偏（对照官方 ARTEX 0.3.15 后）
+
+对照 `j5tv9nfzhn-hue/ARTEX` 官方源码后，确认此前“worker 只留四个技能”把官方默认给 worker 的攻击侦察技能 `api-recon` 一并禁用了，且外部纪律技能偏多。按攻击型定位调整：
+
+- `scripts/gen_apply_sql.py`：worker 默认可见改为官方 `api-recon` + `browser-ctl` / `idor-hunt` / `hidden-surface` / `auth-bypass` / `business-logic` / `cred-hunt` / `scope-check`；`finding-gate` / `proof-first` / `chain-synth` / `weaponize` / `auto-task-dispatch` 仍按需。提示词改为基于内置 v1 重建干净版本（不再在 v10 上叠加重复 v2），修复 DB 提示词膨胀。
+- `prompts/worker-v2.md`：补 `search_all_worker_traces` / `get_worker_trace` / `node_detail` 过程复用；列出默认攻击技能。
+- `prompts/planner-v2.md`：`list_assets` 限定为 `dsl/type/id/ids/limit/offset`，明确不支持 `q/company_id/task_id` 与不存在的 `asset_neighbors`；并发改为按系统当前 worker 数派满（本机 5，官方默认 3）。
+- `scripts/gen_task_templates.py`：四套模板同步攻击技能可见性与 `list_assets` 正确参数、过程检索、并发口径。
+- 生成物重新生成并应用到本机 ARTEX 数据库；`mcp_tools_cache` 保持 44。
+
+## 九、第 3 / 4 节确认
 
 - 未新增运行时检查器、钩子、状态表、门禁、验收表或运行时状态机。
 - 未以安全合规为由给攻击主线增加审批、弹窗、沙箱或二次校验。

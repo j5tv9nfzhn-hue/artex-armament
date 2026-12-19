@@ -26,12 +26,13 @@ PROMPTS = [
 
 VISIBILITY = [
     ("auto-task-dispatch", ["auto"]),
+    ("api-recon", ["worker", "auto", "pentest"]),
     ("browser-ctl", ["worker", "auto", "pentest"]),
     ("idor-hunt", ["worker", "auto", "pentest", "retester"]),
     ("hidden-surface", ["worker", "auto", "pentest", "mainagent"]),
-    ("auth-bypass", ["auto", "pentest", "mainagent"]),
-    ("business-logic", ["auto", "pentest", "mainagent"]),
-    ("cred-hunt", ["auto", "pentest", "mainagent", "retester"]),
+    ("auth-bypass", ["worker", "auto", "pentest", "mainagent"]),
+    ("business-logic", ["worker", "auto", "pentest", "mainagent"]),
+    ("cred-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("finding-gate", ["mainagent", "auto", "pentest", "retester"]),
     ("proof-first", ["auto", "pentest", "retester"]),
     ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
@@ -54,24 +55,25 @@ def prompt_block(entry: dict) -> str:
     digest = hashlib.sha1(body.encode("utf-8")).hexdigest()[:8]
     key, note = entry["key"], f"{entry['note']} [{digest}]"
     return f"""
--- {key}：仅在当前提示词不是本版本、且本版本尚不存在时追加
+-- {key}：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
   SELECT a.id AS aid,
-         p.template_text AS cur_text,
-         coalesce(p.note, '') AS cur_note
+         base.template_text AS base_text,
+         coalesce(cur.note, '') AS cur_note
     FROM agents a
-    LEFT JOIN agent_prompts p ON p.id = a.current_prompt_id
+    LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
+    LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
    WHERE a.key = '{key}'
 ), created AS (
   INSERT INTO agent_prompts (agent_id, version, template_text, note, updated_by)
   SELECT target.aid,
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
-         target.cur_text || E'\\n\\n' || $arm${body}$arm$,
+         target.base_text || E'\\n\\n' || $arm${body}$arm$,
          '{note}',
          'armament'
     FROM target
    WHERE target.cur_note <> '{note}'
-     AND target.cur_text IS NOT NULL
+     AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
             WHERE p2.agent_id = target.aid AND p2.note = '{note}')
@@ -124,13 +126,14 @@ SELECT a.id, v.skill, true
   JOIN agents a ON a.key = v.agent_key
 ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;
 
--- worker 默认只保留四个技能，其余旧绑定禁用（按需加载，不默认可见）
+-- worker 默认保留攻击面技能（含官方 api-recon），其余旧绑定禁用（按需加载，不默认可见）
 UPDATE agent_skill_visibility v
    SET enabled = false
   FROM agents a
  WHERE v.agent_id = a.id
    AND a.key = 'worker'
-   AND v.skill_name NOT IN ('browser-ctl', 'idor-hunt', 'hidden-surface', 'scope-check');
+   AND v.skill_name NOT IN ('api-recon', 'browser-ctl', 'idor-hunt', 'hidden-surface',
+                            'auth-bypass', 'business-logic', 'cred-hunt', 'scope-check');
 
 COMMIT;
 """

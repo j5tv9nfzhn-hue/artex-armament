@@ -26,12 +26,13 @@
 | 技能 | planner | mainagent | worker | auto | pentest | reporter | retester |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | auto-task-dispatch | | | | ✓ | | | |
+| api-recon（官方自带） | | | ✓ | ✓ | ✓ | | |
 | browser-ctl | | | ✓ | ✓ | ✓ | | |
 | idor-hunt | | | ✓ | ✓ | ✓ | | ✓ |
 | hidden-surface | | ✓ | ✓ | ✓ | ✓ | | |
-| auth-bypass | | ✓ | | ✓ | ✓ | | |
-| business-logic | | ✓ | | ✓ | ✓ | | |
-| cred-hunt | | ✓ | | ✓ | ✓ | | ✓ |
+| auth-bypass | | ✓ | ✓ | ✓ | ✓ | | |
+| business-logic | | ✓ | ✓ | ✓ | ✓ | | |
+| cred-hunt | | ✓ | ✓ | ✓ | ✓ | | ✓ |
 | finding-gate | | ✓ | | ✓ | ✓ | | ✓ |
 | proof-first | | | | ✓ | ✓ | | ✓ |
 | scope-check | ✓ | ✓ | ✓ | ✓ | ✓ | | |
@@ -41,7 +42,7 @@
 设计依据：
 
 - **planner** 只拿 `scope-check` 与 `chain-synth`——它要判收尾，不需要漏洞清单
-- **worker** 默认只拿 `browser-ctl`、`idor-hunt`、`hidden-surface`、`scope-check` 四个；其余八个按需加载，不默认可见
+- **worker** 默认拿攻击面技能：官方 `api-recon` + `browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`；`finding-gate` / `proof-first` / `chain-synth` / `weaponize` / `auto-task-dispatch` 按需加载
 - **pentest / auto** 拿清单层与执行层
 - **retester** 只拿「怎么证明成立/不成立」相关的 `finding-gate` + `proof-first` + `idor-hunt`
 - **reporter** 只拿 `weaponize`（它写报告，需要证明包结构）

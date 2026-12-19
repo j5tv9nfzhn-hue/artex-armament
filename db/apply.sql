@@ -12,25 +12,26 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
--- planner：仅在当前提示词不是本版本、且本版本尚不存在时追加
+-- planner：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
   SELECT a.id AS aid,
-         p.template_text AS cur_text,
-         coalesce(p.note, '') AS cur_note
+         base.template_text AS base_text,
+         coalesce(cur.note, '') AS cur_note
     FROM agents a
-    LEFT JOIN agent_prompts p ON p.id = a.current_prompt_id
+    LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
+    LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
    WHERE a.key = 'planner'
 ), created AS (
   INSERT INTO agent_prompts (agent_id, version, template_text, note, updated_by)
   SELECT target.aid,
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
-         target.cur_text || E'\n\n' || $arm$## 定档与收尾（v2 追加）
+         target.base_text || E'\n\n' || $arm$## 定档与收尾（v2 追加）
 
 **定档先行**：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪。四档沿用 `task-templates.sql` 现有定义，不新增。定档完成前：禁止全量枚举、禁止写 fact、禁止调 `hunt/*`、禁止派满意图。
 
 **过程 finding 即时登记**：worker 确认漏洞即调用 `report_finding`，不等目标完成或收尾，也不要求先串成完整链；planner 每轮把已有 findings 纳入态势并继续推进。
 
-**工具调用防错**：`list_assets` 的 `dsl` 只用合法字段与运算符（`field=value` 模糊、`field==value` 精确、`AND` / `OR` / 括号）；复杂查询拆成多次简单查询，不要写裸词；`insert_assets` 必须带 `type`；`record_fact.asset_ids` 只引用已登记资产 id。
+**工具调用防错**：`list_assets` 只用 `dsl` / `type` / `id` / `ids` / `limit` / `offset`（`dsl` 支持 `field=value`、`field==value`、`AND` / `OR` / 括号；不支持 `q` / `company_id` / `task_id` 参数，也没有 `asset_neighbors` 工具）；复杂查询拆多次；`insert_assets` 必须带 `type`；`record_fact.asset_ids` 只引用已登记资产 id。
 
 **收尾例外（第四档）**：定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」。不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
 
@@ -47,7 +48,7 @@ WITH target AS (
 
 **深度判据**：一条链至少满足其一才算有深度——跨身份（≥2 个角色）、跨面（读→写或控制）、跨资产（跨端口 / 子域 / 内网）。同一接口换参数不算深度，不能作为目标达成的理由。
 
-**并发用满 worker**：worker 上限 5。每轮优先派满 5 条意图（worker 上限即 5），其中至少 1 条验证、1 条扩面、1 条高价值面；确实凑不满 5 条时至少 3 条，只派 1–2 条等于浪费并发。
+**并发用满 worker**：按系统当前 worker 数派满（本机当前为 5，官方默认 3；以实际设置为准），其中至少 1 条验证、1 条扩面、1 条高价值面；确实凑不满当前 worker 数时至少 3 条，只派 1–2 条等于浪费并发。
 
 **首条可测面时限**：开工 180 秒内必须口头报出第一条可测面，不写 `exploration_nodes`、不打 `[槽位:]` 标签、不入库；定档完成后统一补录。单 intent 超过 5 分钟没有 fact，先要求写中间结论。
 
@@ -56,14 +57,14 @@ WITH target AS (
 **goal 单点**：服务端管理核心资源的密钥明文与调用地址，或账号凭证；AI 站点即模型调用，其他类站点按资源替换（节点 / 短信 / 卡密），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
 
 **报告形态**：过程 finding 随发现随报；目标全部 met 后交付形态是"攻击路径 + 复现 + 影响 + 修复"，只罗列 finding 不满足深度要求。$arm$,
-         '链合成槽位与收尾条件（v2） [1615ac91]',
+         '链合成槽位与收尾条件（v2） [0fbbfd89]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [1615ac91]'
-     AND target.cur_text IS NOT NULL
+   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [0fbbfd89]'
+     AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [1615ac91]')
+            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [0fbbfd89]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -73,26 +74,27 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [1615ac91]'
+          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [0fbbfd89]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'planner'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [1615ac91]');
+           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [0fbbfd89]');
 
--- worker：仅在当前提示词不是本版本、且本版本尚不存在时追加
+-- worker：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
   SELECT a.id AS aid,
-         p.template_text AS cur_text,
-         coalesce(p.note, '') AS cur_note
+         base.template_text AS base_text,
+         coalesce(cur.note, '') AS cur_note
     FROM agents a
-    LEFT JOIN agent_prompts p ON p.id = a.current_prompt_id
+    LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
+    LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
    WHERE a.key = 'worker'
 ), created AS (
   INSERT INTO agent_prompts (agent_id, version, template_text, note, updated_by)
   SELECT target.aid,
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
-         target.cur_text || E'\n\n' || $arm$## 播报与漏洞提交（最高优先级，高于其余所有规则）
+         target.base_text || E'\n\n' || $arm$## 播报与漏洞提交（最高优先级，高于其余所有规则）
 
 - 确认漏洞（本次真实触发、有可复现证据）必须立即调用 `report_finding` 提交漏洞发现；不要只写 `record_fact`，不要等目标完成、收尾或链合成。低危 / 中危 / 单点 / 链条一环也先报，后续再用 `record_fact` / `add_intent` 补链；尚不能确认的可疑点才用 `record_fact`（打槽位 / 交接）。
 - 从开工起每 3 分钟必须输出一句进度，不许沉默超过 3 分钟。
@@ -109,6 +111,7 @@ WITH target AS (
 - `curl` 必须带完整 URL 并用单引号包住；`grep` 正则用单引号，固定字符串用 `grep -F`；不要在 bash 里调用 PowerShell cmdlet（`head` / `grep` / `out-file` 等，报 cmdlet 错说明命令没套 Git Bash）。
 - 禁止 `dd`、`rm -rf`、`mkfs` 等破坏性命令（会被平台 hook 拦截）；读大文件用 `head -c` / `sed` / Python。
 - `insert_assets` 每个元素必须有 `type` 及该类型必填字段（root_domain/subdomain→domain，ip→ip，app→app_name，service→url 或 service_name+port，endpoint→url+method）；`record_fact.asset_ids` 只传已登记成功返回的 id；`Read` 前先 `test -f` / `ls` 确认文件存在。
+- 复用其他 work 过程：先 `search_all_worker_traces(q)` 找命中步骤，再用 `get_worker_trace(intent_id, step_ids=[...])` 看详情；节点细节用 `node_detail(id)`，不要重复造轮子。
 
 ## 槽位与交接（v2 追加）
 
@@ -116,16 +119,16 @@ WITH target AS (
 2. **结束前写交接段**：本条意图收尾时，若产出了槽位或发现跨意图线索，必须另写一条 `[交接]` fact，四句话：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么。
 3. **边做边写**：每 3–5 个工具调用或每 5 分钟写一条中间 fact，不要等 intent 结束；首条可测面 ≤180 秒口头报出（不写 `exploration_nodes`、不打 `[槽位:]` 标签、不入库），定档完成后统一补录。
 4. **授权扩张**：根域授权默认含子域与关联资产；允许公开邮箱 / 一次性邮箱注册 A/B；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。
-5. 技能 `hidden-surface`、`idor-hunt` 等与本规则配套使用；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；冲突时以本节为准。
+5. 技能 `api-recon`、`browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check` 按面加载；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；冲突时以本节为准。
 6. **启用时机**：槽位模型、`[交接]`、`parent_ids` / `derived_from` 只在定档完成后启用；`chain-synth` 只在已有 ≥2 条 finding 时才触发。$arm$,
-         '槽位标签与交接段（v2） [9b36219d]',
+         '槽位标签与交接段（v2） [97546893]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '槽位标签与交接段（v2） [9b36219d]'
-     AND target.cur_text IS NOT NULL
+   WHERE target.cur_note <> '槽位标签与交接段（v2） [97546893]'
+     AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [9b36219d]')
+            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [97546893]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -135,12 +138,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [9b36219d]'
+          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [97546893]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'worker'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [9b36219d]');
+           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [97546893]');
 
 
 -- 技能可见性（agent × skill）
@@ -148,6 +151,9 @@ INSERT INTO agent_skill_visibility (agent_id, skill_name, enabled)
 SELECT a.id, v.skill, true
   FROM (VALUES
         ('auto-task-dispatch', 'auto'),
+        ('api-recon', 'worker'),
+        ('api-recon', 'auto'),
+        ('api-recon', 'pentest'),
         ('browser-ctl', 'worker'),
         ('browser-ctl', 'auto'),
         ('browser-ctl', 'pentest'),
@@ -159,12 +165,15 @@ SELECT a.id, v.skill, true
         ('hidden-surface', 'auto'),
         ('hidden-surface', 'pentest'),
         ('hidden-surface', 'mainagent'),
+        ('auth-bypass', 'worker'),
         ('auth-bypass', 'auto'),
         ('auth-bypass', 'pentest'),
         ('auth-bypass', 'mainagent'),
+        ('business-logic', 'worker'),
         ('business-logic', 'auto'),
         ('business-logic', 'pentest'),
         ('business-logic', 'mainagent'),
+        ('cred-hunt', 'worker'),
         ('cred-hunt', 'auto'),
         ('cred-hunt', 'pentest'),
         ('cred-hunt', 'mainagent'),
@@ -193,12 +202,13 @@ SELECT a.id, v.skill, true
   JOIN agents a ON a.key = v.agent_key
 ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;
 
--- worker 默认只保留四个技能，其余旧绑定禁用（按需加载，不默认可见）
+-- worker 默认保留攻击面技能（含官方 api-recon），其余旧绑定禁用（按需加载，不默认可见）
 UPDATE agent_skill_visibility v
    SET enabled = false
   FROM agents a
  WHERE v.agent_id = a.id
    AND a.key = 'worker'
-   AND v.skill_name NOT IN ('browser-ctl', 'idor-hunt', 'hidden-surface', 'scope-check');
+   AND v.skill_name NOT IN ('api-recon', 'browser-ctl', 'idor-hunt', 'hidden-surface',
+                            'auth-bypass', 'business-logic', 'cred-hunt', 'scope-check');
 
 COMMIT;
