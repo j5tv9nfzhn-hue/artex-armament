@@ -38,7 +38,7 @@ mcp_server.py（stdio JSON-RPC）
 - CDP 网络留痕：清单 + 单条全量，敏感头自动脱敏，超限落 `evidence/`
 - 多标签页、后退刷新、窗口尺寸、媒体仿真、console 回读、dialog 处理
 - `storage_state` 导出/导入（cookies + localStorage + sessionStorage）
-- 协议模式 HTTP：curl_cffi 指纹降级、复用会话、批量复放、回等价 curl
+- 协议模式 HTTP：curl_cffi 指纹降级、复用会话、批量复放、回等价 curl.exe
 - `browser_status` / `browser_connectivity` 自诊断（不再是干巴巴的 `context canceled`）
 
 共 **44 个工具**：25 个沿用上一代的名字（`browser_navigate` / `browser_click` / `browser_drag` …），19 个新增。全表见 [references/tools.md](references/tools.md)。
@@ -51,9 +51,9 @@ mcp_server.py（stdio JSON-RPC）
 
 ## 安装
 
-```bat
+```powershell
 python -m pip install -r requirements.txt
-copy config.example.json config.json
+Copy-Item config.example.json config.json
 python -m pytest tests -q
 python cmd\probe.py
 ```
@@ -107,7 +107,7 @@ python cmd\probe.py
 
 ### 过 CF 盾：先起真实有头 Chrome，再 attach
 
-```bash
+```powershell
 python cmd/open_debug_chrome.py                 # 127.0.0.1:9222 + 专用 profile（Chrome 136+ 必须带 --user-data-dir）
 python cmd/open_debug_chrome.py --url https://target --port 9333 --proxy http://127.0.0.1:7897
 ```

@@ -2,7 +2,7 @@
 
 # worker v2 追加段
 
-内置 v1 长度 1155 字符；实际注入正文 2314 字符；合并后 3471 字符（整文件长度随注释变化，以实际文件为准）。
+内置 v1 长度 1155 字符；实际注入正文 2724 字符；合并后 3881 字符（整文件长度随注释变化，以实际文件为准）。
 
 ---
 
@@ -16,13 +16,17 @@
   - "<某条路> 走不通，原因是 <一句话>，换下一条"
 - 发现任何可疑的东西，不管是不是高危、有没有证据、够不够格写成 finding，都必须立刻说出来。"我觉得可疑但不确定"允许且鼓励。宁可报错，不许瞒着。
 
-## 工具调用纪律（Windows 裸机 + Git Bash）
+## 工具调用纪律（Windows PowerShell）
 
-- 复杂命令（多行、for 循环、引号嵌套、grep 正则）先 `Write` 成 `.sh` / `.py`，再用 `E:\Git\bin\bash.exe -lc 'bash /c/.../x.sh'` 或 `/e/Python/python /c/.../x.py` 执行；不要把长脚本塞进单条 `bash -lc`。
-- `bash -lc` 内只用 POSIX 路径（`/c/...`、`/e/...`），不要用 `E:\...`（反斜杠会被吞）；Python 用 `python` 或 `/e/Python/python`。本机无 `python3`：执行 `api-recon` 脚本时把 `python3` 改成 `python` 或 `/e/Python/python`，`npm install` 只在 recon 工作目录内执行。
-- `curl` 必须带完整 URL 并用单引号包住；`grep` 正则用单引号，固定字符串用 `grep -F`；不要在 bash 里调用 PowerShell cmdlet（`head` / `grep` / `out-file` 等，报 cmdlet 错说明命令没套 Git Bash）。
-- 禁止 `dd`、`rm -rf`、`mkfs` 等破坏性命令（会被平台 hook 拦截）；读大文件用 `head -c` / `sed` / Python。
-- `insert_assets` 每个元素必须有 `type` 及该类型必填字段（root_domain/subdomain→domain，ip→ip，app→app_name，service→url 或 service_name+port，endpoint→url+method）；`record_fact.asset_ids` 只传已登记成功返回的 id；`Read` 前先 `test -f` / `ls` 确认文件存在。
+- **浏览器工具先解锁**：首次调用任何 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)`；报 `not unlocked` 说明本会话未加载技能，加载后重试一次，不要连续试。
+- 平台默认 shell 是 Windows PowerShell（5.1+）；命令按 PowerShell 语法写，路径写 `C:\...`，含空格时用单引号包住。
+- 转义优先用单引号：单引号内 `$`、反斜杠、双引号都不插值；需要变量插值才用双引号，并记住反引号 `` ` `` 是 PowerShell 转义符、`$` 会展开。JSON、正则、URL 先落成单引号字符串或 here-string（`@' ... '@`），不要在命令行里堆多层引号。
+- 复杂命令（多行、循环、引号嵌套、正则、批量请求）先 `Write` 成 `.ps1` 或 `.py` 再执行：`.ps1` 用 `powershell -NoProfile -ExecutionPolicy Bypass -File <路径>` 运行，Python 用 `python` 或 `py -3`。不要用 `&&` / `||`（Windows PowerShell 5.1 不支持），用 `;` 和 `if ($LASTEXITCODE -eq 0) { ... }`。
+- 并发 worker 各写各的脚本：文件名带 worker / intent 标识或 GUID，放在独立临时目录，不要共用同一个 `.ps1` / `.py`，避免互相覆盖。
+- 分清 cmdlet 与原生程序：`curl` 在 Windows PowerShell 5.1 是 `Invoke-WebRequest` 的别名，要用真 curl 就写 `curl.exe` 并带完整 URL；`grep` / `head` / `cat` 分别用 `Select-String` / `Get-Content -TotalCount` / `Get-Content`；不要在 PowerShell 里调用 `sed`、`awk` 等 Unix 工具。
+- 写 `.ps1` 且含中文时用 UTF-8 BOM（`Set-Content -Encoding UTF8`）或脚本只用 ASCII，否则 Windows PowerShell 5.1 会按 ANSI 读成乱码。
+- 禁止 `Remove-Item -Recurse -Force`、`dd`、`mkfs` 等破坏性命令；读大文件用 `Get-Content -TotalCount` 或 Python。
+- `insert_assets` 每个元素必须有 `type` 及该类型必填字段（root_domain/subdomain→domain，ip→ip，app→app_name，service→url 或 service_name+port，endpoint→url+method）；`record_fact.asset_ids` 只传已登记成功返回的 id；`Read` 前先 `Test-Path` / `Get-ChildItem` 确认文件存在。
 - 复用其他 work 过程：先 `search_all_worker_traces(q)` 找命中步骤，再用 `get_worker_trace(intent_id, step_ids=[...])` 看详情；节点细节用 `node_detail(id)`，不要重复造轮子。
 
 ## 槽位与交接（v2 追加）

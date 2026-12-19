@@ -1,6 +1,6 @@
-# 武装模型：TTW 与 ACD
+# 攻击型武装模型：TTW 与 ACD
 
-这套技能包不是"漏洞知识合集"，而是围绕两个可测指标设计的作业规程。搞清这两个指标，才知道每个技能为什么存在、该不该加。
+这套攻击型武装不是"漏洞知识合集"，而是围绕两个可测指标设计的作业规程。搞清这两个指标，才知道每个技能为什么存在、该不该加。
 
 ## 一、速度：TTW-C 与 TTW（Time-to-Weaponization）
 
@@ -93,7 +93,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里
 - 技能正文是最高优先级指令，第三方内容会改写 agent 行为（绕过 guard、诱导越界）
 
-本包的取舍：**只保留 12 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，正文 2.2–10.8 KB，描述 ≤ 223 字符。
+本包的取舍：**只保留 11 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，正文 2.1–7.8 KB，描述 ≤ 223 字符。
 
 ## 五、三层结构
 

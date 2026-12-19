@@ -12,39 +12,41 @@
 
 ## 三步安装
 
-```bash
+全部命令在 **Windows PowerShell 5.1+** 下执行。
+
+```powershell
 # ① 技能（摊平到 <ARTEX>/skills，保留目标端已有文件）
-python scripts/artex_arm.py install --artex-dir "C:/path/to/ARTEX"
+python scripts/artex_arm.py install --artex-dir "C:\path\to\ARTEX"
 
 # ② browser-ctl 的 Python 依赖 + 本地配置
-python -m pip install -r "C:/path/to/ARTEX/skills/browser-ctl/requirements.txt"
-cp "C:/path/to/ARTEX/skills/browser-ctl/config.example.json" \
-   "C:/path/to/ARTEX/skills/browser-ctl/config.json"
+python -m pip install -r "C:\path\to\ARTEX\skills\browser-ctl\requirements.txt"
+Copy-Item "C:\path\to\ARTEX\skills\browser-ctl\config.example.json" `
+          "C:\path\to\ARTEX\skills\browser-ctl\config.json"
 
 # ③ 数据库：提示词 v2 + 技能可见性 + MCP 注册
-python scripts/artex_arm.py db --artex-dir "C:/path/to/ARTEX"
+python scripts/artex_arm.py db --artex-dir "C:\path\to\ARTEX"
 ```
 
 `db` 默认从 `<ARTEX>/config.json` 读数据库连接；没有该文件时显式给：
 
-```bash
-python scripts/artex_arm.py db --artex-dir "C:/path/to/ARTEX" \
-  --dsn "postgres://artex:pass@127.0.0.1:5432/artex?sslmode=disable" \
-  --psql "E:/PostgreSQL/bin/psql.exe"
+```powershell
+python scripts/artex_arm.py db --artex-dir "C:\path\to\ARTEX" `
+  --dsn "postgres://artex:pass@127.0.0.1:5432/artex?sslmode=disable" `
+  --psql "C:\Program Files\PostgreSQL\16\bin\psql.exe"
 ```
 
-想先看会做什么，加 `--dry-run`（只打印命令与文件，不落盘、不连库）。
+想先看会做什么，加 `--dry-run`：`install` 只打印文件映射（仍会创建目标 `skills` 目录），`db` 会先写临时 SQL 再打印命令，不连库。
 
 ## 验证
 
-```bash
-python scripts/artex_arm.py verify --artex-dir "C:/path/to/ARTEX"
+```powershell
+python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 ```
 
 输出会列出每个技能的描述长度、正文字符、`mcps` 声明，以及：
 
 - `name` 与目录名是否一致（不一致会在 ARTEX 里静默失效）
-- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 22%）
+- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 20%）
 - 目标目录已安装 / 未安装清单
 
 再启动一次 ARTEX，日志里应出现：
@@ -72,7 +74,7 @@ WHERE key IN ('planner','worker');
 DELETE FROM agent_skill_visibility
  WHERE skill_name IN ('finding-gate','proof-first','scope-check','idor-hunt','hidden-surface',
                       'auth-bypass','business-logic','cred-hunt','chain-synth','weaponize',
-                      'browser-ctl','auto-task-dispatch');
+                      'browser-ctl');
 
 -- 注销 browser-ctl MCP
 DELETE FROM agent_visibility WHERE resource_kind='mcp'
@@ -82,11 +84,13 @@ DELETE FROM mcp_servers WHERE name='browser-ctl';
 
 技能文件本身直接删 `<ARTEX>/skills/<name>/` 即可，重启后不再加载。
 
+`auto-task-dispatch` 已从本仓库移除；旧安装需手工删除 `<ARTEX>\skills\auto-task-dispatch\`（安装器只复制、不删除），`apply.sql` 会清理它的历史可见性行。
+
 ## 常见问题
 
-**`psql` 找不到** → `--psql "盘:/PostgreSQL/bin/psql.exe"`。
+**`psql` 找不到** → `--psql "C:\Program Files\PostgreSQL\16\bin\psql.exe"`。
 
-**路径含中文报 encoding 错** → 用 `scripts/artex_arm.py db`（它把 SQL 写成 UTF-8 文件再交给 psql）；手工执行时先 `set PGCLIENTENCODING=UTF8`，且不要把中文路径放在命令行参数里。
+**路径含中文报 encoding 错** → 用 `scripts/artex_arm.py db`（它把 SQL 写成 UTF-8 文件再交给 psql）；手工执行时先 `$env:PGCLIENTENCODING = "UTF8"`，且不要把中文路径放在命令行参数里。PowerShell 字符串优先用单引号，双引号里的 `$` 会被插值。
 
 **`browser-ctl/config.json` 被覆盖** → 不会：安装器默认跳过已存在的文件，只有 `--force` 才覆盖。
 

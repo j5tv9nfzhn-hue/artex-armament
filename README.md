@@ -1,20 +1,46 @@
-# ARTEX Skills · 武装包
+<p align="center">
+  <img src="assets/artex-offensive-armament-icon.svg" width="148" alt="ARTEX 攻击型武装图标">
+</p>
 
-把 ARTEX 从「会渗透的模型」变成「在可测时间里打出可复现攻击链的作业系统」。
+# ARTEX 攻击型武装
 
-仓库分三层：**SKILLS**（试什么、怎么证明）× **MCP**（看得见浏览器）× **提示词**（谁来收尾）。缺任何一层，另外两层都会空转。
+**ARTEX Offensive Armament** · 红队攻击 · 渗透测试 · 攻击链合成
+
+把 ARTEX 从「会渗透的模型」变成「在可测时间里打出可复现攻击链的攻击型作业系统」。
+
+> 不是审计清单，也不是扫描器拼盘。它按红队攻击的方式工作：进入攻击面、验证控制权、把单点漏洞串成可复现的攻击链，最后交付能重放的武器化证明。
+
+攻击型武装分三层：**SKILLS / 攻击技能**（试什么、怎么证明）× **MCP / 攻击执行**（看得见浏览器与协议）× **提示词 / 攻击编排**（谁来规划、谁来收尾）。缺任何一层，另外两层都会空转。
 
 ---
 
-## 一、三层武装
+## 一、攻击型内核的三层结构
 
 | 层 | 载体 | 解决什么 | 不改会怎样 |
 | --- | --- | --- | --- |
-| **SKILLS** | `<ARTEX>/skills/*/SKILL.md` | 该试哪些点、按什么顺序、什么算成功 | 只试两三种就下否定结论 |
-| **MCP** | `browser-ctl`（44 个 `browser_*` 工具） | 真实浏览器渲染、过盾、抓 XHR/WS、登录态复用 | 只能看 HTTP，看不见前端行为与隐藏接口 |
-| **提示词** | `agent_prompts` v2（planner / worker） | 线索以「槽位」留下、有未消费槽位不许收尾 | 三条孤立 finding，拼不成一条链 |
+| **SKILLS / 攻击技能** | `<ARTEX>/skills/*/SKILL.md` | 该打哪些点、按什么顺序、什么算成功 | 只试两三种就下否定结论 |
+| **MCP / 攻击执行** | `browser-ctl`（44 个 `browser_*` 工具） | 真实浏览器渲染、过盾、抓 XHR/WS、登录态复用 | 只能看 HTTP，看不见前端行为与隐藏接口 |
+| **提示词 / 攻击编排** | `agent_prompts`（planner / worker） | 线索以「槽位」留下、有未消费槽位不许收尾 | 三条孤立 finding，拼不成一条链 |
 
-## 二、两条度量轴
+## 二、核心内核
+
+![ARTEX 攻击型武装架构逻辑图](assets/artex-offensive-armament-architecture.svg)
+
+> 图标与架构图由 [`scripts/gen_brand_assets.py`](scripts/gen_brand_assets.py) 代码生成，均为 1:1。仓库展示用 SVG；社交预览与上传用 PNG：[图标 1024×1024](assets/artex-offensive-armament-icon.png) · [架构图 1600×1600](assets/artex-offensive-armament-architecture.png)。
+
+ARTEX 攻击型武装的内核是一个以「攻击链」为单位的闭环，而不是一次性的漏洞扫描：
+
+1. **交战线（Scope & ROE）**：根域、子域、关联资产、allow/deny 约束、OPSEC 与证据脱敏。先定义能打哪里、不能打哪里，再进入攻击面。
+2. **攻击规划器（Planner）**：把目标拆成 goal / intent / fact，维护攻击图、槽位与父链；按攻击价值排序，而不是按扫描器清单排序。
+3. **攻击工人集群（Worker Swarm）**：多个 worker 并行执行独立意图；每个 worker 有自己的脚本、工具预算和证据回传，不共享临时文件，避免并发污染。
+4. **攻击技能矩阵（Skills）**：侦察（browser-ctl / api-recon / hidden-surface）、利用（idor-hunt / auth-bypass / business-logic / cred-hunt）、链合成（chain-synth / weaponize）、裁决（scope-check / proof-first / finding-gate）。
+5. **执行与证据引擎（Execution & Evidence）**：真实 Chrome/CDP、curl_cffi 指纹链、Windows PowerShell、XHR/WS 流量捕获；每条结论都要有 baseline + proof 成对证据。
+6. **战果裁决（Finding Gate）**：四问（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗），把「看起来像」挡在 finding 之外；确认后立即上报，不等收尾。
+7. **武器化交付（Weaponization）**：重放脚本、影响量化、前置条件、修复建议、复测结果。目标是可复现的攻击链，不是漏洞清单。
+
+完整的内核分层、攻击循环、worker 模型、证据模型与失效模式见 [docs/offensive-kernel.md](docs/offensive-kernel.md)。
+
+## 三、两条度量轴
 
 **速度 = TTW-C（默认目标）**：从任务开始到产出「可证明控制权」的证据（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，满足任一即可，只要求操作者自己能看到结果）。原 **TTW（Time-to-Weaponization）** 保留为交付模式指标：
 `TTFF`（首条可用线索）→ `TTV`（验证可利用）→ `TTP`（形成可复用证明）。TTW 的大头通常在 TTP，而并发数与目录爆破只影响 TTFF 的前半段。
@@ -24,7 +50,7 @@
 
 两者的定义、口径与测量 SQL 见 [docs/armament-model.md](docs/armament-model.md)。
 
-## 三、为什么是 12 个技能，不是 87 个
+## 四、为什么是 11 个技能，不是 87 个
 
 ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingChars = 8000`、`maxSkillDescChars = 500`。所有可见技能的「名字 + 描述」常驻在 `Skill` 工具提示里，超预算后**后续技能会降级成只有名字**，模型反而选不准。
 
@@ -34,18 +60,18 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里，本机没有
 - 技能正文是最高优先级指令，第三方内容能改写 agent 行为（绕过 guard、诱导越界）
 
-所以本仓库只保留 12 个**ARTEX 原生**技能：用 ARTEX 的工具名与图谱语义重写，全部 12 个可见时 listing 占 **1,839 / 8,000 字符（22%）**，留 4 倍余量。
+所以本仓库只保留 11 个**ARTEX 原生**技能：用 ARTEX 的工具名与图谱语义重写，全部 11 个可见时 listing 占 **1,603 / 8,000 字符（20%）**，留 4 倍余量。
 
-## 四、技能一览
+## 五、技能一览
 
 | 组 | 技能 | 一句话 |
 | --- | --- | --- |
-| 编排 | `auto-task-dispatch` | 收到目标先侦察、先讨论，明确许可后才下发；用 Gate 与负证据账本关住空转 |
 | 面 | `browser-ctl` | 本机 Chrome + curl_cffi：导航、交互、过盾、抓包、登录态复用（MCP，44 工具） |
 | 清单 | `idor-hunt` | 越权枚举：双账号协议、引用点矩阵、9 类绕过、证据成对绑定 |
 | 清单 | `hidden-surface` | 前端隐藏但后端裸奔：四象限矩阵 + 前端字段提权路径 |
 | 清单 | `auth-bypass` | 401/403 后的路径与方法变体、头伪造、JWT 七弱点 |
 | 清单 | `business-logic` | 价格数量篡改、状态机跳步、并发双花、批量赋值 |
+| 清单 | `cred-hunt` | 服务端密钥与凭证泄露：sk-/AKIA/base_url、云凭证，含最小成本验证与计费影响证明 |
 | 纪律 | `finding-gate` | 四问 + PASS / CHAIN-REQUIRED / DOWNGRADE / KILL，无证据不许报 |
 | 纪律 | `proof-first` | 先命名成功条件、跟完 3xx、终态断言、三次法则 |
 | 纪律 | `scope-check` | 发前查范围、破坏性红绿灯、限量退避、证据脱敏 |
@@ -54,63 +80,74 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 
 完整目录、正文体积与可见性矩阵见 [docs/catalog.md](docs/catalog.md)。
 
-## 五、快速开始
+## 六、快速开始
 
-```bash
+```powershell
 # ① 技能
-python scripts/artex_arm.py install --artex-dir "C:/path/to/ARTEX"
+python scripts/artex_arm.py install --artex-dir "C:\path\to\ARTEX"
 
 # ② browser-ctl 依赖 + 本地配置
-python -m pip install -r "C:/path/to/ARTEX/skills/browser-ctl/requirements.txt"
-cp "C:/path/to/ARTEX/skills/browser-ctl/config.example.json" \
-   "C:/path/to/ARTEX/skills/browser-ctl/config.json"
+python -m pip install -r "C:\path\to\ARTEX\skills\browser-ctl\requirements.txt"
+Copy-Item "C:\path\to\ARTEX\skills\browser-ctl\config.example.json" `
+          "C:\path\to\ARTEX\skills\browser-ctl\config.json"
 
 # ③ 数据库：提示词 v2 + 可见性 + MCP 注册（读 config.json 拿连接串）
-python scripts/artex_arm.py db --artex-dir "C:/path/to/ARTEX"
+python scripts/artex_arm.py db --artex-dir "C:\path\to\ARTEX"
 
 # ④ 任务模板：四类站点 × 满血标准（含任务分类，幂等 upsert）
 python scripts/gen_task_templates.py
-psql "$DSN" -f db/task-templates.sql
+$env:DSN = "postgres://user:pass@127.0.0.1:5432/artex?sslmode=disable"
+psql $env:DSN -f db/task-templates.sql
+
+# ⑤ 品牌资产：重新生成 1:1 图标与架构逻辑图
+python scripts/gen_brand_assets.py
 
 # 校验
-python scripts/artex_arm.py verify --artex-dir "C:/path/to/ARTEX"
+python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 ```
 
 启动 ARTEX 后日志应出现 `[mcp] browser-ctl 发现 44 个工具并已缓存`。细节与回滚见 [docs/install.md](docs/install.md)。
 
-建任务时选对应类别的模板，描述、目标、任务分类会一起带入。满血门槛写在模板正文里：技能按面加载、browser-ctl 强制取证、baseline/proof 成对、槽位标签与 `[交接]`、每轮优先 5 条并发、授权面按根域扩张、goal 单点。跑完用 [db/audit-queries.sql](db/audit-queries.sql) 量 TTFF / 首条 fact / 清单技能命中 / 首个 finding。
+建任务时选对应类别的模板，描述、目标、任务分类会一起带入。满血门槛写在模板正文里：技能按面加载、browser-ctl 强制取证、baseline/proof 成对、槽位标签与 `[交接]`、每轮按 worker 数派满、授权面按根域扩张、goal 单点。跑完用 [db/audit-queries.sql](db/audit-queries.sql) 量 TTFF / 首条 fact / 清单技能命中 / 首个 finding。
 
-## 六、目录结构
+## 七、目录结构
 
 ```
 artex-skills/
+├── assets/
+│   ├── artex-offensive-armament-icon.svg        # 1:1 攻击型武装图标（矢量）
+│   ├── artex-offensive-armament-icon.png        # 1:1 图标（1024×1024）
+│   ├── artex-offensive-armament-architecture.svg # 1:1 架构逻辑图（矢量）
+│   └── artex-offensive-armament-architecture.png # 1:1 架构图（1600×1600）
 ├── skills/
-│   ├── orchestration/auto-task-dispatch/   # 决策层：下发协议、检查清单、模板
 │   ├── recon/browser-ctl/                  # 执行层：MCP 服务器 + 引擎 + 引用文档
 │   ├── hunt/                               # 清单层：idor / hidden-surface / auth / logic / cred
 │   ├── discipline/                         # 纪律层：finding-gate / proof-first / scope-check
 │   └── synthesis/                          # 合成层：chain-synth / weaponize
-├── prompts/                                # planner/worker v2 追加段
+├── prompts/                                # 攻击编排：planner / worker + PowerShell 环境段
 ├── db/
 │   ├── apply.sql                           # 幂等：提示词 + 可见性（由脚本生成）
 │   ├── task-templates.sql                  # 幂等：四类站点的满血模板 + 任务分类（由脚本生成）
-│   └── audit-queries.sql                   # 只读：武装生效审计（TTFF / fact / 技能 / finding）
+│   └── audit-queries.sql                   # 只读：攻击型武装实战效果评估（TTFF / fact / 技能 / finding）
 ├── scripts/
 │   ├── artex_arm.py                        # install / db / verify
 │   ├── gen_apply_sql.py                    # prompts/*.md → db/apply.sql
-│   └── gen_task_templates.py               # CORE + 四类面 → db/task-templates.sql
+│   ├── gen_task_templates.py               # CORE + 四类面 → db/task-templates.sql
+│   └── gen_brand_assets.py                 # 1:1 图标 + 架构逻辑图（SVG / PNG）
 ├── docs/
+│   ├── offensive-kernel.md                 # 攻击型内核：分层、循环、证据与失效模式
 │   ├── armament-model.md                   # TTW / ACD 定义与测量 SQL
 │   ├── catalog.md                          # 技能目录与可见性矩阵
 │   ├── prompt-hardening.md                 # 提示词 v2 的规则、版本与回滚
-│   ├── effectiveness-audit.md              # 一次真实运行的生效审计
+│   ├── effectiveness-audit.md              # 一次真实运行的实战效果评估
 │   ├── reference-review.md                 # 三个社区包的评估与取舍
+│   ├── workorder-report.md                 # 历史工单记录（含当前口径说明）
 │   ├── install.md                          # 安装、验证、卸载
-│   └── demos/                              # auto-task-dispatch 与 browser-ctl 的详解
+│   └── demos/browser-ctl-demo.md           # browser-ctl 详解
 └── README.md
 ```
 
-## 七、设计原则
+## 八、设计原则
 
 1. **技能只放作业规程，不放漏洞百科**——知识模型本来就有，缺的是覆盖、判据与收尾。
 2. **每个清单型技能必须回答三问**：这漏洞怎么打才会出现（触发条件）/ 打到什么程度算过（验证强度）/ 怎么复现武器化证明（PoC 包）。
@@ -118,20 +155,21 @@ artex-skills/
 4. **线索要能交接**：`[槽位:*]` 标签 + `[交接]` 事实，让下一个 agent 不必从零开始。
 5. **收尾要有闸门**：没证据不报、有未消费槽位不收——这两条写在技能里，也写进 planner 提示词。
 
-## 八、文档索引
+## 九、文档索引
 
-- [武装模型：TTW-C / TTW 与 ACD](docs/armament-model.md)
+- [攻击型内核：分层、循环、证据与失效模式](docs/offensive-kernel.md)
+- [攻击型武装模型：TTW-C / TTW 与 ACD](docs/armament-model.md)
 - [技能目录与可见性矩阵](docs/catalog.md)
 - [提示词加固：planner v2 / worker v2](docs/prompt-hardening.md)
-- [生效审计：一次真实运行的实测](docs/effectiveness-audit.md)
+- [攻击型武装实战效果评估：一次真实运行的实测](docs/effectiveness-audit.md)
 - [参考文献评估：三个社区包与取舍](docs/reference-review.md)
 - [安装、验证与卸载](docs/install.md)
-- [auto-task-dispatch 详解](docs/demos/auto-task-dispatch-demo.md)
 - [browser-ctl 详解](docs/demos/browser-ctl-demo.md)
+- [历史工单记录](docs/workorder-report.md)
 - [2026-12-19 分析与总结](docs/daily-analysis-2026-12-19.md)
 
-## 九、来源与免责
+## 十、来源与免责
 
-`auto-task-dispatch` 与 `browser-ctl` 为本仓库原有技能；`hunt` / `discipline` / `synthesis` 三组与提示词 v2 为新增，方法论参考了 `claude-red`、`Claude-BugHunter` 等公开红队技能包，但**未直接搬运**：所有技能按 ARTEX 的工具面与图谱模型重写，正文控制在 2–11 KB。对照与取舍见 [docs/reference-review.md](docs/reference-review.md)。
+`browser-ctl` 为本仓库原有技能；`hunt` / `discipline` / `synthesis` 三组与提示词 v2 为新增，方法论参考了 `claude-red`、`Claude-BugHunter` 等公开红队技能包，但**未直接搬运**：所有技能按 ARTEX 的工具面与图谱模型重写，正文控制在 2–8 KB。对照与取舍见 [docs/reference-review.md](docs/reference-review.md)。
 
 本仓库内容仅用于**已获授权的安全测试、红队演练、研究与防御**。使用者需自行确保对目标拥有合法授权，并遵守当地法律法规。作者不对任何未授权或非法使用承担责任。

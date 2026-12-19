@@ -14,21 +14,21 @@ import pathlib
 
 CORE = """【满血门槛（四类通用，不允许简化）】
 定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*、禁止派满意图。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
-1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 默认开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check；finding-gate / proof-first / chain-synth / weaponize / auto-task-dispatch 按需加载）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段加载 proof-first；串链与收尾前加载 chain-synth；需要产出可复用证明时加载 weaponize。
-2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。
+1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 默认开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check；finding-gate / proof-first / chain-synth / weaponize 暂未默认开放，登记前按四问自检）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行。
+2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
 5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
-6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，chain-synth 只在已有 ≥2 条 finding 时触发。
+6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，链合成只在已有 ≥2 条 finding 时触发。
 7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
-8. 并发用满 worker：按系统当前 worker 数派满（本机当前为 5，官方默认 3；以实际设置为准），至少 1 条验证 + 1 条扩面 + 1 条高价值面；确实凑不满当前 worker 数时至少 3 条；有空闲 worker 就是浪费，禁止只派 1–2 条。
+8. 并发用满 worker：按系统当前 worker 数派满（官方默认 3，以实际设置为准），至少 1 条验证 + 1 条扩面 + 1 条高价值面；确实凑不满当前 worker 数时至少 3 条；有空闲 worker 就是浪费，禁止只派 1–2 条。
 9. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
 10. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
 11. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
 12. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
 13. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
 14. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
-15. 工具调用纪律（Windows 裸机 + Git Bash）：复杂命令先 Write 成 .sh/.py 再执行，不要把多行脚本 / 引号嵌套塞进单条 bash -lc；bash 内只用 POSIX 路径（/c/...、/e/...），Python 用 python 或 /e/Python/python；curl 必带 URL，grep 正则用单引号；禁止 dd / rm -rf 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。"""
+15. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断），并发意图各用独立脚本文件；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。"""
 
 HEAD = "满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开；并发用满 worker，授权面按根域扩张，goal 单点。"
 
@@ -106,7 +106,7 @@ HEADER = """-- ARTEX 任务模板：四类授权站点 × 满血标准
 -- 由 scripts/gen_task_templates.py 生成，请改脚本后重新生成，不要手改本文件。
 -- 幂等：分类按 nkey upsert，模板按 nkey upsert；只清理本仓库早期的 arm-* 原型模板。
 -- 满血口径统一：技能按面加载 + browser-ctl 强制取证 + baseline/proof 证据门槛 +
---               槽位标签与 [交接] + 每轮优先 5 条并发 + 根域扩张 + goal 单点 + 双身份对照。
+--               槽位标签与 [交接] + 每轮按 worker 数派满 + 根域扩张 + goal 单点 + 双身份对照。
 """
 
 

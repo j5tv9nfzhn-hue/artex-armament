@@ -37,10 +37,10 @@ mcp_server.py（stdio JSON-RPC）
 
 ## 3. 安装与自检
 
-```bash
+```powershell
 cd browser-ctl
 python -m pip install -r requirements.txt
-cp config.example.json config.json      # Windows: copy config.example.json config.json
+Copy-Item config.example.json config.json
 python -m pytest tests -q               # 80 个纯逻辑单测，不触浏览器不触网
 python cmd/probe.py                     # 9 步端到端自检，离线
 ```
@@ -127,7 +127,7 @@ chrome142 → chrome → chrome136 → chrome133a → safari18_0 → edge101
 ]}}
 ```
 
-每条结果附等价 `curl`，可直接交接给 Bash 侧工具。
+每条结果附等价 `curl.exe`，可直接交接给 PowerShell 侧工具。
 
 ### 5.4 组件 CVE 的行为验证
 

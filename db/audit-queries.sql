@@ -1,4 +1,4 @@
--- ARTEX 武装效果审计查询（只读）
+-- ARTEX 攻击型武装效果审计查询（只读）
 -- 用法：
 --   psql "$DSN" -v task_id=2 -f db/audit-queries.sql
 -- 口径见 docs/effectiveness-audit.md 与 docs/armament-model.md。
@@ -73,7 +73,7 @@ FROM skill_usage
 WHERE task_id = :task_id
 ORDER BY ts;
 
-\echo '== 7. 技能加载计数（本仓库 12 个技能里实际用到几个） =='
+\echo '== 7. 技能加载计数（本仓库 11 个技能里实际用到几个） =='
 SELECT skill, count(*) AS loads, min(ts)::text AS first_at, max(ts)::text AS last_at
 FROM skill_usage
 WHERE task_id = :task_id

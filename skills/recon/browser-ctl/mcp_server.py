@@ -554,7 +554,7 @@ TOOLS: List[Dict] = [
                              "tab_id": _p("string", "标签页 id")}, [])},
     {"name": "browser_capture_clear", "description": "清空当前标签页的留痕缓存。",
      "inputSchema": _schema({"tab_id": _p("string", "标签页 id")}, [])},
-    {"name": "browser_http_request", "description": "协议模式 HTTP：复用浏览器会话、TLS 指纹降级，附等价 curl。",
+    {"name": "browser_http_request", "description": "协议模式 HTTP：复用浏览器会话、TLS 指纹降级，附等价 curl.exe。",
      "inputSchema": _schema({"method": _p("string", "GET/POST/…", default="GET"),
                              "url": _p("string", "目标 URL"),
                              "headers": _p("object", "请求头"),

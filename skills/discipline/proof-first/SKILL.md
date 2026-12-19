@@ -24,8 +24,8 @@ description: 单次利用尝试的落地闭环：发之前先命名「什么算�
 
 ## 1. 跟完跳转：3xx 是流程的一步，不是终点
 
-- `curl -i` 先看 `Location:`——它本身就是信息：跳到 `/login` 说明未授权；跳到 `?error=xxx` 说明参数被拒；跳到 `view.php?v=<常量>` 说明落地了。
-- 需要看最终页面时用 `curl -iL`，**断言写在最终 body 上**，不要拿 302 的空 body 下结论。
+- `curl.exe -i` 先看 `Location:`——它本身就是信息：跳到 `/login` 说明未授权；跳到 `?error=xxx` 说明参数被拒；跳到 `view.php?v=<常量>` 说明落地了。
+- 需要看最终页面时用 `curl.exe -iL`，**断言写在最终 body 上**，不要拿 302 的空 body 下结论。
 - 浏览器侧的行为（DOM XSS、postMessage、OAuth `redirect_uri` 回显、SSO ACS POST）只有走完跳转才执行：用 `browser_navigate` 跟到底，再 `browser_snapshot` / `browser_evaluate` 取终态。
 - 投递类接口（邮件/消息/工单）POST 返回 200 只说明**收下了**，必须去消费端读到内容才算落地。
 

@@ -129,8 +129,8 @@ class ProtocolClient:
 
 def as_curl(method: str, url: str, headers: Optional[Dict] = None,
             data=None, cookies: Optional[Dict] = None) -> str:
-    """回一条等价 curl 命令，方便 agent 把结论交接给 shell（不泄露 Cookie 原值）。"""
-    parts = [f"curl -i -X {str(method or 'GET').upper()} '{url}'"]
+    """回一条等价 curl.exe 命令，方便 agent 把结论交接给 PowerShell（不泄露 Cookie 原值）。"""
+    parts = [f"curl.exe -i -X {str(method or 'GET').upper()} '{url}'"]
     for key, value in (headers or {}).items():
         parts.append(f"-H '{key}: {redact(str(key), value)}'")
     for key, value in (cookies or {}).items():
@@ -138,4 +138,4 @@ def as_curl(method: str, url: str, headers: Optional[Dict] = None,
     if data:
         body = data if isinstance(data, str) else _json.dumps(data, ensure_ascii=False)
         parts.append(f"--data '{clip(body, 300)[0]}'")
-    return " \\\n  ".join(parts)
+    return " ".join(parts)

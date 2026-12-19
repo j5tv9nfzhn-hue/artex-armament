@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ARTEX 武装包装 installer / verifier.
+"""ARTEX 攻击型武装 installer / verifier.
 
 子命令
   verify                       校验仓库内全部技能（front matter / 命名 / 预算）
@@ -223,7 +223,7 @@ def _force_utf8_stdout() -> None:
 
 def main() -> int:
     _force_utf8_stdout()
-    ap = argparse.ArgumentParser(description="ARTEX 武装包 installer / verifier")
+    ap = argparse.ArgumentParser(description="ARTEX 攻击型武装 installer / verifier")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     v = sub.add_parser("verify", help="校验技能格式与清单预算")

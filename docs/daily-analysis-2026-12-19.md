@@ -1,10 +1,12 @@
 # 2026-12-19 分析与总结
 
-本文汇总当日对 ARTEX 外部武装包（`artex-skills`）与本机 ARTEX 0.3.15 的只读分析、实测问题定位、修复记录、官方版本对比和数据库核对结论。文中不包含数据库口令、API Key 或实测目标域名。
+本文汇总当日对 ARTEX 外部攻击型武装（`artex-skills`）与本机 ARTEX 0.3.15 的只读分析、实测问题定位、修复记录、官方版本对比和数据库核对结论。文中不包含数据库口令、API Key 或实测目标域名。
+
+> 快照说明：本文保留当日分析过程；仓库后续已移除 `auto-task-dispatch`、统一为 Windows PowerShell 执行环境，当前技能数、listing、提示词字符数与模板长度以 README、`docs/catalog.md` 和 `db/` 生成物为准。
 
 ## 一、项目定位与结构
 
-- **外部武装包**分三层：SKILLS（12 个仓库技能，安装时摊平）× browser-ctl MCP（44 个工具）× planner/worker v2 提示词与四套任务模板。
+- **外部攻击型武装**分三层：SKILLS（11 个仓库技能，安装时摊平）× browser-ctl MCP（44 个工具）× planner/worker v2 提示词与四套任务模板。
 - **度量模型**：速度 TTW（默认目标改为 TTW-C：操作者可见的控制权证据；原 TTW 保留为交付模式指标），深度 ACD（跨身份 / 跨面 / 跨资产 + 合成率）。
 - **安装与校验**：`scripts/artex_arm.py` 的 `install / db / verify`；生成物 `db/apply.sql`、`db/task-templates.sql` 必须由脚本重新生成，禁止手改。
 
@@ -24,17 +26,17 @@
 
 | 工具 | tool_result 数 | 失败数 | 失败率 |
 | --- | ---: | ---: | ---: |
-| Bash | 225 | 48 | 21.3% |
+| 命令执行 | 225 | 48 | 21.3% |
 | insert_assets | 9 | 2 | 22.2% |
 | Write | 101 | 1 | 1.0% |
 | record_fact | 20 | 1 | 5.0% |
 | list_assets | 10 | 1 | 10.0% |
 | Read | 7 | 1 | 14.3% |
 
-失败主因：Bash 引号/语法错误、`curl` 缺 URL、PowerShell cmdlet 与 Git Bash 混用、Windows 路径/编码问题；`insert_assets` 缺必填 `type`；`record_fact` 的 `asset_ids` 触发外键约束；`list_assets` DSL 语法错误；`Read` 文件不存在；`Write` 被破坏性命令 hook 拦截。
+失败主因：shell 引号/语法错误、`curl` 缺 URL、cmdlet 与 shell 混用、Windows 路径/编码问题；`insert_assets` 缺必填 `type`；`record_fact` 的 `asset_ids` 触发外键约束；`list_assets` DSL 语法错误；`Read` 文件不存在；`Write` 被破坏性命令 hook 拦截。
 
 - 修复：
-  - `prompts/worker-v2.md` 增加「工具调用纪律（Windows 裸机 + Git Bash）」：复杂命令先 Write 成 `.sh` / `.py` 再执行；bash 内只用 POSIX 路径；Python 用 `python` 或 `/e/Python/python`；`curl` 必带 URL；`grep` 正则用单引号；禁止 `dd` / `rm -rf`；`insert_assets` 必须带 `type` 及类型必填字段；`record_fact.asset_ids` 只传已登记 id；`Read` 前确认文件存在；补充 `search_all_worker_traces` / `get_worker_trace` / `node_detail` 过程复用。
+  - `prompts/worker-v2.md` 增加「工具调用纪律（Windows PowerShell）」：按 PowerShell 语法写命令、路径用 `C:\...`；单引号优先，注意 `$` 插值与反引号转义；复杂命令先 Write 成 `.ps1` / `.py` 再执行，并发 worker 各用独立脚本；`curl.exe` 代替 `curl`，`grep` 用 `Select-String`；`insert_assets` 必须带 `type` 及类型必填字段；`record_fact.asset_ids` 只传已登记 id；`Read` 前确认文件存在；补充 `search_all_worker_traces` / `get_worker_trace` / `node_detail` 过程复用。
   - `prompts/planner-v2.md` 增加「工具调用防错」：`list_assets` 只用 `dsl/type/id/ids/limit/offset`，明确不支持 `q/company_id/task_id`，也没有 `asset_neighbors` 工具。
   - 四套模板 rule 15 同步上述纪律。
 
@@ -50,12 +52,12 @@
   5. worker 默认提示词未提及已绑定的 `search_all_worker_traces` / `get_worker_trace` / `node_detail`。
   6. 独立 `pentest` agent 提示词提到 `traffic_search/traffic_get`，但 traffic 工具默认只绑定 `worker`（以及 `reporter`）。
   7. 官方默认 `workers = 3`、planner 提示词写“最多 4 个”，本机实际 `workers = 5`；外部提示词此前写死 5。
-  8. 官方缺少 Windows 裸机 shell 纪律，实测 Bash 失败率 21.3%。
+  8. 官方缺少 Windows PowerShell 执行纪律，实测 shell 工具失败率 21.3%。
   9. 官方已有 `guard`/`intercept`/审批/资产黑名单等治理层，外部无需继续叠加审计。
 - 纠偏：
-  - worker 可见技能恢复为攻击面 8 个：官方 `api-recon` + `browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`；`finding-gate` / `proof-first` / `chain-synth` / `weaponize` / `auto-task-dispatch` 按需加载。
-  - `gen_apply_sql.py` 改为基于官方内置 v1 重建干净版本，不再在旧版本上叠加 v2，修复提示词膨胀（此前数据库 v10 已到 planner 11,284 / worker 6,865 字符且含重复规则与旧 Git Bash 环境段）。
-  - 提示词补充：worker 执行 `api-recon` 时把 `python3` 改为 `python` 或 `/e/Python/python`；planner 并发改为按系统当前 worker 数派满（本机 5，官方默认 3）；补 worker 过程检索说明。
+  - worker 可见技能恢复为攻击面 8 个：官方 `api-recon` + `browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`；`finding-gate` / `proof-first` / `chain-synth` / `weaponize` 暂未默认开放（是否开放待讨论）。
+  - `gen_apply_sql.py` 改为基于官方内置 v1 重建干净版本，不再在旧版本上叠加 v2，修复提示词膨胀（此前数据库 v10 已到 planner 11,284 / worker 6,865 字符且含重复规则与旧 shell 环境段）。
+  - 提示词补充：worker 执行 `api-recon` 时把 `python3` 改为 `python` 或 `py -3`；planner 并发改为按系统当前 worker 数派满（官方默认 3）；补 worker 过程检索说明。
   - 模板 rule 1/8/15 同步攻击技能列表、并发口径与 `list_assets` 正确参数。
 
 ### 4. 其他顺手修复
@@ -67,16 +69,16 @@
 - 补 `LICENSE`（MIT）；初始化 `.git`。
 - 说明：`db/audit-queries.sql` 的 `a.id % 2 = 0` 去重口径与当前 `activity` 结构不符（会把 54 次失败误算成 20 次），本文按 `kind='tool_result'` 口径统计；该 SQL 尚未改动。
 
-## 三、当前本机数据库核对结论
+## 三、本机数据库核对结论（已应用本次变更）
 
 已通过 `psql` 应用 `db/apply.sql` 与 `db/task-templates.sql`：
 
-- 当前提示词：planner v11（摘要 `[0fbbfd89]`）、worker v12（摘要 `[9fafe443]`）；无重复 v2、无旧 Git Bash 环境段、无旧「首条 fact ≤180 秒」。
+- 当前提示词：planner v12（摘要 `[ded80d9b]`，合并 6,556 字符）、worker v13（摘要 `[0267f8a3]`，合并 3,881 字符）；无重复 v2、无旧 shell 环境段、无旧「首条 fact ≤180 秒」。
 - worker 可见技能恰好 8 个攻击面技能（`api-recon` 已恢复为启用）。
-- 四套模板长度：`ful-ai-cloud` 3832、`ful-vpn-proxy` 3348、`ful-sms-mail` 3357、`ful-cardpool` 3332。
-- `mcp_tools_cache = 44`；`browser-ctl` MCP 启用，对 `worker/auto/pentest/mainagent/retester` 可见；旧 `browser`（Playwright）与 `ScopeSentry` MCP 保持禁用。
+- 四套模板长度：`ful-ai-cloud` 3943、`ful-vpn-proxy` 3459、`ful-sms-mail` 3468、`ful-cardpool` 3443。
+- `mcp_tools_cache` 已清空（0），ARTEX 重启/重连后重新发现 44 个工具；`browser-ctl` MCP 启用，对 `worker/auto/pentest/mainagent/retester` 可见；旧 `browser`（Playwright）与 `ScopeSentry` MCP 保持禁用。
 - 52 个工具全部启用；`workers = 5`；默认 LLM profile 为本地 Magpie；`global_proxy = http://127.0.0.1:7897`。
-- 其他 agent（auto/goals/mainagent/pentest/reporter/retester）为官方 v1 + Git Bash 环境段，适配 Windows 裸机。
+- 其他 agent（auto/goals/mainagent/pentest/reporter/retester）沿用官方 v1，其环境段由 ARTEX 官方维护，不在本仓库控制范围。
 
 **结论：核心攻击配置无需再改。** 仅有两个可选增强项：
 
@@ -87,15 +89,10 @@
 
 ## 四、验证与提交记录
 
-- `python scripts/artex_arm.py verify` 通过：12 个技能，listing 1,839 / 8,000（22%）。
+- `python scripts/artex_arm.py verify` 通过：11 个技能，listing 1,603 / 8,000（20%）。
 - `PYTHONDONTWRITEBYTECODE=1 python -m pytest skills/recon/browser-ctl/tests -q -p no:cacheprovider`：80 passed。
 - 生成物摘要与 `db/apply.sql` 一致；`gen_task_templates.py` 与 `db/task-templates.sql` 逐字节一致。
-- 今日提交：
-  - `5e88f24 feat(armament): TTW-C 默认目标 + 定档先行 + worker 播报与可见性收紧`
-  - `d15d417 fix(armament): 确认漏洞立即 report_finding，不等目标完成`
-  - `0fbac52 fix(armament): 补 Windows 裸机工具调用纪律，降低 Bash/资产工具失败`
-  - `fa66e21 fix(armament): 恢复官方 api-recon 与攻击技能可见性，清理重复提示词`
-  - `5e76d36 fix(armament): api-recon 在无 python3 裸机改用 python`
+- 当日提交 5 个（`git log --oneline` 可查）；本次后续改动尚未提交。
 
 ## 五、后续可选事项
 

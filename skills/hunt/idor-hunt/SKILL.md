@@ -103,7 +103,7 @@ traffic_search {host:"target.com", url_contains:"/api/v1/users/"}
 3. 已报过但漏绑 → bind_finding_traffic {finding_id, traffic_refs}
 ```
 
-没有捕获流量时，用 `curl -i` 的完整请求/响应作 evidence，并写清两个身份分别对应哪一次请求。
+没有捕获流量时，用 `curl.exe -i` 的完整请求/响应作 evidence，并写清两个身份分别对应哪一次请求。
 
 ## 7. 覆盖清单（跑完再下结论）
 

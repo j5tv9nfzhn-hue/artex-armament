@@ -22,10 +22,17 @@ PROMPTS = [
         "file": "prompts/worker-v2.md",
         "note": "槽位标签与交接段（v2）",
     },
+    *[
+        {
+            "key": key,
+            "file": "prompts/powershell-env.md",
+            "note": "Windows PowerShell 执行环境（v2）",
+        }
+        for key in ("auto", "goals", "mainagent", "pentest", "reporter", "retester")
+    ],
 ]
 
 VISIBILITY = [
-    ("auto-task-dispatch", ["auto"]),
     ("api-recon", ["worker", "auto", "pentest"]),
     ("browser-ctl", ["worker", "auto", "pentest"]),
     ("idor-hunt", ["worker", "auto", "pentest", "retester"]),
@@ -39,6 +46,32 @@ VISIBILITY = [
     ("chain-synth", ["planner", "mainagent", "auto", "pentest"]),
     ("weaponize", ["auto", "pentest", "reporter", "retester"]),
 ]
+
+
+TOOL_SQL = """
+-- shell 环境描述统一为 Windows PowerShell（删除历史 git-bash 描述）
+INSERT INTO tools (key, system, description, schema, agents, enabled, kind, exec, deferred, updated_at)
+VALUES (
+  'powershell',
+  false,
+  $tool$Windows PowerShell 5.1+（本机默认执行环境）。Bash 工具的外层执行器就是 PowerShell：命令直接按 PowerShell 语法写，不要套 bash.exe / git-bash.exe，也不要写 /c/... POSIX 路径。路径用 C:\\...；字符串优先单引号，双引号注意 $ 插值与反引号转义；不要用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；复杂命令先 Write 成 .ps1/.py 再执行（.ps1 用 powershell -NoProfile -ExecutionPolicy Bypass -File）。输出过大先落盘，再用 Get-Content / Select-String 读。$tool$,
+  '{}'::jsonb,
+  '["goals", "planner", "mainagent", "worker", "auto", "pentest", "reporter", "retester"]'::jsonb,
+  true,
+  'shell',
+  '{}'::jsonb,
+  false,
+  now()
+)
+ON CONFLICT (key) DO UPDATE
+   SET description = EXCLUDED.description,
+       agents = EXCLUDED.agents,
+       enabled = true,
+       kind = 'shell',
+       updated_at = now();
+
+DELETE FROM tools WHERE key = 'git-bash' AND system = false;
+"""
 
 
 def prompt_body(rel: str) -> str:
@@ -102,13 +135,15 @@ def main() -> None:
             rows.append(f"        ('{skill}', '{agent}')")
     values_sql = ",\n".join(rows)
 
-    sql = f"""-- ARTEX 武装包 · 数据库侧安装（幂等，可重复执行）
+    sql = f"""-- ARTEX 攻击型武装 · 数据库侧安装（幂等，可重复执行）
 --
 --   psql -f db/apply.sql      （或用 scripts/artex_arm.py db，会顺带注册 MCP）
 --
--- 做三件事：
+-- 做四件事：
 --   1. 给 planner / worker 追加 v2 提示词（槽位、交接、深度与收尾条件）
---   2. 写入 12 个技能的 agent 可见性
+--   2. 给 auto / goals / mainagent / pentest / reporter / retester 追加 Windows PowerShell 环境段
+--   3. 写入本仓库技能的 agent 可见性，并禁用历史 gitbash-env
+--   4. 写入 powershell shell 描述，删除历史 git-bash shell 描述
 -- browser-ctl 的 MCP 注册需要真实安装路径，由 scripts/artex_arm.py 生成，不在本文件内。
 --
 -- 本文件由 scripts/gen_apply_sql.py 从 prompts/*.md 生成，请改源文件后重新生成。
@@ -126,7 +161,7 @@ SELECT a.id, v.skill, true
   JOIN agents a ON a.key = v.agent_key
 ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;
 
--- worker 默认保留攻击面技能（含官方 api-recon），其余旧绑定禁用（按需加载，不默认可见）
+-- worker 默认保留攻击面技能（含官方 api-recon），其余旧绑定禁用（不默认可见；是否开放待讨论）
 UPDATE agent_skill_visibility v
    SET enabled = false
   FROM agents a
@@ -135,10 +170,18 @@ UPDATE agent_skill_visibility v
    AND v.skill_name NOT IN ('api-recon', 'browser-ctl', 'idor-hunt', 'hidden-surface',
                             'auth-bypass', 'business-logic', 'cred-hunt', 'scope-check');
 
+-- auto-task-dispatch 已下线：清理历史可见性行（技能目录需手工删除）
+DELETE FROM agent_skill_visibility WHERE skill_name = 'auto-task-dispatch';
+
+-- gitbash-env 已下线：从所有 agent 的可见技能中移除（技能目录需手工删除）
+UPDATE agent_skill_visibility SET enabled = false WHERE skill_name = 'gitbash-env';
+
+{TOOL_SQL}
+
 COMMIT;
 """
     out = ROOT / "db" / "apply.sql"
-    out.write_text(sql, encoding="utf-8")
+    out.write_text(sql, encoding="utf-8", newline=chr(10))
     print(f"wrote {out.relative_to(ROOT)} ({len(sql)} chars)")
 
 

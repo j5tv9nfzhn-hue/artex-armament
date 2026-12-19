@@ -42,7 +42,7 @@ mcps: browser-ctl
 
 | 场景 | 用什么 | 为什么 |
 |---|---|---|
-| 纯 API 探测、越权矩阵、参数枚举 | `browser_http_request` / `browser_http_batch` | curl_cffi 带 TLS 指纹降级（chrome→edge101→safari17_0→safari15_5），复用导出的 storage_state，快且不占浏览器 |
+| 纯 API 探测、越权矩阵、参数枚举 | `browser_http_request` / `browser_http_batch` | curl_cffi 带 TLS 指纹降级（chrome142→chrome→chrome136→chrome133a→safari18_0→edge101），复用导出的 storage_state，快且不占浏览器 |
 | 页面有 JS 渲染 / SPA | `browser_navigate`（chrome 引擎） | 需要真实渲染与执行 |
 | 有 Cloudflare 盾 / 人机挑战 / 登录态要复用 | **先 attach 真实有头 Chrome**（见下一节） | 自动化自己拉起的内核最容易在这里被挡；外部启动 + CDP 接管是差别最大的那条路 |
 | 不确定 | 把 `config.json` 的 `engine` 设 `hybrid` | 先协议，命中 403/429/503 或 CF 标记自动切内核，返回值里带 `fallback_reason` |
@@ -57,12 +57,12 @@ mcps: browser-ctl
 
 ### 1) 启动带调试端口的真实 Chrome（一次）
 
-```bash
+```powershell
 python cmd/open_debug_chrome.py                       # 127.0.0.1:9222 + 专用 profile
 python cmd/open_debug_chrome.py --url https://target --port 9333
 ```
 
-- Chrome 136 起 `--remote-debugging-port` 对**默认 profile** 直接失效，脚本固定带 `--user-data-dir`（默认 `%LOCALAPPDATA%rtex-debug-chrome`）；
+- Chrome 136 起 `--remote-debugging-port` 对**默认 profile** 直接失效，脚本固定带 `--user-data-dir`（默认 `%LOCALAPPDATA%\artex-debug-chrome`）；
 - 这个 profile 里会留下你的登录态与 `cf_clearance`，**下次不用再登**；
 - 窗口是可见的。第一次手工登录 / 过盾就在这里做，之后脚本接上同一个窗口。
 
@@ -151,7 +151,7 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
   {"method": "POST", "url": "https://target.test/api/internal/export", "json": {"scope": "all"}}
 ]}}
 ```
-每条结果附等价 `curl`，可直接交接给 Bash 侧工具。
+每条结果附等价 `curl.exe`，可直接交接给 PowerShell 侧工具。
 
 其他：`browser_find {regex}` 在快照里定位；`browser_evaluate` 跑 JS 取值；`browser_html {as_text:true}` 读正文；`browser_set_headers` 加自定义头测 WAF；`browser_tabs {action:"new"}` 多标签并行；`browser_resize` 触发响应式；`browser_console_messages` 捞前端报错与泄露的调试信息。
 
@@ -178,7 +178,7 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 
 - 上一代那套「全局 npm 可执行文件 + npx 起的 MCP」已废弃，不再依赖任何 Node 包。凡是历史 fact/报告里写旧 CLI 命令的，对应到本技能的 MCP 工具。
 - 工具名（`browser_navigate` / `browser_drag` / `browser_run_code_unsafe` …）保持与上一代一致；但 MCP 服务器已改名 **`browser-ctl`**，完整调用前缀随之变为 `mcp__browser-ctl__`，旧的工具缓存已清空由 ARTEX 重连时重建。
-- 新增 17 个：`browser_status`、`browser_connectivity`、`browser_open_browser`、`browser_restart`、`browser_refresh`、`browser_html`、`browser_page_text`、`browser_check`、`browser_cookies`、`browser_set_headers`、`browser_capture_start`、`browser_capture_clear`、`browser_storage_export`、`browser_storage_apply`、`browser_add_init_js`、`browser_http_request`、`browser_http_batch`。
+- 新增 19 个：`browser_status`、`browser_connectivity`、`browser_open_browser`、`browser_restart`、`browser_refresh`、`browser_html`、`browser_page_text`、`browser_check`、`browser_cookies`、`browser_set_headers`、`browser_capture_start`、`browser_capture_clear`、`browser_storage_export`、`browser_storage_apply`、`browser_add_init_js`、`browser_http_request`、`browser_http_batch`、`browser_challenge`、`browser_show`。
 - `browser_drop` 现在真的支持**向元素拖放本机文件/文本**（`actions.drag_in`）；`browser_drag` 负责元素→元素。
 - `browser_add_init_js` = CDP `Page.addScriptToEvaluateOnNewDocument`，是旧 `preload.js` 的等价注入时机。
 
