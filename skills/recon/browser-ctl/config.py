@@ -27,6 +27,9 @@ DEFAULTS: Dict[str, Any] = {
     # 自动拉起 Chrome 默认关：桥不通时应该明确报「扩展未连接」，而不是悄悄新开一个浏览器。
     "extension_auto_launch": False,
     "extension_wait_s": 30,
+    # 后台标签页也按「可见且聚焦」跑（rAF 不停、输入不被节流），但不抢用户前台。
+    "focus_emulation": True,
+    "keep_awake": True,
     "live_view_port": 0,
     "live_view_quality": 60,
     "idle_close_s": 600,

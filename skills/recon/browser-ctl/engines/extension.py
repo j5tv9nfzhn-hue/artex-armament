@@ -32,7 +32,7 @@ from engines.common import clip, evidence_name, host_of, redact, write_json
 _LOCK = threading.Lock()
 _STATE: Dict[str, Any] = {
     "loop": None, "channel": None, "server": None, "port": 0,
-    "tab": None, "launch": {}, "network": {}, "enabled": set(),
+    "tab": None, "launch": {}, "network": {}, "enabled": set(), "emulated": set(),
 }
 
 
@@ -286,6 +286,98 @@ def _pick_tab(tab_id: Optional[str] = None) -> Dict[str, Any]:
     return tabs[0]
 
 
+class KeepAwake:
+    """后台标签页保持真帧流：开一个极小尺寸的 screencast，让渲染器持续出帧。
+
+    Chrome 对隐藏/被遮挡的标签页会把 requestAnimationFrame 压到 ~1 Hz，光靠
+    `Emulation.setFocusEmulationEnabled` 只能改 visibility/hasFocus，帧还是要靠渲染器
+    产生。screencast 每帧显式 ack，渲染器就一直画——实测 rAF 从 5 帧/3 秒恢复到
+    184 帧/3 秒，而标签页始终在后台，不抢用户前台。
+    """
+
+    def __init__(self) -> None:
+        self.tab_id = ""
+        self._started = False
+        self._sink = None
+
+    def start(self, tab_id) -> None:
+        tab = str(tab_id)
+        if not bool(_cfg().get("keep_awake", True)):
+            return
+        if self._started and self.tab_id == tab:
+            return
+        self.stop()
+        self.tab_id = tab
+        self._sink = self._on_event
+        try:
+            _call(_channel().send_cdp(int(tab), "Page.startScreencast",
+                                      {"format": "jpeg", "quality": 1, "maxWidth": 16,
+                                       "maxHeight": 16, "everyNthFrame": 30}), 10)
+            _channel().sinks.append(self._sink)
+        except Exception:  # noqa: BLE001
+            self.tab_id = ""
+            self._sink = None
+            return
+        self._started = True
+
+    def _on_event(self, event: Dict[str, Any]) -> None:
+        if str(event.get("method")) != "Page.screencastFrame":
+            return
+        if self.tab_id and str(event.get("tabId")) not in ("", self.tab_id):
+            return
+        session = (event.get("params") or {}).get("sessionId")
+        if session is None:
+            return
+        try:
+            _call(_channel().send_cdp(int(self.tab_id), "Page.screencastFrameAck",
+                                      {"sessionId": session}), 5)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def stop(self) -> None:
+        if not self._started:
+            return
+        try:
+            _channel().sinks.remove(self._sink)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _call(_channel().send_cdp(int(self.tab_id), "Page.stopScreencast"), 5)
+        except Exception:  # noqa: BLE001
+            pass
+        self._started = False
+        self.tab_id = ""
+        self._sink = None
+
+
+_KEEP = KeepAwake()
+
+
+def _emulate_focus(tab_id) -> None:
+    """让后台标签页按「可见且聚焦」运行，但不激活标签、不抢窗口焦点。
+
+    Chrome 对隐藏标签页会做三件事：rAF 直接停到 0 Hz、定时器压到约 1 次/秒、
+    输入确认被压住。Cloudflare / Clerk 这类挑战要等 rAF 驱动渲染才会自己放行，
+    所以不激活就只能干等。`Emulation.setFocusEmulationEnabled` 把这三层都解开，
+    同时不会把标签页顶到前台（实测 visibility=visible、hasFocus=true，用户前台不变）。
+    """
+    tab_key = str(tab_id)
+    if tab_key in _STATE["emulated"]:
+        _KEEP.start(tab_key)
+        return
+    if not bool(_cfg().get("focus_emulation", True)):
+        return
+    _STATE["emulated"].add(tab_key)
+    channel = _channel()
+    for method, params in (("Emulation.setFocusEmulationEnabled", {"enabled": True}),
+                           ("Page.setWebLifecycleState", {"state": "active"})):
+        try:
+            _call(channel.send_cdp(int(tab_key), method, params), 10)
+        except Exception:  # noqa: BLE001
+            continue
+    _KEEP.start(tab_key)
+
+
 class Tab:
     """给 `page_snapshot` / `challenge` 用的 DrissionPage 兼容壳。"""
 
@@ -307,10 +399,12 @@ class Tab:
         return self
 
     def run_js(self, script: str, *args, as_expr: bool = False) -> Any:
+        _emulate_focus(self.tab_id)
         expression = _expression(script, args, as_expr)
         return _call(_channel().evaluate(int(self.tab_id), expression), 60)
 
     def run_cdp(self, method: str, **params) -> Dict[str, Any]:
+        _emulate_focus(self.tab_id)
         return _call(_channel().send_cdp(int(self.tab_id), method, params), 30)
 
 
@@ -461,6 +555,7 @@ def navigate(url: str, tab_id: str = "", snapshot: bool = True, capture: bool = 
     if not url:
         raise ValueError("url 不能为空")
     tab = _tab(tab_id or None)
+    _emulate_focus(tab.tab_id)
     _call(_channel().send_cdp(int(tab.tab_id), "Page.navigate", {"url": url}), 30)
     timeout = float(_limit("timeout_page_load", 30) or 30)
     deadline = time.time() + timeout
@@ -776,6 +871,7 @@ def screenshot(name: str = "", ref: str = "", full_page: bool = False,
             raise ValueError(f"找不到元素 {ref}")
         params["clip"] = {"x": box["x"], "y": box["y"], "width": box["w"], "height": box["h"],
                           "scale": 1}
+    _emulate_focus(tab.tab_id)
     shot = _call(_channel().send_cdp(int(tab.tab_id), "Page.captureScreenshot", params, timeout=30), 60)
     import base64 as _b64
 
@@ -1127,8 +1223,9 @@ def close() -> Dict[str, Any]:
             ec.remove_bridge_file(os.getpid())
         except Exception:  # noqa: BLE001
             pass
+    _KEEP.stop()
     _STATE.update(loop=None, channel=None, server=None, tab=None, network={}, enabled=set(),
-                  owner=False, token="", bridge_file="")
+                  emulated=set(), owner=False, token="", bridge_file="")
     return {"stopped": True, "note": "扩展桥已停；浏览器保持原样"}
 
 
@@ -1353,6 +1450,7 @@ class LiveView:
     def start(self, tab_id: str, quality: int = 60, max_width: int = 1280) -> Dict[str, Any]:
         if self._server is not None:
             self.stop()
+        _KEEP.stop()
         self.tab_id = str(tab_id)
         self._stop.clear()
         tab = _tab(tab_id)

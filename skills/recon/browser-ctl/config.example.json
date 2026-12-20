@@ -16,6 +16,8 @@
   ],
   "extension_auto_launch": false,
   "extension_wait_s": 30,
+  "focus_emulation": true,
+  "keep_awake": true,
   "live_view_port": 0,
   "live_view_quality": 60,
   "challenge_wait_s": 20,

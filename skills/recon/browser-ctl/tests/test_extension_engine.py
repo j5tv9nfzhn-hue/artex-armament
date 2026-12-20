@@ -229,3 +229,50 @@ def test_status_reports_ports_and_hint_when_disconnected(monkeypatch):
     assert info["ports"] == [47821, 47822]
     assert info["extension_ports"] == list(__import__("extension_client").DEFAULT_PORTS)
     assert "chome://extensions".replace("chome", "chrome") in info["hint"]
+
+
+def test_emulate_focus_is_per_tab_and_idempotent(monkeypatch):
+    """后台标签页用焦点仿真 + 保活 screencast 代替激活：仿真每个 tab 只发一次。"""
+    import engines.extension as ext_mod
+
+    calls = []
+
+    class FakeChannel:
+        sinks = []
+
+        async def send_cdp(self, tab_id, method, params=None, timeout=20.0):
+            calls.append((tab_id, method))
+            return {}
+
+    class FakeKeep:
+        def __init__(self):
+            self.started = []
+
+        def start(self, tab_id):
+            self.started.append(str(tab_id))
+
+        def stop(self):
+            pass
+
+    keep = FakeKeep()
+
+    def fake_call(coro, timeout=60.0):
+        import asyncio
+
+        return asyncio.new_event_loop().run_until_complete(coro)
+
+    monkeypatch.setattr(ext_mod, "_channel", lambda: FakeChannel())
+    monkeypatch.setattr(ext_mod, "_call", fake_call)
+    monkeypatch.setattr(ext_mod, "_KEEP", keep)
+    monkeypatch.setattr(ext_mod, "_cfg", lambda: {"focus_emulation": True})
+    monkeypatch.setitem(ext_mod._STATE, "emulated", set())
+
+    ext_mod._emulate_focus("42")
+    ext_mod._emulate_focus("42")
+    assert [m for _tid, m in calls] == ["Emulation.setFocusEmulationEnabled",
+                                        "Page.setWebLifecycleState"]
+    assert keep.started == ["42", "42"]
+
+    monkeypatch.setattr(ext_mod, "_cfg", lambda: {"focus_emulation": False})
+    ext_mod._emulate_focus("99")
+    assert len(calls) == 2
