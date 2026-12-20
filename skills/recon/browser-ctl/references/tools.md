@@ -71,6 +71,6 @@
 | 工具 | 关键参数 | 说明 |
 | --- | --- | --- |
 | `browser_http_request` | `url`* `method` `headers` `params` `data` `json` `cookies` `state_path` `use_state` `impersonate` `timeout` `follow_redirects` `as_curl_only` | curl_cffi，指纹自动降级；回 `status`/`headers`/`body`/`redirects`/`curl` |
-| `browser_http_batch` | `requests`* `concurrency` `body_limit` `stop_on_error` | 批量复放：默认 4 路并发（每路复用连接），实测 16 条从 11.3s 降到 2.2s；`stop_on_error` 时退回串行 |
+| `browser_http_batch` | `requests`* `concurrency` `body_limit` `stop_on_error` | 批量复放：并发不设上限（缺省=按请求条数开满，显式给多少就多少，每路复用连接），实测 16 条从 8.6s 降到 1.1s；`stop_on_error` 时退回串行 |
 
 `*` = 必填。所有布尔参数都能吃 `"true"/"1"/"yes"/"on"`；数组能吃 JSON 字符串或逗号分隔；对象能吃 JSON 字符串、`"K: V"` 多行、或 `[{name,value}]`。

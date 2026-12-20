@@ -97,14 +97,19 @@ def _one_row(i: int, spec: Dict, body_limit: int = 200) -> Dict:
 
 
 def batch(requests: List[Dict], stop_on_error: bool = False,
-          concurrency: int = 4, body_limit: int = 200) -> Dict:
+          concurrency: int = 0, body_limit: int = 200) -> Dict:
     """批量复放（浏览器内核做不到，这是 protocol 引擎的存在理由）。
 
-    `concurrency>1` 时用线程池跑（每个线程复用自己的连接），结果按请求顺序返回；
-    `stop_on_error` 语义只在串行模式成立，传了就强制串行。
+    并发**不设自带上限**：`concurrency<=0`（默认）就按请求条数开满，显式给多少就多少——
+    ARTEX 自己的 worker 并发与 planner 下发意图决定节奏，MCP 不再偷偷压一半。
+    每个线程复用自己的连接，结果按请求顺序返回；`stop_on_error` 语义只在串行成立，传了就串行。
     """
     items = list(requests or [])
-    workers = max(1, min(int(concurrency or 1), 8))
+    wanted = int(concurrency or 0)
+    if wanted <= 0:
+        workers = max(1, len(items))
+    else:
+        workers = wanted
     if stop_on_error or workers == 1 or len(items) <= 1:
         started = time.monotonic()
         rows: List[Dict] = []
@@ -114,6 +119,7 @@ def batch(requests: List[Dict], stop_on_error: bool = False,
             if stop_on_error and "error" in row:
                 break
         return {"total": len(rows), "rows": rows, "concurrency": 1,
+                "concurrency_requested": wanted or "auto",
                 "elapsed_s": round(time.monotonic() - started, 3)}
 
     from concurrent.futures import ThreadPoolExecutor
@@ -124,4 +130,5 @@ def batch(requests: List[Dict], stop_on_error: bool = False,
                    for i, spec in enumerate(items, start=1)]
         rows = [future.result() for future in futures]
     return {"total": len(rows), "rows": rows, "concurrency": workers,
+            "concurrency_requested": wanted or "auto",
             "elapsed_s": round(time.monotonic() - started, 3)}

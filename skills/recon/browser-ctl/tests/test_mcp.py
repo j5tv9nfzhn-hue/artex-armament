@@ -335,9 +335,11 @@ def test_batch_runs_concurrently_and_keeps_order(monkeypatch):
     serial_s = _time.monotonic() - started
 
     started = _time.monotonic()
-    parallel = P.batch(specs, concurrency=4)
+    parallel = P.batch(specs, concurrency=0)      # 0 = 按请求条数开满，不设自带上限
     parallel_s = _time.monotonic() - started
 
     assert [row["url"] for row in parallel["rows"]] == [row["url"] for row in serial["rows"]]
-    assert parallel["concurrency"] == 4
-    assert parallel_s < serial_s * 0.75
+    assert parallel["concurrency"] == len(specs)
+    assert parallel_s < serial_s * 0.25
+    explicit = P.batch(specs, concurrency=12)     # 显式大于条数也不截断
+    assert explicit["concurrency"] == 12
