@@ -406,10 +406,40 @@ class RemoteChannel(ExtensionChannel):
         self.connected.clear()
 
 
+def pid_alive(pid: int) -> bool:
+    """进程是否还活着（公告文件过期时靠它判断，别对着死进程等 1.5 秒）。
+
+    Windows 上不能用 os.kill(pid, 0)：那会走 TerminateProcess 直接把进程杀掉。
+    """
+    pid = int(pid or 0)
+    if pid <= 0:
+        return False
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+
+    synchronize = 0x00100000
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(synchronize, False, pid)
+    if not handle:
+        return False
+    try:
+        return kernel32.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT = 还在跑
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def attach_remote(log=None) -> Optional[RemoteChannel]:
     """按公告文件接入已经存在的桥；文件过期/端口不对就当作没有。"""
     payload = read_bridge_file()
     if not payload:
+        return None
+    if payload.get("pid") and not pid_alive(int(payload["pid"])):
+        remove_bridge_file()
         return None
     return RemoteChannel(int(payload["port"]), str(payload["token"]),
                          int(payload.get("pid") or 0), log=log)

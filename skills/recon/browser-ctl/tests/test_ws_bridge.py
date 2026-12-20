@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import json
 
 import pytest
@@ -248,9 +249,9 @@ def test_remote_channel_reuses_owner_bridge(tmp_path, monkeypatch):
         server = ws_bridge.WSServer(0, lambda conn: None, token="tok", rpc=rpc)
         await server.start()
         try:
-            ec.write_bridge_file(server.port, "tok", 4242)
+            ec.write_bridge_file(server.port, "tok", os.getpid())
             channel = ec.attach_remote()
-            assert channel is not None and channel.pid == 4242
+            assert channel is not None and channel.pid == os.getpid()
             assert await channel.wait_connected(5.0) is True
             assert channel.hello["extensionVersion"] == "9.9.9"
             assert await channel.request("tabs.list") == {"echo": None}
@@ -264,3 +265,15 @@ def test_remote_channel_reuses_owner_bridge(tmp_path, monkeypatch):
 
     asyncio.run(scenario())
     assert ("request", {"method": "send", "params": {"tabId": 7}, "timeout": 20.0}) in calls
+
+
+def test_attach_remote_drops_stale_bridge_file(tmp_path, monkeypatch):
+    """持桥进程已经死了的公告文件不能拖住新进程：直接清掉并自己绑端口。"""
+    import extension_client as ec
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    ec.write_bridge_file(47821, "tok", 999999)      # 这个 pid 不可能还活着
+    assert ec.attach_remote() is None
+    assert not ec.bridge_file().is_file()
+    assert ec.pid_alive(os.getpid()) is True
+    assert ec.pid_alive(999999) is False
