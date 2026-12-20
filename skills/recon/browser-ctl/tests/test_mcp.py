@@ -304,3 +304,40 @@ def test_shutdown_closes_current_engine(monkeypatch):
     monkeypatch.setattr(m.bs, "stop_browser", lambda: called.append("browser"))
     m._shutdown()
     assert called == ["engine", "browser"]
+
+
+def test_as_curl_reveal_makes_runnable_command():
+    """默认脱敏保留（结论里不泄露 token）；reveal=true 才给可执行原文。"""
+    from protocol_http import as_curl
+
+    headers = {"Authorization": "Bearer topsecretvalue1"}
+    masked = as_curl("GET", "https://a.test/api", headers, None, {"sid": "abc123"})
+    assert "topsecretvalue1" not in masked and "sid=***" in masked
+    plain = as_curl("GET", "https://a.test/api", headers, None, {"sid": "abc123"}, reveal=True)
+    assert "Bearer topsecretvalue1" in plain and "sid=abc123" in plain
+
+
+def test_batch_runs_concurrently_and_keeps_order(monkeypatch):
+    import time as _time
+
+    from engines import protocol as P
+
+    def slow_request(method="GET", url="", **kwargs):
+        _time.sleep(0.12)
+        return {"status": 200, "url": url, "body_len": 3, "impersonate": "chrome142",
+                "body": "abc"}
+
+    monkeypatch.setattr(P, "http_request", slow_request)
+    specs = [{"url": f"https://a.test/{i}"} for i in range(8)]
+
+    started = _time.monotonic()
+    serial = P.batch(specs, concurrency=1)
+    serial_s = _time.monotonic() - started
+
+    started = _time.monotonic()
+    parallel = P.batch(specs, concurrency=4)
+    parallel_s = _time.monotonic() - started
+
+    assert [row["url"] for row in parallel["rows"]] == [row["url"] for row in serial["rows"]]
+    assert parallel["concurrency"] == 4
+    assert parallel_s < serial_s * 0.75

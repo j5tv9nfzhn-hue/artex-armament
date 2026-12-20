@@ -55,12 +55,12 @@
 
 | 工具 | 关键参数 | 说明 |
 | --- | --- | --- |
-| `browser_network_requests` ★ | `limit` `host` `filter`/`keyword` `status` `static` `types` `filename` | 紧凑清单（不含全量头，省 token） |
+| `browser_network_requests` ★ | `limit` `host` `filter`/`keyword` `status` `static` `types` `filename` `reveal` | 紧凑清单（不含全量头，省 token）；`reveal=true` 给未脱敏的 Authorization/Cookie 原文，用于直接复放 |
 | `browser_network_request` ★ | `index`* `filename` | 单条全量：请求头/POST/响应头/体；超限落 evidence 并回路径 |
 | `browser_capture_start` | `targets` `resource_type` `method` `clear` | 重设抓包条件 |
 | `browser_capture_clear` | — | 清当前标签页缓存 |
 | `browser_console_messages` ★ | `level` `all` `clear` `filename` | 前端报错、泄露的调试信息 |
-| `browser_cookies` | — | 长值缩略后的 cookie 列表 |
+| `browser_cookies` | `reveal` | 默认脱敏的 cookie 列表；`reveal=true` 给原文（偷到会话后直接拿去提权） |
 | `browser_set_headers` | `headers`* | 附加自定义头（WAF/越权测试） |
 | `browser_add_init_js` | `script` / `remove` | **document-start 注入**（CDP `Page.addScriptToEvaluateOnNewDocument`）：stub bootstrap、装 fetch/XHR hook、中和路由守卫 |
 | `browser_storage_export` | `name` | 导出 cookies+local/sessionStorage，回文件路径 |
@@ -71,6 +71,6 @@
 | 工具 | 关键参数 | 说明 |
 | --- | --- | --- |
 | `browser_http_request` | `url`* `method` `headers` `params` `data` `json` `cookies` `state_path` `use_state` `impersonate` `timeout` `follow_redirects` `as_curl_only` | curl_cffi，指纹自动降级；回 `status`/`headers`/`body`/`redirects`/`curl` |
-| `browser_http_batch` | `requests`* `stop_on_error` | 批量复放，一次跑完越权矩阵/参数枚举 |
+| `browser_http_batch` | `requests`* `concurrency` `body_limit` `stop_on_error` | 批量复放：默认 4 路并发（每路复用连接），实测 16 条从 11.3s 降到 2.2s；`stop_on_error` 时退回串行 |
 
 `*` = 必填。所有布尔参数都能吃 `"true"/"1"/"yes"/"on"`；数组能吃 JSON 字符串或逗号分隔；对象能吃 JSON 字符串、`"K: V"` 多行、或 `[{name,value}]`。

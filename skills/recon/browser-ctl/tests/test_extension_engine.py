@@ -89,9 +89,12 @@ def test_drain_network_builds_rows(monkeypatch):
     assert row["host"] == "api.example.test"
     assert row["status"] == 401
     assert row["post_len"] == len('{"user":"a"}')
-    # 凭据必须脱敏，不能把真 token 写进证据
-    assert row["req_headers"]["Authorization"] != "Bearer secret-token"
-    assert row["resp_headers"]["Set-Cookie"] != "sid=abc"
+    # 原文只留在内存（复放要用），默认输出必须脱敏；reveal=true 才给原文
+    assert row["req_headers"]["Authorization"] == "Bearer secret-token"
+    safe = ext._redact_row(row, reveal=False)
+    assert safe["req_headers"]["Authorization"] != "Bearer secret-token"
+    assert safe["resp_headers"]["Set-Cookie"] != "sid=abc"
+    assert ext._redact_row(row, reveal=True)["req_headers"]["Authorization"] == "Bearer secret-token"
     # 别的标签页的事件不该进这张表，也不该被消费掉
     assert list(stub.events) and stub.events[0]["tabId"] == 992
 
@@ -306,3 +309,31 @@ def test_read_value_len_reports_written_length(monkeypatch):
             return 20
 
     assert ext_mod._read_value_len(FakeTab(), "#password-field") == 20
+
+
+def test_cookies_mask_by_default_and_reveal_on_demand(monkeypatch):
+    """cookie 值默认必须打码（redact("value") 是空操作，得按 cookie 打）；reveal=true 给原文。"""
+    import asyncio
+    from collections import deque
+
+    import engines.extension as ext_mod
+
+    class Stub:
+        events = deque()
+
+        async def cookies(self, tab_id, url):
+            return [{"name": "sid", "value": "supersecrettoken12345", "domain": ".x.test"}]
+
+        async def probe(self, tab_id):
+            return {"url": "https://x.test/", "title": "x"}
+
+        async def tabs(self):
+            return [{"tabId": 1, "url": "https://x.test/", "title": "x", "active": True}]
+
+    monkeypatch.setattr(ext_mod, "_channel", lambda: Stub())
+    monkeypatch.setattr(ext_mod, "_call",
+                        lambda coro, timeout=60.0: asyncio.new_event_loop().run_until_complete(coro))
+    masked = ext_mod.cookies(tab_id="1")["cookies"][0]["value"]
+    plain = ext_mod.cookies(tab_id="1", reveal=True)["cookies"][0]["value"]
+    assert masked != "supersecrettoken12345" and "已脱敏" in masked
+    assert plain == "supersecrettoken12345"

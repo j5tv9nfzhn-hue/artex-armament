@@ -1026,11 +1026,17 @@ def page_text(tab_id: str = "") -> Dict[str, Any]:
     return out
 
 
-def cookies(tab_id: str = "") -> Dict[str, Any]:
+def cookies(tab_id: str = "", reveal: bool = False) -> Dict[str, Any]:
     tab = _tab(tab_id or None)
     tab.refresh()
     rows = _call(_channel().cookies(int(tab.tab_id), tab.url), 30)
-    safe = [{k: (redact(k, v) if k in ("value",) else v) for k, v in row.items()} for row in rows]
+    if reveal:
+        safe = [dict(row) for row in rows]
+    else:
+        # 注意：redact() 只认 SENSITIVE_HEADERS 里的名字，"value" 不在其中，
+        # 直接 redact("value", v) 是空操作——必须按 cookie 走才真正打码。
+        safe = [{k: (redact("cookie", v) if k == "value" else v) for k, v in row.items()}
+                for row in rows]
     return {"url": tab.url, "count": len(rows), "cookies": safe}
 
 
@@ -1133,7 +1139,7 @@ def _drain_network(tab_id: str) -> None:
                 "status": 0,
                 "failed": False,
                 "fail_info": "",
-                "req_headers": {k: redact(k, v) for k, v in (request.get("headers") or {}).items()},
+                "req_headers": dict(request.get("headers") or {}),
                 "post_len": len(str(request.get("postData") or "")),
                 "post_preview": str(request.get("postData") or "")[:400],
                 "post_full": str(request.get("postData") or ""),
@@ -1153,6 +1159,7 @@ def _drain_network(tab_id: str) -> None:
                 response = params.get("response") or {}
                 row["status"] = int(response.get("status") or 0)
                 row["type"] = row["type"] or str(params.get("type") or "")
+                row["resp_headers_raw"] = dict(response.get("headers") or {})
                 row["resp_headers"] = {k: redact(k, v)
                                        for k, v in (response.get("headers") or {}).items()}
         elif method == "Network.loadingFailed":
@@ -1183,9 +1190,24 @@ def capture_clear(tab_id: str = "") -> Dict[str, Any]:
     return {"cleared": True, "tab_id": tab.tab_id}
 
 
+def _redact_row(row: Dict[str, Any], reveal: bool) -> Dict[str, Any]:
+    """默认把 Authorization/Cookie 等敏感头打码；`reveal=true` 才给原文。
+
+    抓到的原文一直留在内存/留痕文件里（复放要用），只是默认不进模型上下文——
+    审计口径的脱敏保留，攻击需要的"直接拿 token 复放"给一个显式开关。
+    """
+    if reveal:
+        return dict(row)
+    out = dict(row)
+    for key in ("req_headers", "resp_headers", "resp_headers_raw"):
+        if isinstance(out.get(key), dict):
+            out[key] = {k: redact(k, v) for k, v in out[key].items()}
+    return out
+
+
 def requests_list(limit: int = 0, host: str = "", keyword: str = "", status: int = 0,
                   types: Optional[List[str]] = None, static: bool = False,
-                  filename: str = "", tab_id: str = "") -> Dict[str, Any]:
+                  filename: str = "", tab_id: str = "", reveal: bool = False) -> Dict[str, Any]:
     tab = _tab(tab_id or None)
     if str(tab.tab_id) not in _STATE["enabled"]:
         try:
@@ -1210,7 +1232,8 @@ def requests_list(limit: int = 0, host: str = "", keyword: str = "", status: int
     total = len(rows)
     if limit and total > limit:
         rows = rows[-limit:]
-    out_rows = [{k: v for k, v in row.items() if not k.startswith("_")} for row in rows]
+    out_rows = [_redact_row({k: v for k, v in row.items() if not k.startswith("_")}, reveal)
+                for row in rows]
     out: Dict[str, Any] = {"total": total, "returned": len(out_rows), "requests": out_rows}
     if filename:
         out["evidence_file"] = write_json(_dirs()["evidence"], filename,
@@ -1218,7 +1241,8 @@ def requests_list(limit: int = 0, host: str = "", keyword: str = "", status: int
     return out
 
 
-def request_detail(index: int = 1, filename: str = "", tab_id: str = "") -> Dict[str, Any]:
+def request_detail(index: int = 1, filename: str = "", tab_id: str = "",
+                   reveal: bool = False) -> Dict[str, Any]:
     tab = _tab(tab_id or None)
     _drain_network(tab.tab_id)
     rows = list((_STATE["network"].get(str(tab.tab_id)) or {}).get("rows") or [])
@@ -1229,7 +1253,7 @@ def request_detail(index: int = 1, filename: str = "", tab_id: str = "") -> Dict
         position = len(rows) + position + 1
     if position < 1 or position > len(rows):
         raise ValueError(f"index 越界（1..{len(rows)}）")
-    row = dict(rows[position - 1])
+    row = _redact_row(dict(rows[position - 1]), reveal)
     request_id = row.pop("_request_id", None)
     body = ""
     if request_id:

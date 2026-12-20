@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import time
 from typing import Dict, List, Optional
 
 import protocol_http as ph
@@ -57,10 +58,11 @@ def http_request(method: str = "GET", url: str = "", headers: Optional[Dict] = N
                  cookies: Optional[Dict] = None, state_path: str = "",
                  use_state: bool = True, timeout: float = 0,
                  impersonate: str = "", allow_redirects: bool = True,
-                 as_curl_only: bool = False) -> Dict:
+                 as_curl_only: bool = False, reveal: bool = False) -> Dict:
     target = normalize_url(url)
     if as_curl_only:
-        return {"engine": NAME, "curl": ph.as_curl(method, target, headers, data, cookies)}
+        return {"engine": NAME, "curl": ph.as_curl(method, target, headers, data, cookies,
+                                                   reveal=reveal)}
 
     cfg = _cfg()
     state = _pick_state(state_path, target, use_state)
@@ -75,27 +77,51 @@ def http_request(method: str = "GET", url: str = "", headers: Optional[Dict] = N
         timeout=float(timeout) if timeout else None,
         impersonate=impersonate or None,
         allow_redirects=bool(allow_redirects),
-        evidence_dir=_evidence_dir())
+        evidence_dir=_evidence_dir(), reveal=reveal)
     if state:
         result["state_source"] = state_path or "按主机名匹配的最近导出"
-    result["curl"] = ph.as_curl(method, target, headers, data, cookies)
+    result["curl"] = ph.as_curl(method, target, headers, data, cookies, reveal=reveal)
     return result
 
 
-def batch(requests: List[Dict], stop_on_error: bool = False) -> Dict:
-    """批量复放（浏览器内核做不到，这是 protocol 引擎的存在理由）。"""
-    rows: List[Dict] = []
-    for i, spec in enumerate(requests or [], start=1):
-        if not isinstance(spec, dict):
-            rows.append({"i": i, "error": "元素必须是对象"})
-            continue
-        try:
-            one = http_request(**spec)
-            rows.append({"i": i, "status": one["status"], "url": one["url"],
-                         "body_len": one["body_len"], "impersonate": one["impersonate"],
-                         "body_head": one["body"][:200]})
-        except Exception as exc:  # noqa: BLE001
-            rows.append({"i": i, "error": f"{type(exc).__name__}: {exc}"})
-            if stop_on_error:
+def _one_row(i: int, spec: Dict, body_limit: int = 200) -> Dict:
+    if not isinstance(spec, dict):
+        return {"i": i, "error": "元素必须是对象"}
+    try:
+        one = http_request(**spec)
+        return {"i": i, "status": one["status"], "url": one["url"],
+                "body_len": one["body_len"], "impersonate": one["impersonate"],
+                "body_head": str(one["body"])[:max(0, int(body_limit or 200))]}
+    except Exception as exc:  # noqa: BLE001
+        return {"i": i, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def batch(requests: List[Dict], stop_on_error: bool = False,
+          concurrency: int = 4, body_limit: int = 200) -> Dict:
+    """批量复放（浏览器内核做不到，这是 protocol 引擎的存在理由）。
+
+    `concurrency>1` 时用线程池跑（每个线程复用自己的连接），结果按请求顺序返回；
+    `stop_on_error` 语义只在串行模式成立，传了就强制串行。
+    """
+    items = list(requests or [])
+    workers = max(1, min(int(concurrency or 1), 8))
+    if stop_on_error or workers == 1 or len(items) <= 1:
+        started = time.monotonic()
+        rows: List[Dict] = []
+        for i, spec in enumerate(items, start=1):
+            row = _one_row(i, spec, body_limit)
+            rows.append(row)
+            if stop_on_error and "error" in row:
                 break
-    return {"total": len(rows), "rows": rows}
+        return {"total": len(rows), "rows": rows, "concurrency": 1,
+                "elapsed_s": round(time.monotonic() - started, 3)}
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_one_row, i, spec, body_limit)
+                   for i, spec in enumerate(items, start=1)]
+        rows = [future.result() for future in futures]
+    return {"total": len(rows), "rows": rows, "concurrency": workers,
+            "elapsed_s": round(time.monotonic() - started, 3)}

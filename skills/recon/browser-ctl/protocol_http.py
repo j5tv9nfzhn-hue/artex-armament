@@ -11,12 +11,16 @@ impersonate 降级链已在本机 curl_cffi **0.17.0** 逐个实测可用：
 from __future__ import annotations
 
 import json as _json
+import threading
 import time
 from typing import Dict, List, Optional
 
 from engines.common import clip, evidence_name, redact, write_json
 
 IMPERSONATE_CHAIN: List[str] = ["chrome142", "chrome", "chrome136", "chrome133a", "safari18_0", "edge101"]
+
+
+_LOCAL = threading.local()
 
 
 def _session(impersonate: str, cfg: Dict):
@@ -28,6 +32,23 @@ def _session(impersonate: str, cfg: Dict):
     if cfg.get("ignore_certificate_errors", True):
         kwargs["verify"] = False
     return cr.Session(**kwargs)
+
+
+def _pooled_session(impersonate: str, cfg: Dict):
+    """按 (impersonate, proxy, verify) 在线程内复用连接。
+
+    以前"一次调用 = 一个 Session"，每次请求都要重新 TLS 握手——批量复放时这是纯开销。
+    这里只复用**无身份状态**的会话；带 storage_state / cookies 的请求仍然新建，
+    避免不同账号的 cookie 串在一起。
+    """
+    key = (impersonate, str(cfg.get("proxy") or ""), bool(cfg.get("ignore_certificate_errors", True)))
+    pool = getattr(_LOCAL, "sessions", None)
+    if pool is None:
+        pool = _LOCAL.sessions = {}
+    session = pool.get(key)
+    if session is None:
+        session = pool[key] = _session(impersonate, cfg)
+    return session
 
 
 class ProtocolClient:
@@ -59,7 +80,8 @@ class ProtocolClient:
                 cookies: Optional[Dict] = None, state: Optional[Dict] = None,
                 timeout: Optional[float] = None, impersonate: Optional[str] = None,
                 allow_redirects: bool = True,
-                evidence_dir: str = "") -> Dict:
+                evidence_dir: str = "", reveal: bool = False,
+                reuse_session: bool = True) -> Dict:
         from curl_cffi import requests as cr
         from curl_cffi.requests import RequestsError
 
@@ -72,7 +94,9 @@ class ProtocolClient:
         last = None
         for cand in candidates:
             try:
-                session = _session(cand, self.cfg)
+                stateless = not state and not cookies
+                session = (_pooled_session(cand, self.cfg) if (reuse_session and stateless)
+                           else _session(cand, self.cfg))
                 injected = self.apply_state(session, state) if state else 0
                 if cookies:
                     for k, v in cookies.items():
@@ -101,8 +125,11 @@ class ProtocolClient:
                     "elapsed_s": elapsed,
                     "redirects": [str(r.status_code) + " " + str(r.url) for r in (resp.history or [])],
                     "req_headers_sent": dict(getattr(resp, "req_headers", None) or headers or {}),
-                    "headers": {k: redact(k, v) for k, v in dict(resp.headers).items()},
-                    "cookies_after": {str(k): "***" for k in dict(session.cookies)},
+                    "headers": {k: (v if reveal else redact(k, v))
+                                for k, v in dict(resp.headers).items()},
+                    "cookies_after": ({str(k): str(v) for k, v in dict(session.cookies).items()}
+                                      if reveal else
+                                      {str(k): "***" for k in dict(session.cookies)}),
                     "body_len": len(body),
                 }
                 out["body"], out["truncated"] = clip(body, limit)
@@ -128,13 +155,17 @@ class ProtocolClient:
 
 
 def as_curl(method: str, url: str, headers: Optional[Dict] = None,
-            data=None, cookies: Optional[Dict] = None) -> str:
-    """回一条等价 curl.exe 命令，方便 agent 把结论交接给 PowerShell（不泄露 Cookie 原值）。"""
+            data=None, cookies: Optional[Dict] = None, reveal: bool = False) -> str:
+    """回一条等价 curl.exe 命令，方便 agent 把结论交接给 PowerShell。
+
+    默认脱敏（结论里不泄露 Cookie 原值）；`reveal=true` 给可执行的原文命令，
+    用于武器化复放（weaponize 的"重放脚本"这一件）。
+    """
     parts = [f"curl.exe -i -X {str(method or 'GET').upper()} '{url}'"]
     for key, value in (headers or {}).items():
-        parts.append(f"-H '{key}: {redact(str(key), value)}'")
+        parts.append(f"-H '{key}: {value if reveal else redact(str(key), value)}'")
     for key, value in (cookies or {}).items():
-        parts.append(f"-b '{key}=***'")
+        parts.append(f"-b '{key}={value if reveal else '***'}'")
     if data:
         body = data if isinstance(data, str) else _json.dumps(data, ensure_ascii=False)
         parts.append(f"--data '{clip(body, 300)[0]}'")
