@@ -31,16 +31,16 @@
 | auth-bypass | | ✓ | ✓ | ✓ | ✓ | | |
 | business-logic | | ✓ | ✓ | ✓ | ✓ | | |
 | cred-hunt | | ✓ | ✓ | ✓ | ✓ | | ✓ |
-| finding-gate | | ✓ | | ✓ | ✓ | | ✓ |
-| proof-first | | | | ✓ | ✓ | | ✓ |
+| finding-gate | | ✓ | ✓ | ✓ | ✓ | | ✓ |
+| proof-first | | | ✓ | ✓ | ✓ | | ✓ |
 | scope-check | ✓ | ✓ | ✓ | ✓ | ✓ | | |
-| chain-synth | ✓ | ✓ | | ✓ | ✓ | | |
-| weaponize | | | | ✓ | ✓ | ✓ | ✓ |
+| chain-synth | ✓ | ✓ | ✓ | ✓ | ✓ | | |
+| weaponize | | | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 设计依据：
 
 - **planner** 只拿 `scope-check` 与 `chain-synth`——它要判收尾，不需要漏洞清单
-- **worker** 默认拿攻击面技能：官方 `api-recon` + `browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`；`finding-gate` / `proof-first` / `chain-synth` / `weaponize` 暂未默认开放（是否开放待讨论），登记前按四问自检
+- **worker** 满血全开：官方 `api-recon` + `browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize`；攻击面技能负责找面，四个闭环技能负责裁决、收口、串链和出重放证明。
 - **pentest / auto** 拿清单层与执行层
 - **retester** 拿「怎么证明成立/不成立」相关的 `finding-gate` + `proof-first` + `idor-hunt`，以及复核修复需要的 `weaponize`
 - **reporter** 只拿 `weaponize`（它写报告，需要证明包结构）

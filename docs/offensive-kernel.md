@@ -27,12 +27,12 @@ ARTEX 攻击型武装不是“把扫描器包一层 Agent”，也不是“按�
 
 | 层 | 组件 | 职责 |
 | --- | --- | --- |
-| **交战线** | `company_scope` / `task_scope` / `task_constraints` | 根域、子域、关联资产、allow / deny、只读优先、限量退避 |
-| **攻击编排** | planner / goals / scheduler / LLM router | 目标拆解、攻击图、意图排序、并发派发、停止条件 |
+| **交战线** | `company_scope` / `task_scope` / `task_constraints` | 根域、子域、关联资产、allow / deny；先只读确认控制权，确认后允许必要的利用验证，限量退避 |
+| **攻击编排** | planner / goals / scheduler / LLM router | 目标拆解、攻击图、意图排序、意图派发、停止条件 |
 | **攻击执行** | worker swarm / skills / MCP / PowerShell | 并行侦察、利用、验证、取证、脚本化复放 |
 | **证据引擎** | browser-ctl / traffic / evidence store | 真实浏览器、协议指纹、XHR/WS、截图、请求响应留痕 |
 | **战果裁决** | finding-gate / proof-first / chain-synth | 四问、成功条件、终态断言、槽位、父链、攻击链 |
-| **武器化交付** | weaponize / reporter / retester | 重放脚本、影响量化、前置条件、修复建议、复测 |
+| **武器化交付** | weaponize / reporter / retester | 重放脚本、影响量化、前置条件、复测；修复建议附注 |
 
 内核的数据模型只有三类主节点：**goal（目标）→ intent（攻击意图）→ fact（事实 / 证据）**。finding 是从 fact 中裁决出的可复现战果；`parent_ids` / `derived_from` 把它们连成攻击链。
 
@@ -41,7 +41,7 @@ ARTEX 攻击型武装不是“把扫描器包一层 Agent”，也不是“按�
 ## 3. 攻击循环
 
 ```text
-交战线 → 攻击面测绘 → 意图派发 → 并发利用 → 证据回传
+交战线 → 攻击面测绘 → 意图派发 → 利用执行 → 证据回传
    ↑                                              ↓
    └──────────── 重规划 ← 槽位 / 交接 / Finding Gate
 ```
@@ -55,10 +55,10 @@ ARTEX 攻击型武装不是“把扫描器包一层 Agent”，也不是“按�
    浏览器面用 `browser-ctl` 真实渲染，协议面用 `browser_http_request` / `browser_http_batch` 复用登录态与 TLS 指纹。
 
 3. **意图派发（Intent Dispatch）**  
-   planner 把高价值面拆成 intent，按攻击价值与依赖排序；并发 worker 派满。每个 intent 有明确的成功条件、工具预算、停止条件，不允许“再扫一遍看看”。
+   planner 把高价值面拆成 intent，按攻击价值与依赖排序。每个 intent 有明确的成功条件、工具预算、停止条件，不允许“再扫一遍看看”。
 
-4. **并发利用（Exploit）**  
-   worker 按面加载技能：越权（idor-hunt）、认证绕过（auth-bypass）、业务逻辑（business-logic）、凭证泄露（cred-hunt）、隐藏面（hidden-surface）。复杂命令落 `.ps1` / `.py`，并发 worker 各用独立脚本，避免互相覆盖。
+4. **利用执行（Exploit）**
+   worker 按面加载技能：越权（idor-hunt）、认证绕过（auth-bypass）、业务逻辑（business-logic）、凭证泄露（cred-hunt）、隐藏面（hidden-surface）。复杂命令落 `.ps1` / `.py`。
 
 5. **证据回传（Evidence）**  
    每条结论带 baseline + proof：请求 / 响应、状态码、关键字段、截图或复放脚本。  
@@ -69,7 +69,7 @@ ARTEX 攻击型武装不是“把扫描器包一层 Agent”，也不是“按�
    未被消费的 `[槽位:credential|identity|endpoint|data|write|network]` 是继续攻击的弹药，不允许以“覆盖够了”为由提前收尾。
 
 7. **武器化交付（Weaponize）**  
-   攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 前置条件 + 修复建议。  
+   攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 前置条件；修复建议附注。
    只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单、否定证据与未覆盖原因。
 
 ---
@@ -95,7 +95,6 @@ worker 是攻击执行单元，不是聊天机器人：
 
 - 每个 worker 领取一条 intent，独立写脚本、独立取证、独立回传；
 - 每个 worker 有工具预算与时间预算，超过 5 分钟没有 fact 必须先写中间结论；
-- 并发 worker 不共享同一个 `.ps1` / `.py`，文件名带 worker / intent 标识；
 - 发现跨意图线索时写 `[交接]`：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；
 - 结论以 `[槽位:*]` 开头，让 planner 与下游 worker 能复用；
 - 确认漏洞立即 `report_finding`，不把 finding 攒到任务结束。
@@ -171,7 +170,7 @@ worker 的目标是“拿到可复现的控制权证据”，不是“把清单�
 | --- | --- | --- |
 | 扫描器化 | 只跑清单，不形成攻击链 | 按攻击价值排序；ACD / 合成率考核 |
 | 证据缺失 | “可能存在”直接报 finding | Finding Gate 四问；baseline + proof |
-| 并发污染 | 多 worker 共用一个脚本 / 端口 | 独立脚本、独立临时目录、端口分配 |
+| 脚本冲突 | 多 worker 共用一个脚本 / 端口 | 独立脚本、独立临时目录、端口分配 |
 | 提前收尾 | 有未消费槽位却结束 | 未消费槽位不得收尾；第四档例外 |
 | 环境漂移 | 提示词说 PowerShell，工具描述说 Git Bash | 统一 shell 描述；技能与提示词同源 |
 | 越界 | 打到未授权资产 | scope-check + allow/deny；证据脱敏 |
@@ -182,6 +181,6 @@ worker 的目标是“拿到可复现的控制权证据”，不是“把清单�
 
 ## 11. 一句话
 
-**ARTEX 攻击型武装 = 攻击规划 + 并发利用 + 证据裁决 + 链合成 + 武器化交付。**
+**ARTEX 攻击型武装 = 攻击规划 + 利用执行 + 证据裁决 + 链合成 + 武器化交付。**
 
 它要交付的不是“扫到了什么”，而是“怎么打进去、怎么证明、怎么复现、怎么修”。

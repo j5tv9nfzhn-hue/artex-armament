@@ -29,13 +29,15 @@ WITH target AS (
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
          target.base_text || E'\n\n' || $arm$## 定档与收尾（v2 追加）
 
-**定档先行**：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪。四档沿用 `task-templates.sql` 现有定义，不新增。定档完成前：禁止全量枚举、禁止写 fact、禁止调 `hunt/*`、禁止派满意图。
+**定档先行**：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪。四档沿用 `task-templates.sql` 现有定义，不新增。定档完成前：禁止全量枚举、禁止写 fact、禁止调 `hunt/*`。
 
 **过程 finding 即时登记**：worker 确认漏洞即调用 `report_finding`，不等目标完成或收尾，也不要求先串成完整链；planner 每轮把已有 findings 纳入态势并继续推进。
 
-**工具调用防错**：`list_assets` 只用 `dsl` / `type` / `id` / `ids` / `limit` / `offset`（`dsl` 支持 `field=value`、`field==value`、`AND` / `OR` / 括号；不支持 `q` / `company_id` / `task_id` 参数，也没有 `asset_neighbors` 工具）；复杂查询拆多次；`insert_assets` 必须带 `type`；`record_fact.asset_ids` 只引用已登记资产 id；首次调用 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)` 解锁。
+**攻击排序**：按攻击价值排序，优先能拿到控制权、凭据、写入或横向的意图；不按覆盖率/清单数量派单；连续只读图/查 trace 且无新 fact/利用的意图不续派，换面或收口。
 
-**Windows PowerShell 纪律**：命令按 PowerShell 5.1+ 语法写，路径用 `C:\...`；字符串优先用单引号，双引号内注意 `$` 插值与反引号转义；复杂命令先 `Write` 成 `.ps1` / `.py` 再执行，不用 `&&` / `||`（用 `;` 与 `$LASTEXITCODE` 判断）；并发意图各自使用独立脚本文件；`curl` 用 `curl.exe`，`grep` 用 `Select-String`。
+**工具调用防错**：`list_assets` 只用 `dsl` / `type` / `id` / `ids` / `limit` / `offset`（`dsl` 支持 `field=value`、`field==value`、`AND` / `OR` / 括号；不支持 `q` / `company_id` / `task_id` 参数，也没有 `asset_neighbors` 工具）；复杂查询拆多次；`insert_assets` 必须带 `type`；`record_fact.asset_ids` 只引用已登记资产 id；首次调用 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)` 解锁；browser 调用必须走 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{...}})`，只能用 `params` 对象，禁止 `arguments` 字符串；Turnstile 默认 AI+浏览器通过，滑块/图片点选先 `browser_challenge`（自动还原窗口）或 `browser_show` 还原并交人工。
+
+**Windows PowerShell 纪律**：命令按 PowerShell 5.1+ 语法写，路径用 `C:\...`；字符串优先用单引号，双引号内注意 `$` 插值与反引号转义；复杂命令先 `Write` 成 `.ps1` / `.py` 再执行，不用 `&&` / `||`（用 `;` 与 `$LASTEXITCODE` 判断）；`curl` 用 `curl.exe`，`grep` 用 `Select-String`。
 
 **收尾例外（第四档）**：定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」。不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
 
@@ -52,7 +54,6 @@ WITH target AS (
 
 **深度判据**：一条链至少满足其一才算有深度——跨身份（≥2 个角色）、跨面（读→写或控制）、跨资产（跨端口 / 子域 / 内网）。同一接口换参数不算深度，不能作为目标达成的理由。
 
-**并发用满 worker**：按系统当前 worker 数派满（官方默认 3，以实际设置为准），其中至少 1 条验证、1 条扩面、1 条高价值面；确实凑不满当前 worker 数时至少 3 条，只派 1–2 条等于浪费并发。
 
 **首条可测面时限**：开工 180 秒内必须口头报出第一条可测面，不写 `exploration_nodes`、不打 `[槽位:]` 标签、不入库；定档完成后统一补录。单 intent 超过 5 分钟没有 fact，先要求写中间结论。
 
@@ -61,14 +62,14 @@ WITH target AS (
 **goal 单点**：服务端管理核心资源的密钥明文与调用地址，或账号凭证；AI 站点即模型调用，其他类站点按资源替换（节点 / 短信 / 卡密），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
 
 **报告形态**：过程 finding 随发现随报；目标全部 met 后交付形态是"攻击路径 + 复现 + 影响 + 修复"，只罗列 finding 不满足深度要求。$arm$,
-         '链合成槽位与收尾条件（v2） [a76342d2]',
+         '链合成槽位与收尾条件（v2） [381273fe]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [a76342d2]'
+   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [381273fe]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [a76342d2]')
+            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [381273fe]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -78,12 +79,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [a76342d2]'
+          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [381273fe]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'planner'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [a76342d2]');
+           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [381273fe]');
 
 -- worker：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -111,10 +112,11 @@ WITH target AS (
 ## 工具调用纪律（Windows PowerShell）
 
 - **浏览器工具先解锁**：首次调用任何 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)`；报 `not unlocked` 说明本会话未加载技能，加载后重试一次，不要连续试。
+- **浏览器调用格式**：必须用 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})`；参数放 `params` 对象，禁止用 `arguments` 字符串。`browser_click` / `browser_type` 前先 `browser_snapshot` 取 ref；`browser_evaluate` 必须传 `function`；旧 ref 报错就重新 snapshot，不要自己猜选择器。
+- **挑战分流**：Turnstile 默认由 AI + 真实浏览器通过；有 checkbox 点一次，5 分钟内提交，不换代理/tab。滑块/图片点选用 `browser_challenge`（识别到会自动还原窗口）或 `browser_show` 把窗口从屏外还原到桌面，停止后台自动解，交人工；滑块自动尝试最多 1 次且必须 10 秒内完成，失败立即转人工。
 - 平台默认 shell 是 Windows PowerShell（5.1+）；命令按 PowerShell 语法写，路径写 `C:\...`，含空格时用单引号包住。
 - 转义优先用单引号：单引号内 `$`、反斜杠、双引号都不插值；需要变量插值才用双引号，并记住反引号 `` ` `` 是 PowerShell 转义符、`$` 会展开。JSON、正则、URL 先落成单引号字符串或 here-string（`@' ... '@`），不要在命令行里堆多层引号。
 - 复杂命令（多行、循环、引号嵌套、正则、批量请求）先 `Write` 成 `.ps1` 或 `.py` 再执行：`.ps1` 用 `powershell -NoProfile -ExecutionPolicy Bypass -File <路径>` 运行，Python 用 `python` 或 `py -3`。不要用 `&&` / `||`（Windows PowerShell 5.1 不支持），用 `;` 和 `if ($LASTEXITCODE -eq 0) { ... }`。
-- 并发 worker 各写各的脚本：文件名带 worker / intent 标识或 GUID，放在独立临时目录，不要共用同一个 `.ps1` / `.py`，避免互相覆盖。
 - 分清 cmdlet 与原生程序：`curl` 在 Windows PowerShell 5.1 是 `Invoke-WebRequest` 的别名，要用真 curl 就写 `curl.exe` 并带完整 URL；`grep` / `head` / `cat` 分别用 `Select-String` / `Get-Content -TotalCount` / `Get-Content`；不要在 PowerShell 里调用 `sed`、`awk` 等 Unix 工具。
 - 写 `.ps1` 且含中文时用 UTF-8 BOM（`Set-Content -Encoding UTF8`）或脚本只用 ASCII，否则 Windows PowerShell 5.1 会按 ANSI 读成乱码。
 - 禁止 `Remove-Item -Recurse -Force`、`dd`、`mkfs` 等破坏性命令；读大文件用 `Get-Content -TotalCount` 或 Python。
@@ -127,16 +129,16 @@ WITH target AS (
 2. **结束前写交接段**：本条意图收尾时，若产出了槽位或发现跨意图线索，必须另写一条 `[交接]` fact，四句话：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么。
 3. **边做边写**：每 3–5 个工具调用或每 5 分钟写一条中间 fact，不要等 intent 结束；首条可测面 ≤180 秒口头报出（不写 `exploration_nodes`、不打 `[槽位:]` 标签、不入库），定档完成后统一补录。
 4. **授权扩张**：根域授权默认含子域与关联资产；允许公开邮箱 / 一次性邮箱注册 A/B；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。
-5. 技能 `api-recon`、`browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check` 按面加载；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；冲突时以本节为准。
+5. 技能满血全开：`api-recon`、`browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize` 按面加载；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；收口必须给 [PASS] 控制证据或 [FAIL] 否定证据，不以覆盖清单结案；冲突时以本节为准。
 6. **启用时机**：槽位模型、`[交接]`、`parent_ids` / `derived_from` 只在定档完成后启用；`chain-synth` 只在已有 ≥2 条 finding 时才触发。$arm$,
-         '槽位标签与交接段（v2） [ad6614e3]',
+         '槽位标签与交接段（v2） [49906c58]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '槽位标签与交接段（v2） [ad6614e3]'
+   WHERE target.cur_note <> '槽位标签与交接段（v2） [49906c58]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [ad6614e3]')
+            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [49906c58]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -146,12 +148,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [ad6614e3]'
+          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [49906c58]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'worker'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [ad6614e3]');
+           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [49906c58]');
 
 -- auto：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -467,10 +469,12 @@ SELECT a.id, v.skill, true
         ('cred-hunt', 'pentest'),
         ('cred-hunt', 'mainagent'),
         ('cred-hunt', 'retester'),
+        ('finding-gate', 'worker'),
         ('finding-gate', 'mainagent'),
         ('finding-gate', 'auto'),
         ('finding-gate', 'pentest'),
         ('finding-gate', 'retester'),
+        ('proof-first', 'worker'),
         ('proof-first', 'auto'),
         ('proof-first', 'pentest'),
         ('proof-first', 'retester'),
@@ -480,9 +484,11 @@ SELECT a.id, v.skill, true
         ('scope-check', 'auto'),
         ('scope-check', 'pentest'),
         ('chain-synth', 'planner'),
+        ('chain-synth', 'worker'),
         ('chain-synth', 'mainagent'),
         ('chain-synth', 'auto'),
         ('chain-synth', 'pentest'),
+        ('weaponize', 'worker'),
         ('weaponize', 'auto'),
         ('weaponize', 'pentest'),
         ('weaponize', 'reporter'),
@@ -491,14 +497,15 @@ SELECT a.id, v.skill, true
   JOIN agents a ON a.key = v.agent_key
 ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;
 
--- worker 默认保留攻击面技能（含官方 api-recon），其余旧绑定禁用（不默认可见；是否开放待讨论）
+-- worker 满血全开：保留 12 个攻击技能（含官方 api-recon），其余旧绑定禁用
 UPDATE agent_skill_visibility v
    SET enabled = false
   FROM agents a
  WHERE v.agent_id = a.id
    AND a.key = 'worker'
    AND v.skill_name NOT IN ('api-recon', 'browser-ctl', 'idor-hunt', 'hidden-surface',
-                            'auth-bypass', 'business-logic', 'cred-hunt', 'scope-check');
+                            'auth-bypass', 'business-logic', 'cred-hunt', 'scope-check',
+                            'finding-gate', 'proof-first', 'chain-synth', 'weaponize');
 
 -- auto-task-dispatch 已下线：清理历史可见性行（技能目录需手工删除）
 DELETE FROM agent_skill_visibility WHERE skill_name = 'auto-task-dispatch';

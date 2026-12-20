@@ -36,6 +36,32 @@ mcps: browser-ctl
 
 **ref 是一切交互的入口。** 每次导航、点击、提交后 ref 表都会重建；旧 ref 报「找不到元素」就重新 `browser_snapshot`，不要自己猜 CSS 选择器。
 
+### 调用格式（ARTEX 特有，先看）
+
+ARTEX 里 `browser_*` 是 deferred MCP 工具，必须通过 `ExecuteExtraTool` 调用，参数放在 `params` **对象**里：
+
+```json
+{"tool_name": "mcp__browser-ctl__browser_click", "params": {"ref": "6"}}
+{"tool_name": "mcp__browser-ctl__browser_evaluate", "params": {"function": "return document.title"}}
+```
+
+不要写成 `{"name": "...", "arguments": "{\"ref\":\"6\"}"}`——`arguments` 字符串会被当成空参数，报 `missing required property "ref"/"function"`。首次调用任何 `browser_*` 前先 `Skill(browser-ctl)` 解锁；工具名报 unknown 时先 `SearchExtraTools` 取精确名与 schema，`tool_name` 用三段名（`mcp__browser-ctl__browser_click`），不要用裸 `browser_click`。
+
+---
+
+## 挑战分流（先判类型，再决定谁解决）
+
+| 类型 | 默认处理 | 谁来完成 |
+|---|---|---|
+| **Turnstile / Managed Challenge** | 真实 Chrome 先等自动通过；出现 checkbox 就 `browser_click` 一次；5 分钟内提交，**不要换代理/tab** | **默认 AI + 浏览器即可**；连续 2 次无 token 再人工 |
+| **滑块（TAC / 极验 / 网易易盾 / 腾讯）** | 点击触发后立刻 `browser_challenge`——识别到滑块会**自动**把窗口从屏外还原到桌面；也可 `browser_show` 手动置前；停止后台截图硬解 | **人工滑动**；AI 最多尝试 1 次且必须在 10 秒内完成 |
+| **图片点选 / 文字点选 / OCR** | 同上，`browser_challenge` 会自动还原窗口；必要时 `browser_show` 置前 | **人工优先**；只有简单文字图、低频率、答案明确时才让 AI 试 |
+| **Cloudflare 整页 interstitial** | `browser_challenge {wait_s:20, show:true}` 等自动通过 | 20 秒不过再人工；不要连续 refresh |
+
+滑块的硬约束：TAC 默认 **10 秒过期**，且校验 `trackList` 时间线/步长/`mouseup` 同步。开图 → 算 gap → 拖拽 → `mouseup` 必须在一个短周期内完成；独立 `setTimeout` 补 `mouseup` 会制造时间线缺口。**超过 10 秒或失败 1 次，直接 `browser_show` 转人工。**
+
+Turnstile 的硬约束：token **5 分钟有效、单次使用、IP/会话绑定**；求解后换代理会进 challenge loop。不要做自动 solver，不要把 token 抄到另一个会话。
+
 ---
 
 ## 引擎选择（关键，省一半时间）
@@ -87,17 +113,17 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
  "render":    {"ok": true, "visibility": "visible", "focused": true, "viewport": [1280, 645], "text_len": 12043}}
 ```
 
-`kind` 取值：`none` / `cloudflare_interstitial`（整页挑战）/ `turnstile_widget`（页面上挂件，页面本身可用）/ `hidden_blank`（窗口不可见或没出帧）。
+`kind` 取值：`none` / `cloudflare_interstitial`（整页挑战）/ `turnstile_widget`（页面上挂件，页面本身可用）/ `slider_captcha`（滑块）/ `interactive_captcha`（点选/图片等交互式验证码）/ `hidden_blank`（窗口不可见或没出帧）。
 
 专用工具：
 
 ```json
-{"name": "browser_challenge", "arguments": {"wait_s": 20, "show": true}}
-{"name": "browser_show", "arguments": {}}
+{"tool_name": "mcp__browser-ctl__browser_challenge", "params": {"wait_s": 20, "show": true}}
+{"tool_name": "mcp__browser-ctl__browser_show", "params": {}}
 ```
 
 - `browser_show` 把窗口从屏外/最小化还原到桌面并置前——**Turnstile 需要真实出帧与点击**，屏外窗口点不中；
-- `browser_challenge {wait_s}` 等挑战自行通过（托管挑战常见 5–20 秒），返回 `cleared` / `needs_human` / `timed_out`；
+- `browser_challenge {wait_s}` 等挑战自行通过（托管挑战常见 5–20 秒），返回 `cleared` / `needs_human` / `timed_out`；识别到滑块/点选时会**先自动还原窗口**再返回；
 - `needs_human: true` 就该把窗口摆到桌面上，等人点一下，然后把这条写进 fact 交接给下一环，不要空转重试。
 
 ### 空闲回收（别让浏览器在后台挂着）
@@ -114,7 +140,8 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 | `attach 失败：127.0.0.1:9222 上没有可用的调试端口` | 先跑 `cmd/open_debug_chrome.py`；或把 `connect_mode` 设回 `auto` |
 | `kind=hidden_blank` | 先 `browser_show`，再看 `render.problems`；这类是渲染问题不是盾 |
 | `kind=cloudflare_interstitial` 且 `wait_s` 到点没过 | 人工过一次（窗口就在桌面上），cf_clearance 进了 profile 后重试导航 |
-| `kind=turnstile_widget` | 页面能用，组件只是挂在表单上；不要为了点它阻塞枚举，先抓接口面 |
+| `kind=turnstile_widget` | 先等自动通过/点一次 checkbox；5 分钟内提交，不要换代理；无 token 再人工 |
+| `kind=slider_captcha` / `interactive_captcha` | `browser_challenge` 会自动把窗口还原到桌面（`window.ok=false` 再 `browser_show`），停止自动解，交人工；完成后 `browser_snapshot` 继续 |
 
 ---
 
@@ -122,30 +149,30 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 
 导航并看结构：
 ```json
-{"name": "browser_navigate", "arguments": {"url": "https://target.test/login"}}
+{"tool_name": "mcp__browser-ctl__browser_navigate", "params": {"url": "https://target.test/login"}}
 ```
 
 按 ref 填表并提交（`snapshot_after` 默认 true，会直接回新快照）：
 ```json
-{"name": "browser_type", "arguments": {"ref": "3", "text": "admin@x.test", "submit": false}}
-{"name": "browser_click", "arguments": {"ref": "6"}}
+{"tool_name": "mcp__browser-ctl__browser_type", "params": {"ref": "3", "text": "admin@x.test", "submit": false}}
+{"tool_name": "mcp__browser-ctl__browser_click", "params": {"ref": "6"}}
 ```
 
 被遮挡/自绘控件点不动时走 JS 点击：
 ```json
-{"name": "browser_click", "arguments": {"ref": "6", "element_is_tricky": true}}
+{"tool_name": "mcp__browser-ctl__browser_click", "params": {"ref": "6", "element_is_tricky": true}}
 ```
 
 只看接口面（先点几轮再收网）：
 ```json
-{"name": "browser_network_requests", "arguments": {"keyword": "/api/", "status": 200}}
-{"name": "browser_network_request", "arguments": {"index": 12}}
+{"tool_name": "mcp__browser-ctl__browser_network_requests", "params": {"keyword": "/api/", "status": 200}}
+{"tool_name": "mcp__browser-ctl__browser_network_request", "params": {"index": 12}}
 ```
 
 导出会话后批量复放（越权矩阵示例）：
 ```json
-{"name": "browser_storage_export", "arguments": {"name": "target"}}
-{"name": "browser_http_batch", "arguments": {"requests": [
+{"tool_name": "mcp__browser-ctl__browser_storage_export", "params": {"name": "target"}}
+{"tool_name": "mcp__browser-ctl__browser_http_batch", "params": {"requests": [
   {"method": "GET", "url": "https://target.test/api/admin/users"},
   {"method": "GET", "url": "https://target.test/api/admin/users?role=superadmin"},
   {"method": "POST", "url": "https://target.test/api/internal/export", "json": {"scope": "all"}}

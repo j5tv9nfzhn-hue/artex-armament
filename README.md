@@ -32,18 +32,18 @@ ARTEX 攻击型武装的内核是一个以「攻击链」为单位的闭环，�
 
 1. **交战线（Scope & ROE）**：根域、子域、关联资产、allow/deny 约束、OPSEC 与证据脱敏。先定义能打哪里、不能打哪里，再进入攻击面。
 2. **攻击规划器（Planner）**：把目标拆成 goal / intent / fact，维护攻击图、槽位与父链；按攻击价值排序，而不是按扫描器清单排序。
-3. **攻击工人集群（Worker Swarm）**：多个 worker 并行执行独立意图；每个 worker 有自己的脚本、工具预算和证据回传，不共享临时文件，避免并发污染。
+3. **攻击工人集群（Worker Swarm）**：worker 按意图执行；每个 worker 有自己的脚本、工具预算和证据回传，不共享临时文件，避免脚本污染。
 4. **攻击技能矩阵（Skills）**：侦察（browser-ctl / api-recon / hidden-surface）、利用（idor-hunt / auth-bypass / business-logic / cred-hunt）、链合成（chain-synth / weaponize）、裁决（scope-check / proof-first / finding-gate）。
 5. **执行与证据引擎（Execution & Evidence）**：真实 Chrome/CDP、curl_cffi 指纹链、Windows PowerShell、XHR/WS 流量捕获；每条结论都要有 baseline + proof 成对证据。
 6. **战果裁决（Finding Gate）**：四问（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗），把「看起来像」挡在 finding 之外；确认后立即上报，不等收尾。
-7. **武器化交付（Weaponization）**：重放脚本、影响量化、前置条件、修复建议、复测结果。目标是可复现的攻击链，不是漏洞清单。
+7. **武器化交付（Weaponization）**：重放脚本、影响量化、前置条件、复测结果；修复建议只作附注。目标是可复现的攻击链，不是漏洞清单。
 
 完整的内核分层、攻击循环、worker 模型、证据模型与失效模式见 [docs/offensive-kernel.md](docs/offensive-kernel.md)。
 
 ## 三、两条度量轴
 
 **速度 = TTW-C（默认目标）**：从任务开始到产出「可证明控制权」的证据（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，满足任一即可，只要求操作者自己能看到结果）。原 **TTW（Time-to-Weaponization）** 保留为交付模式指标：
-`TTFF`（首条可用线索）→ `TTV`（验证可利用）→ `TTP`（形成可复用证明）。TTW 的大头通常在 TTP，而并发数与目录爆破只影响 TTFF 的前半段。
+`TTFF`（首条可用线索）→ `TTV`（验证可利用）→ `TTP`（形成可复用证明）。TTW 的大头通常在 TTP，而目录爆破与工具效率只影响 TTFF 的前半段。
 
 **深度 = ACD（Attack-Chain Depth）**，不是扫描层级：
 一条链至少满足其一才算有深度——**跨身份**（≥2 个角色）、**跨面**（读→写或控制）、**跨资产**（跨端口/子域/内网）。配套看**合成率**：被某条链引用的 finding 数 / 全部 finding 数，等于 0 就是漏洞列表而非攻击路径。
@@ -108,7 +108,7 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 
 启动 ARTEX 后日志应出现 `[mcp] browser-ctl 发现 44 个工具并已缓存`。细节与回滚见 [docs/install.md](docs/install.md)。
 
-建任务时选对应类别的模板，描述、目标、任务分类会一起带入。满血门槛写在模板正文里：技能按面加载、browser-ctl 强制取证、baseline/proof 成对、槽位标签与 `[交接]`、每轮按 worker 数派满、授权面按根域扩张、goal 单点。跑完用 [db/audit-queries.sql](db/audit-queries.sql) 量 TTFF / 首条 fact / 清单技能命中 / 首个 finding。
+建任务时选对应类别的模板，描述、目标、任务分类会一起带入。满血门槛写在模板正文里：技能按面加载、browser-ctl 强制取证、baseline/proof 成对、槽位标签与 `[交接]`、授权面按根域扩张、goal 单点。跑完用 [db/audit-queries.sql](db/audit-queries.sql) 量 TTFF / 首条 fact / 清单技能命中 / 首个 finding。
 
 ## 七、目录结构
 

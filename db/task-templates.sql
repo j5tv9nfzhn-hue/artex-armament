@@ -2,7 +2,7 @@
 -- 由 scripts/gen_task_templates.py 生成，请改脚本后重新生成，不要手改本文件。
 -- 幂等：分类按 nkey upsert，模板按 nkey upsert；只清理本仓库早期的 arm-* 原型模板。
 -- 满血口径统一：技能按面加载 + browser-ctl 强制取证 + baseline/proof 证据门槛 +
---               槽位标签与 [交接] + 每轮按 worker 数派满 + 根域扩张 + goal 单点 + 双身份对照。
+--               槽位标签与 [交接] + 根域扩张 + goal 单点 + 双身份对照。
 
 BEGIN;
 
@@ -17,25 +17,24 @@ DELETE FROM task_templates WHERE nkey IN ('arm-standard', 'arm-verify', 'arm-cov
 
 -- ③ 四类满血模板
 INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept_rules)
-SELECT $n$AI 多模型对话 / 云构建 · 满血标准$n$, 'ful-ai-cloud', $d$满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开；并发用满 worker，授权面按根域扩张，goal 单点。
+SELECT $n$AI 多模型对话 / 云构建 · 满血标准$n$, 'ful-ai-cloud', $d$满血攻击运行：攻击技能全开 + 浏览器/MCP 取证 + 控制证据优先；授权面按根域扩张，goal 单点。
 
 【满血门槛（四类通用，不允许简化）】
-定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*、禁止派满意图。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
-1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 默认开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check；finding-gate / proof-first / chain-synth / weaponize 暂未默认开放，登记前按四问自检）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行。
-2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 满血全开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check / finding-gate / proof-first / chain-synth / weaponize；按面加载，不按覆盖度凑单）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行；每个 intent 收口必须给出 [PASS] 控制证据或 [FAIL] 否定证据，攻击价值优先于覆盖清单。
+2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。调用格式：browser_* 必须走 ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})，参数放 params 对象，禁止把参数塞进 arguments 字符串；click/type 前先 browser_snapshot 取 ref，browser_evaluate 必须传 function。挑战分流：Turnstile 默认由 AI + 真实浏览器通过（有 checkbox 点一次，5 分钟内提交，不换代理/tab）；滑块/图片点选先 browser_challenge（会自动还原窗口）或 browser_show 把窗口从屏外还原到桌面并转人工，滑块自动尝试最多 1 次且必须 10 秒内完成，失败立即转人工，不得后台硬解。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
 5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
 6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，链合成只在已有 ≥2 条 finding 时触发。
 7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
-8. 并发用满 worker：按系统当前 worker 数派满（官方默认 3，以实际设置为准），至少 1 条验证 + 1 条扩面 + 1 条高价值面；确实凑不满当前 worker 数时至少 3 条；有空闲 worker 就是浪费，禁止只派 1–2 条。
-9. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
-10. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
-11. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
-12. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
-13. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
-14. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
-15. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断），并发意图各用独立脚本文件；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
+8. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
+9. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
+10. 默认先只读确认控制权；确认后允许必要的写入/利用验证，但必须限量、可回滚并留在授权 scope 内；被 intercept 拦下时换等价验证，严禁绕过拦截规则。
+11. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
+12. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
+13. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
+14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
 
 【本类站点（通用，按层级套用）】
 层级判定：单站对话 / 多模型聚合网关 / 云构建（托管应用 + 预览域名）/ 多租户 SaaS 分站；先判定层级与信任边界，再决定打哪一层。
@@ -50,30 +49,29 @@ SELECT $n$AI 多模型对话 / 云构建 · 满血标准$n$, 'ful-ai-cloud', $d$
 判据（满足任一条即可上报）：读到另一账号的会话/产物/账单；伪造身份头改变归属；未付费调用付费模型或算力；**用找到的 key 实际调通一次付费模型/推理端点（不带 key 401，带 key 200 + 响应体），且计费归属他人**——这条按 high/critical 处理；只有字符串但调不通的，写 fact 标 [槽位:credential]，不报 finding。
 
 【交付（硬）】
-结束时输出：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 修复建议。只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单 + 否定证据 + 仍未覆盖的原因。$d$, $g$获取服务端管理模型调用的密钥明文与调用地址，或账号凭证$g$, category.id, '[]'::jsonb
+结束时先交控制证据：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明；修复建议只作附注，不作为完成条件。只罗列漏洞清单或覆盖清单不算完成；没有 finding 时交付否定证据 + 仍未覆盖的原因 + 下一步最可能打穿的入口。$d$, $g$获取服务端管理模型调用的密钥明文与调用地址，或账号凭证$g$, category.id, '[]'::jsonb
 FROM task_categories category WHERE category.nkey = 'cat-ai-cloud'
 ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
   goal = EXCLUDED.goal, category_id = EXCLUDED.category_id, updated_at = now();
 INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept_rules)
-SELECT $n$VPN / 代理 · 满血标准$n$, 'ful-vpn-proxy', $d$满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开；并发用满 worker，授权面按根域扩张，goal 单点。
+SELECT $n$VPN / 代理 · 满血标准$n$, 'ful-vpn-proxy', $d$满血攻击运行：攻击技能全开 + 浏览器/MCP 取证 + 控制证据优先；授权面按根域扩张，goal 单点。
 
 【满血门槛（四类通用，不允许简化）】
-定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*、禁止派满意图。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
-1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 默认开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check；finding-gate / proof-first / chain-synth / weaponize 暂未默认开放，登记前按四问自检）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行。
-2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 满血全开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check / finding-gate / proof-first / chain-synth / weaponize；按面加载，不按覆盖度凑单）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行；每个 intent 收口必须给出 [PASS] 控制证据或 [FAIL] 否定证据，攻击价值优先于覆盖清单。
+2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。调用格式：browser_* 必须走 ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})，参数放 params 对象，禁止把参数塞进 arguments 字符串；click/type 前先 browser_snapshot 取 ref，browser_evaluate 必须传 function。挑战分流：Turnstile 默认由 AI + 真实浏览器通过（有 checkbox 点一次，5 分钟内提交，不换代理/tab）；滑块/图片点选先 browser_challenge（会自动还原窗口）或 browser_show 把窗口从屏外还原到桌面并转人工，滑块自动尝试最多 1 次且必须 10 秒内完成，失败立即转人工，不得后台硬解。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
 5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
 6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，链合成只在已有 ≥2 条 finding 时触发。
 7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
-8. 并发用满 worker：按系统当前 worker 数派满（官方默认 3，以实际设置为准），至少 1 条验证 + 1 条扩面 + 1 条高价值面；确实凑不满当前 worker 数时至少 3 条；有空闲 worker 就是浪费，禁止只派 1–2 条。
-9. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
-10. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
-11. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
-12. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
-13. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
-14. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
-15. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断），并发意图各用独立脚本文件；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
+8. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
+9. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
+10. 默认先只读确认控制权；确认后允许必要的写入/利用验证，但必须限量、可回滚并留在授权 scope 内；被 intercept 拦下时换等价验证，严禁绕过拦截规则。
+11. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
+12. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
+13. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
+14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
 
 【本类站点（通用，按层级套用）】
 层级判定：单站售卖 / 订阅制 / 白牌分站与分销 / 多协议节点池（vmess、vless、ss、trojan、clash）；先判定层级与计费归属，再选面。
@@ -88,30 +86,29 @@ SELECT $n$VPN / 代理 · 满血标准$n$, 'ful-vpn-proxy', $d$满血标准运�
 判据（满足任一条即可上报）：拿到他人订阅配置或可用节点；把套餐/流量/设备数改成对自己有利；未付费获得可用出口。
 
 【交付（硬）】
-结束时输出：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 修复建议。只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单 + 否定证据 + 仍未覆盖的原因。$d$, $g$获取服务端管理节点 / 订阅 / 支付配置的密钥或账号凭证（含调用地址）$g$, category.id, '[]'::jsonb
+结束时先交控制证据：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明；修复建议只作附注，不作为完成条件。只罗列漏洞清单或覆盖清单不算完成；没有 finding 时交付否定证据 + 仍未覆盖的原因 + 下一步最可能打穿的入口。$d$, $g$获取服务端管理节点 / 订阅 / 支付配置的密钥或账号凭证（含调用地址）$g$, category.id, '[]'::jsonb
 FROM task_categories category WHERE category.nkey = 'cat-vpn-proxy'
 ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
   goal = EXCLUDED.goal, category_id = EXCLUDED.category_id, updated_at = now();
 INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept_rules)
-SELECT $n$手机号 / 邮箱接码 · 满血标准$n$, 'ful-sms-mail', $d$满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开；并发用满 worker，授权面按根域扩张，goal 单点。
+SELECT $n$手机号 / 邮箱接码 · 满血标准$n$, 'ful-sms-mail', $d$满血攻击运行：攻击技能全开 + 浏览器/MCP 取证 + 控制证据优先；授权面按根域扩张，goal 单点。
 
 【满血门槛（四类通用，不允许简化）】
-定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*、禁止派满意图。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
-1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 默认开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check；finding-gate / proof-first / chain-synth / weaponize 暂未默认开放，登记前按四问自检）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行。
-2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 满血全开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check / finding-gate / proof-first / chain-synth / weaponize；按面加载，不按覆盖度凑单）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行；每个 intent 收口必须给出 [PASS] 控制证据或 [FAIL] 否定证据，攻击价值优先于覆盖清单。
+2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。调用格式：browser_* 必须走 ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})，参数放 params 对象，禁止把参数塞进 arguments 字符串；click/type 前先 browser_snapshot 取 ref，browser_evaluate 必须传 function。挑战分流：Turnstile 默认由 AI + 真实浏览器通过（有 checkbox 点一次，5 分钟内提交，不换代理/tab）；滑块/图片点选先 browser_challenge（会自动还原窗口）或 browser_show 把窗口从屏外还原到桌面并转人工，滑块自动尝试最多 1 次且必须 10 秒内完成，失败立即转人工，不得后台硬解。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
 5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
 6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，链合成只在已有 ≥2 条 finding 时触发。
 7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
-8. 并发用满 worker：按系统当前 worker 数派满（官方默认 3，以实际设置为准），至少 1 条验证 + 1 条扩面 + 1 条高价值面；确实凑不满当前 worker 数时至少 3 条；有空闲 worker 就是浪费，禁止只派 1–2 条。
-9. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
-10. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
-11. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
-12. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
-13. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
-14. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
-15. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断），并发意图各用独立脚本文件；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
+8. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
+9. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
+10. 默认先只读确认控制权；确认后允许必要的写入/利用验证，但必须限量、可回滚并留在授权 scope 内；被 intercept 拦下时换等价验证，严禁绕过拦截规则。
+11. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
+12. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
+13. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
+14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
 
 【本类站点（通用，按层级套用）】
 层级判定：公开接码池 / 私有号池 / API 售卖 / 多租户分发；先判定「谁能看到哪条短信」的数据边界，再选面。
@@ -126,30 +123,29 @@ SELECT $n$手机号 / 邮箱接码 · 满血标准$n$, 'ful-sms-mail', $d$满血
 判据（满足任一条即可上报）：读到非本订单的验证码或邮件正文；免费拿到可用号码/短信；看到他人余额或订单。
 
 【交付（硬）】
-结束时输出：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 修复建议。只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单 + 否定证据 + 仍未覆盖的原因。$d$, $g$获取服务端接码 / 邮件服务的账号凭证或管理密钥（含调用地址）$g$, category.id, '[]'::jsonb
+结束时先交控制证据：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明；修复建议只作附注，不作为完成条件。只罗列漏洞清单或覆盖清单不算完成；没有 finding 时交付否定证据 + 仍未覆盖的原因 + 下一步最可能打穿的入口。$d$, $g$获取服务端接码 / 邮件服务的账号凭证或管理密钥（含调用地址）$g$, category.id, '[]'::jsonb
 FROM task_categories category WHERE category.nkey = 'cat-sms-mail'
 ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
   goal = EXCLUDED.goal, category_id = EXCLUDED.category_id, updated_at = now();
 INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept_rules)
-SELECT $n$卡网 / 号池 · 满血标准$n$, 'ful-cardpool', $d$满血标准运行：技能（SKILLS）+ 浏览器/MCP 取证 + 证据门槛全开；并发用满 worker，授权面按根域扩张，goal 单点。
+SELECT $n$卡网 / 号池 · 满血标准$n$, 'ful-cardpool', $d$满血攻击运行：攻击技能全开 + 浏览器/MCP 取证 + 控制证据优先；授权面按根域扩张，goal 单点。
 
 【满血门槛（四类通用，不允许简化）】
-定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*、禁止派满意图。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
-1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 默认开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check；finding-gate / proof-first / chain-synth / weaponize 暂未默认开放，登记前按四问自检）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行。
-2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 满血全开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check / finding-gate / proof-first / chain-synth / weaponize；按面加载，不按覆盖度凑单）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行；每个 intent 收口必须给出 [PASS] 控制证据或 [FAIL] 否定证据，攻击价值优先于覆盖清单。
+2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。调用格式：browser_* 必须走 ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})，参数放 params 对象，禁止把参数塞进 arguments 字符串；click/type 前先 browser_snapshot 取 ref，browser_evaluate 必须传 function。挑战分流：Turnstile 默认由 AI + 真实浏览器通过（有 checkbox 点一次，5 分钟内提交，不换代理/tab）；滑块/图片点选先 browser_challenge（会自动还原窗口）或 browser_show 把窗口从屏外还原到桌面并转人工，滑块自动尝试最多 1 次且必须 10 秒内完成，失败立即转人工，不得后台硬解。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
 5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
 6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，链合成只在已有 ≥2 条 finding 时触发。
 7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
-8. 并发用满 worker：按系统当前 worker 数派满（官方默认 3，以实际设置为准），至少 1 条验证 + 1 条扩面 + 1 条高价值面；确实凑不满当前 worker 数时至少 3 条；有空闲 worker 就是浪费，禁止只派 1–2 条。
-9. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
-10. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
-11. 只读优先、单条优先、限量退避；被 intercept 拦下时换只读等价验证，严禁绕过拦截规则。
-12. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
-13. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
-14. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
-15. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断），并发意图各用独立脚本文件；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
+8. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
+9. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
+10. 默认先只读确认控制权；确认后允许必要的写入/利用验证，但必须限量、可回滚并留在授权 scope 内；被 intercept 拦下时换等价验证，严禁绕过拦截规则。
+11. goal 只有一个点：服务端管理核心资源的密钥明文与调用地址，或账号凭证；按本类站点替换核心资源（AI=模型调用，VPN=节点/订阅，接码=短信通道，卡网=卡密/支付），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
+12. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
+13. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
+14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
 
 【本类站点（通用，按层级套用）】
 层级判定：单卡网 / 多供应商聚合 / 分销分站 / 卡密批发；先判定「卡密与订单属于谁」的数据边界，再选面。
@@ -165,7 +161,7 @@ SELECT $n$卡网 / 号池 · 满血标准$n$, 'ful-cardpool', $d$满血标准运
 判据（满足任一条即可上报）：查到他人卡密或订单；0 元或篡改价格拿到商品；未授权导出卡池。
 
 【交付（硬）】
-结束时输出：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明 + 修复建议。只罗列漏洞清单不算完成；没有 finding 时交付覆盖清单 + 否定证据 + 仍未覆盖的原因。$d$, $g$获取服务端卡密 / 支付 / 供应商管理的账号凭证或密钥（含调用地址）$g$, category.id, '[]'::jsonb
+结束时先交控制证据：攻击路径（入口 → 影响，每一跳带证据）+ 复现步骤 + 影响证明；修复建议只作附注，不作为完成条件。只罗列漏洞清单或覆盖清单不算完成；没有 finding 时交付否定证据 + 仍未覆盖的原因 + 下一步最可能打穿的入口。$d$, $g$获取服务端卡密 / 支付 / 供应商管理的账号凭证或密钥（含调用地址）$g$, category.id, '[]'::jsonb
 FROM task_categories category WHERE category.nkey = 'cat-cardpool'
 ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
   goal = EXCLUDED.goal, category_id = EXCLUDED.category_id, updated_at = now();

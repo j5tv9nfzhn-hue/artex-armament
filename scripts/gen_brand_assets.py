@@ -272,7 +272,7 @@ def architecture_svg() -> str:
     kernel = [
         ("攻击规划器", ["目标 → 攻击图", "意图排序 · 停止条件"], "route"),
         ("目标图谱", ["goal / intent / fact", "槽位与父链"], "graph"),
-        ("调度器", ["并发 worker 派满", "running / blocked / done"], "clock"),
+        ("调度器", ["worker 调度", "running / blocked / done"], "clock"),
         ("LLM 路由", ["多模型与回退", "成本 / 时延 / 能力"], "chip"),
         ("Worker 集群", ["并行利用 · 独立脚本", "证据回传 · 交接段"], "workers"),
     ]
@@ -337,7 +337,7 @@ def architecture_svg() -> str:
     ])
 
     # attack loop note
-    parts.append(svg_text(110, 710, "攻击循环：规划 → 并发利用 → 证据回流 → 重规划", 16, DIM, 400, letter_spacing=1))
+    parts.append(svg_text(110, 710, "攻击循环：规划 → 利用执行 → 证据回流 → 重规划", 16, DIM, 400, letter_spacing=1))
 
     # footer
     parts.extend([

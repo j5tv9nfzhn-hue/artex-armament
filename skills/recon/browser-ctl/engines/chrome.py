@@ -66,6 +66,17 @@ def status() -> Dict:
     return info
 
 
+def _challenge_hint(kind: str) -> str:
+    if kind in ("slider_captcha", "interactive_captcha"):
+        return ("滑块/点选验证码：先把窗口还原到桌面（browser_challenge 会自动做，必要时 browser_show），"
+                "停止后台自动解，交给用户手动完成；完成后 browser_snapshot 继续。")
+    if kind == "turnstile_widget":
+        return ("Turnstile：先等自动通过；出现 checkbox 就 browser_click 一次；"
+                "5 分钟内提交，不要换代理/tab；仍无 token 再人工。")
+    return ("挑战页：先 browser_show 还原窗口（Turnstile 需要真实出帧与点击），"
+            "人工过一次后 cf_clearance 会留在 profile 里，再重试导航")
+
+
 def navigate(url: str, tab_id: str = "", snapshot: bool = True,
              capture: bool = True, wait_idle: bool = True) -> Dict:
     cfg = _cfg()
@@ -107,11 +118,14 @@ def navigate(url: str, tab_id: str = "", snapshot: bool = True,
     # 避免上层把挑战页当正常页面抓接口，或者盲目重试。
     state = ch.detect(tab)
     if state.get("detected"):
-        if state.get("kind") == "hidden_blank" or cfg.get("auto_show_on_challenge", True):
+        if (state.get("kind") in ("slider_captcha", "interactive_captcha", "hidden_blank")
+                or cfg.get("auto_show_on_challenge", True)):
             out["window"] = bs.show_window()
         wait_s = int(cfg.get("challenge_wait_s", 20) or 0)
         clear = ch.wait_clear(tab, timeout_s=wait_s) if wait_s > 0 else state
         out["challenge"] = clear
+        if clear.get("detected"):
+            out["hint"] = _challenge_hint(clear.get("kind"))
         if clear.get("cleared") and snapshot:
             snap = ps.take_snapshot(tab, max_nodes=_limit("snapshot_max_nodes", 400))
             out["snapshot"] = snap["text"]
@@ -123,19 +137,23 @@ def navigate(url: str, tab_id: str = "", snapshot: bool = True,
 
 
 def challenge_state(wait_s: int = 0, show: bool = False, tab_id: str = "") -> Dict:
-    """只看挑战与渲染状态；wait_s>0 时等它自行通过，show=true 先把窗口还原到桌面。"""
+    """只看挑战与渲染状态；wait_s>0 时等它自行通过，show=true 先把窗口还原到桌面。
+
+    滑块/点选一旦识别就强制还原窗口，不依赖调用方记得传 show：这类挑战必须在
+    用户可见的窗口里完成，屏外后台硬解只会把时间烧光。
+    """
     tab = _tab(tab_id or None)
     out: Dict = {"url": tab.url, "title": tab.title, "tab_id": tab.tab_id}
-    if show:
-        out["window"] = bs.show_window()
     state = ch.detect(tab)
+    human_kind = state.get("kind") in ("slider_captcha", "interactive_captcha")
+    if show or human_kind:
+        out["window"] = bs.show_window()
     if state.get("detected") and int(wait_s or 0) > 0:
         state = ch.wait_clear(tab, timeout_s=int(wait_s))
     out["challenge"] = state
     out["render"] = ch.render_health(tab)
     if state.get("detected"):
-        out["hint"] = ("挑战页：先 browser_show 还原窗口（Turnstile 需要真实出帧与点击），"
-                       "人工过一次后 cf_clearance 会留在 profile 里，再重试导航")
+        out["hint"] = _challenge_hint(state.get("kind"))
     return out
 
 

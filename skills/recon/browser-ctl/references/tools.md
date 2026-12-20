@@ -17,7 +17,7 @@
 
 | 工具 | 关键参数 | 说明 |
 | --- | --- | --- |
-| `browser_challenge` | `wait_s` `show` `tab_id` | 查 CF/人机挑战与渲染健康度；`wait_s>0` 等自行通过，`show=true` 先还原窗口 |
+| `browser_challenge` | `wait_s` `show` `tab_id` | 查 CF/人机挑战与渲染健康度；`wait_s>0` 等自行通过；滑块/点选自动还原窗口，`show=true` 强制先还原 |
 | `browser_show` | `tab_id` | 把屏外/最小化窗口还原到桌面并置前，交互式挑战与扫码登录前用 |
 | `browser_navigate` ★ | `url`* `snapshot` `capture` `wait_idle` `tab_id` `engine` `headers` `impersonate` `state_path` `use_state` | 返回 `url`/`title`/`tab_id`/`refs`/`snapshot`/`captured`；`engine` 可单次覆盖 `chrome/protocol/hybrid` |
 | `browser_navigate_back` ★ | `tab_id` | 后退 + 新快照 |

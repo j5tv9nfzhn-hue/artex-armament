@@ -17,7 +17,11 @@ _PROBE_JS = r"""
   const q = (s) => { try { return !!document.querySelector(s); } catch (e) { return false; } };
   const sels = ["#challenge-form", "#challenge-running", "#challenge-stage", "#cf-challenge-running",
                 "iframe[src*='challenges.cloudflare.com']", "div.cf-turnstile", "[data-sitekey]",
-                "form[action*='__cf_chl']"];
+                "form[action*='__cf_chl']",
+                "#captcha-web-sdk-slider", "#captcha-web-sdk-slider-move-btn", "#captcha-overlay",
+                ".tac", "[class*='captcha-web-sdk']", ".geetest_panel", ".geetest_holder",
+                ".nc-container", ".nc_wrapper", ".yidun", ".yidun_popup",
+                "#tcaptcha_iframe", "iframe[src*='tcaptcha']"];
   const hits = sels.filter(q);
   const body = document.body ? (document.body.innerText || "") : "";
   return {
@@ -30,7 +34,8 @@ _PROBE_JS = r"""
     visibility: document.visibilityState || "",
     focused: (typeof document.hasFocus === "function") ? document.hasFocus() : false,
     viewport: [window.innerWidth || 0, window.innerHeight || 0],
-    frames: (window.frames ? window.frames.length : 0)
+    frames: (window.frames ? window.frames.length : 0),
+    token: ((document.querySelector('input[name="cf-turnstile-response"]') || {}).value || "")
   };
 })()
 """
@@ -49,6 +54,25 @@ _WIDGET_HITS = (
     "div.cf-turnstile",
     "[data-sitekey]",
 )
+_SLIDER_HITS = (
+    "#captcha-web-sdk-slider",
+    "#captcha-web-sdk-slider-move-btn",
+    ".geetest_slider",
+    ".nc-container",
+    ".nc_wrapper",
+    ".yidun_slider",
+    "#tcaptcha_iframe",
+)
+_CAPTCHA_HITS = (
+    "#captcha-overlay",
+    ".tac",
+    "[class*='captcha-web-sdk']",
+    ".geetest_panel",
+    ".geetest_holder",
+    ".yidun",
+    ".yidun_popup",
+    "iframe[src*='tcaptcha']",
+)
 
 
 def _probe(tab) -> Dict:
@@ -58,7 +82,7 @@ def _probe(tab) -> Dict:
 
 
 def classify(state: Dict) -> Dict:
-    """把探针结果归类：none / cloudflare_interstitial / turnstile_widget / hidden_blank。"""
+    """把探针结果归类：none / cloudflare_interstitial / turnstile_widget / slider_captcha / interactive_captcha / hidden_blank。"""
     title = str(state.get("title") or "").lower()
     text = str(state.get("text") or "").lower()
     hits: List[str] = list(state.get("hits") or [])
@@ -81,6 +105,16 @@ def classify(state: Dict) -> Dict:
     if kind == "none" and any(h in hits for h in ("#challenge-form", "#challenge-running", "#challenge-stage")):
         kind = "cloudflare_interstitial"
         reasons.append("命中挑战容器选择器：" + ", ".join(hits))
+    if kind == "none":
+        slider = [h for h in hits if h in _SLIDER_HITS]
+        if slider:
+            kind = "slider_captcha"
+            reasons.append("页面挂载了滑块验证码：" + ", ".join(slider))
+    if kind == "none":
+        captcha = [h for h in hits if h in _CAPTCHA_HITS]
+        if captcha:
+            kind = "interactive_captcha"
+            reasons.append("页面挂载了交互式验证码：" + ", ".join(captcha))
     if kind == "none" and text_len < 20 and visibility and visibility != "visible":
         kind = "hidden_blank"
         reasons.append(f"文档不可见（{visibility}）且正文仅 {text_len} 字——先还原窗口而不是重试")
@@ -93,6 +127,7 @@ def classify(state: Dict) -> Dict:
         "href": state.get("href", ""),
         "text_head": (state.get("text") or "")[:200],
         "visibility": visibility,
+        "token_present": bool(state.get("token")),
     }
 
 
@@ -138,8 +173,12 @@ def wait_clear(tab, timeout_s: int = 20, poll_s: float = 1.0) -> Dict:
             return {"cleared": False, "waited_s": round(time.time() - start, 1), "error": str(exc), **last}
         if not last.get("detected"):
             return {"cleared": True, "waited_s": round(time.time() - start, 1), **last}
-        if last.get("kind") == "turnstile_widget":
-            # 组件在页面上但页面本身可用，剩下的交互交给人/点击，别在这里空等
+        if last.get("kind") == "turnstile_widget" and last.get("token_present"):
+            return {"cleared": True, "waited_s": round(time.time() - start, 1), **last}
+        if last.get("kind") in ("slider_captcha", "interactive_captcha"):
+            # 滑块/点选不会自行消失；调用方应先 show 出窗口，再交给人工
+            return {"cleared": False, "waited_s": round(time.time() - start, 1), "needs_human": True, **last}
+        if last.get("kind") == "turnstile_widget" and time.time() >= deadline:
             return {"cleared": False, "waited_s": round(time.time() - start, 1), "needs_human": True, **last}
         if time.time() >= deadline:
             return {"cleared": False, "waited_s": round(time.time() - start, 1), "timed_out": True, **last}

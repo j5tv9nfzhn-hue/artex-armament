@@ -40,11 +40,11 @@ VISIBILITY = [
     ("auth-bypass", ["worker", "auto", "pentest", "mainagent"]),
     ("business-logic", ["worker", "auto", "pentest", "mainagent"]),
     ("cred-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
-    ("finding-gate", ["mainagent", "auto", "pentest", "retester"]),
-    ("proof-first", ["auto", "pentest", "retester"]),
+    ("finding-gate", ["worker", "mainagent", "auto", "pentest", "retester"]),
+    ("proof-first", ["worker", "auto", "pentest", "retester"]),
     ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
-    ("chain-synth", ["planner", "mainagent", "auto", "pentest"]),
-    ("weaponize", ["auto", "pentest", "reporter", "retester"]),
+    ("chain-synth", ["planner", "worker", "mainagent", "auto", "pentest"]),
+    ("weaponize", ["worker", "auto", "pentest", "reporter", "retester"]),
 ]
 
 
@@ -161,14 +161,15 @@ SELECT a.id, v.skill, true
   JOIN agents a ON a.key = v.agent_key
 ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;
 
--- worker 默认保留攻击面技能（含官方 api-recon），其余旧绑定禁用（不默认可见；是否开放待讨论）
+-- worker 满血全开：保留 12 个攻击技能（含官方 api-recon），其余旧绑定禁用
 UPDATE agent_skill_visibility v
    SET enabled = false
   FROM agents a
  WHERE v.agent_id = a.id
    AND a.key = 'worker'
    AND v.skill_name NOT IN ('api-recon', 'browser-ctl', 'idor-hunt', 'hidden-surface',
-                            'auth-bypass', 'business-logic', 'cred-hunt', 'scope-check');
+                            'auth-bypass', 'business-logic', 'cred-hunt', 'scope-check',
+                            'finding-gate', 'proof-first', 'chain-synth', 'weaponize');
 
 -- auto-task-dispatch 已下线：清理历史可见性行（技能目录需手工删除）
 DELETE FROM agent_skill_visibility WHERE skill_name = 'auto-task-dispatch';

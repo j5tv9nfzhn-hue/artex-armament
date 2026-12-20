@@ -2,7 +2,7 @@
 
 # worker v2 追加段
 
-内置 v1 长度 1155 字符；实际注入正文 2724 字符；合并后 3881 字符（整文件长度随注释变化，以实际文件为准）。
+内置 v1 长度 1155 字符；实际注入正文 3303 字符；合并后 4460 字符（整文件长度随注释变化，以实际文件为准）。
 
 ---
 
@@ -19,10 +19,11 @@
 ## 工具调用纪律（Windows PowerShell）
 
 - **浏览器工具先解锁**：首次调用任何 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)`；报 `not unlocked` 说明本会话未加载技能，加载后重试一次，不要连续试。
+- **浏览器调用格式**：必须用 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})`；参数放 `params` 对象，禁止用 `arguments` 字符串。`browser_click` / `browser_type` 前先 `browser_snapshot` 取 ref；`browser_evaluate` 必须传 `function`；旧 ref 报错就重新 snapshot，不要自己猜选择器。
+- **挑战分流**：Turnstile 默认由 AI + 真实浏览器通过；有 checkbox 点一次，5 分钟内提交，不换代理/tab。滑块/图片点选用 `browser_challenge`（识别到会自动还原窗口）或 `browser_show` 把窗口从屏外还原到桌面，停止后台自动解，交人工；滑块自动尝试最多 1 次且必须 10 秒内完成，失败立即转人工。
 - 平台默认 shell 是 Windows PowerShell（5.1+）；命令按 PowerShell 语法写，路径写 `C:\...`，含空格时用单引号包住。
 - 转义优先用单引号：单引号内 `$`、反斜杠、双引号都不插值；需要变量插值才用双引号，并记住反引号 `` ` `` 是 PowerShell 转义符、`$` 会展开。JSON、正则、URL 先落成单引号字符串或 here-string（`@' ... '@`），不要在命令行里堆多层引号。
 - 复杂命令（多行、循环、引号嵌套、正则、批量请求）先 `Write` 成 `.ps1` 或 `.py` 再执行：`.ps1` 用 `powershell -NoProfile -ExecutionPolicy Bypass -File <路径>` 运行，Python 用 `python` 或 `py -3`。不要用 `&&` / `||`（Windows PowerShell 5.1 不支持），用 `;` 和 `if ($LASTEXITCODE -eq 0) { ... }`。
-- 并发 worker 各写各的脚本：文件名带 worker / intent 标识或 GUID，放在独立临时目录，不要共用同一个 `.ps1` / `.py`，避免互相覆盖。
 - 分清 cmdlet 与原生程序：`curl` 在 Windows PowerShell 5.1 是 `Invoke-WebRequest` 的别名，要用真 curl 就写 `curl.exe` 并带完整 URL；`grep` / `head` / `cat` 分别用 `Select-String` / `Get-Content -TotalCount` / `Get-Content`；不要在 PowerShell 里调用 `sed`、`awk` 等 Unix 工具。
 - 写 `.ps1` 且含中文时用 UTF-8 BOM（`Set-Content -Encoding UTF8`）或脚本只用 ASCII，否则 Windows PowerShell 5.1 会按 ANSI 读成乱码。
 - 禁止 `Remove-Item -Recurse -Force`、`dd`、`mkfs` 等破坏性命令；读大文件用 `Get-Content -TotalCount` 或 Python。
@@ -35,5 +36,5 @@
 2. **结束前写交接段**：本条意图收尾时，若产出了槽位或发现跨意图线索，必须另写一条 `[交接]` fact，四句话：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么。
 3. **边做边写**：每 3–5 个工具调用或每 5 分钟写一条中间 fact，不要等 intent 结束；首条可测面 ≤180 秒口头报出（不写 `exploration_nodes`、不打 `[槽位:]` 标签、不入库），定档完成后统一补录。
 4. **授权扩张**：根域授权默认含子域与关联资产；允许公开邮箱 / 一次性邮箱注册 A/B；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。
-5. 技能 `api-recon`、`browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check` 按面加载；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；冲突时以本节为准。
+5. 技能满血全开：`api-recon`、`browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize` 按面加载；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；收口必须给 [PASS] 控制证据或 [FAIL] 否定证据，不以覆盖清单结案；冲突时以本节为准。
 6. **启用时机**：槽位模型、`[交接]`、`parent_ids` / `derived_from` 只在定档完成后启用；`chain-synth` 只在已有 ≥2 条 finding 时才触发。

@@ -29,7 +29,7 @@
 - **2.1** `docs/armament-model.md`：TTW-C 默认目标 + TTW 交付模式指标。
 - **2.2** `prompts/planner-v2.md`：定档先行、第四档收尾例外、槽位 / 交接 / 父链启用时机、首条可测面 ≤180 秒口头报出、Windows PowerShell 纪律。
 - **2.3** `prompts/worker-v2.md`：最高优先级「播报与漏洞提交」；确认漏洞立即 `report_finding`；槽位标签与 `[交接]`；Windows PowerShell 工具调用纪律（单引号优先、转义、`.ps1` / `.py`、独立脚本、`curl.exe`）。
-- **2.4** `scripts/gen_apply_sql.py`：worker 默认可见攻击面 8 个技能；`finding-gate` / `proof-first` / `chain-synth` / `weaponize` 暂未默认开放（是否开放待讨论）；提示词基于内置 v1 重建干净版本。
+- **2.4** `scripts/gen_apply_sql.py`：worker 当前满血可见 12 个技能（8 个攻击面 + `finding-gate` / `proof-first` / `chain-synth` / `weaponize`）；早期曾只开 8 个，2026-12-20 已调整；提示词基于内置 v1 重建干净版本。
 - **2.5** 槽位、`[交接]`、`parent_ids` / `derived_from` 改为定档完成后启用；`chain-synth` 改为已有 ≥2 条 finding 时触发。
 - **2.6** `scripts/gen_task_templates.py`：四套满血模板共用 CORE；rule 1 改为按面选择 + 四问自检；rule 4 要求确认漏洞立即 `report_finding`；rule 15 改为 Windows PowerShell 纪律。
 - **2.7** 移除 `auto-task-dispatch` 技能与对应演示文档：技能数 12 → 11；`apply.sql` 清理其历史可见性行。

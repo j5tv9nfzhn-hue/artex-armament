@@ -55,7 +55,7 @@ TTV / TTP / TTW 全部无法计算：没有 finding，链条没有走完。
 
 ## 六、据此做的修复（已进仓库）
 
-- `db/task-templates.sql`：四类站点各一份"满血标准"模板。满血门槛第 1 条改为按面加载清单技能；第 4 条要求确认漏洞立即 `report_finding`；第 7 条要求首条可测面 ≤180 秒口头报出；第 8 条要求按系统当前 worker 数派满（不足时至少 3 条，至少 1 验证 + 1 扩面 + 1 高价值面）。
+- `db/task-templates.sql`：四类站点各一份"满血标准"模板。满血门槛第 1 条改为按面加载清单技能；第 4 条要求确认漏洞立即 `report_finding`；第 7 条要求首条可测面 ≤180 秒口头报出。
 - `db/audit-queries.sql`：本文所有数字的复现脚本。
 - 原型模板 `arm-standard` / `arm-verify` / `arm-coverage` / `arm-fast` 已不再维护（仓库脚本只保留清理语句）。
 - 执行环境已统一为 Windows PowerShell（5.1+），复杂命令落成 `.ps1` / `.py`；第 4 节的旧 shell 失败保留为历史记录。
