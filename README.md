@@ -14,13 +14,38 @@
 
 ---
 
+## 今日核心更新（2026-12-20）：扩展桥接管真实 Chrome 过 Cloudflare
+
+Cloudflare 不再靠「换外部浏览器」绕过——控制面直接切到本机那台真实 Chrome，用扩展桥供电。
+
+| 改动 | 内容 |
+| --- | --- |
+| **扩展桥** | `extension/`（MV3 扩展）+ `ws_bridge.py`（纯标准库 WebSocket 服务）+ `engines/extension.py`，`config.json` 里 `"engine": "extension"` 即接管真实 Chrome，持完整 Cookie 与登录态；不引入任何第三方依赖，不启 Playwright/Selenium/无头内核 |
+| **工具 45 → 47** | 新增 `browser_live_view`（`http://127.0.0.1:<port>/live.mjpg` 实时画面，走 HTTP 取帧，不建第二个 CDP 会话）与 `browser_click_at`（按画面像素坐标点击，控制台点哪儿就点哪儿） |
+| **不切标签页** | 挑战流程不新建、不切换标签页；实测后台 tab `visibility=hidden` 时点击 / 截图 / token 全部有效，ARTEX 控制台正在看的 tab 不受影响 |
+| **实测结论** | Turnstile 三场景各 3/3：`interactive` 3/3、`visible` 3/3、`invisible` 3/3（`clicked=0`）；OS 原生点击 3/3 且光标自动还原；CDP 点击默认不移动鼠标 |
+| **验证** | `pytest` 130 passed；`artex_arm.py verify` 11 技能 · listing 1,603 / 8,000 |
+| **数据库** | 已同步本机 PostgreSQL：planner v19 / worker v19 提示词、`mcp_tools_cache` 清空待重发现 47 工具、`gitbash-env` 全量关闭、四套满血模板就位 |
+| **文档** | 新增 [`docs/browser-bridge.md`](docs/browser-bridge.md)（扩展桥怎么开、怎么调）、[`docs/cdp-ownership.md`](docs/cdp-ownership.md)（一个浏览器只能有一个调试器，实时可见与过盾不再互斥） |
+
+> 启用：Chrome 打开 `chrome://extensions` → 加载已解压的扩展程序 → 选 `skills/recon/browser-ctl/extension`，再把 `config.json` 的 `"engine"` 改成 `extension`；保持 `chrome` 则沿用原 CDP 路径，两条路互不干扰。
+
+---
+
 ## 一、攻击型内核的三层结构
 
 | 层 | 载体 | 解决什么 | 不改会怎样 |
 | --- | --- | --- | --- |
 | **SKILLS / 攻击技能** | `<ARTEX>/skills/*/SKILL.md` | 该打哪些点、按什么顺序、什么算成功 | 只试两三种就下否定结论 |
-| **MCP / 攻击执行** | `browser-ctl`（44 个 `browser_*` 工具） | 真实浏览器渲染、过盾、抓 XHR/WS、登录态复用 | 只能看 HTTP，看不见前端行为与隐藏接口 |
+| **MCP / 攻击执行** | `browser-ctl`（47 个 `browser_*` 工具） | 真实浏览器渲染、过盾、抓 XHR/WS、登录态复用 | 只能看 HTTP，看不见前端行为与隐藏接口 |
 | **提示词 / 攻击编排** | `agent_prompts`（planner / worker） | 线索以「槽位」留下、有未消费槽位不许收尾 | 三条孤立 finding，拼不成一条链 |
+
+### 红队路线优先级（别把前端挑战当终点）
+
+1. **先源站、后前端**：注册/登录先 `browser_network_requests` 找 API host，`browser_http_request` 带 `Origin` 直连。前端 CF 域被拦不等于 API 被拦；API 返回 `captcha_missing_token` 说明验证码在服务端，前端盾只是外层。
+2. **先判软硬**：`browser_turnstile detect` 的 `grade=soft` 可等 token/触发表单；`interactive`（可见 checkbox）必须 click 后等放行，不会自动通过；`hard`（整页 CF 无可见 widget）先绕 API，或把 `engine` 切到 `extension` 让真实 Chrome 自己过（见[扩展桥](docs/browser-bridge.md)）。
+3. **注册多路线**：邮箱+密码、邮箱验证码、OAuth、ticket/邀请、waitlist 都要探测；不要只试一种就判“注册不可用”。
+4. **不靠识图**：ARTEX 模型与接口不能读截图；判断只准用 DOM、HTTP body、网络请求和挑战字段。截图只作 evidence。
 
 ## 二、核心内核
 
@@ -66,7 +91,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 
 | 组 | 技能 | 一句话 |
 | --- | --- | --- |
-| 面 | `browser-ctl` | 本机 Chrome + curl_cffi：导航、交互、过盾、抓包、登录态复用（MCP，44 工具） |
+| 面 | `browser-ctl` | 本机 Chrome + curl_cffi：导航、交互、过盾、抓包、登录态复用（MCP，47 工具） |
 | 清单 | `idor-hunt` | 越权枚举：双账号协议、引用点矩阵、9 类绕过、证据成对绑定 |
 | 清单 | `hidden-surface` | 前端隐藏但后端裸奔：四象限矩阵 + 前端字段提权路径 |
 | 清单 | `auth-bypass` | 401/403 后的路径与方法变体、头伪造、JWT 七弱点 |
@@ -106,7 +131,7 @@ python scripts/gen_brand_assets.py
 python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 ```
 
-启动 ARTEX 后日志应出现 `[mcp] browser-ctl 发现 44 个工具并已缓存`。细节与回滚见 [docs/install.md](docs/install.md)。
+启动 ARTEX 后日志应出现 `[mcp] browser-ctl 发现 47 个工具并已缓存`。细节与回滚见 [docs/install.md](docs/install.md)。
 
 建任务时选对应类别的模板，描述、目标、任务分类会一起带入。满血门槛写在模板正文里：技能按面加载、browser-ctl 强制取证、baseline/proof 成对、槽位标签与 `[交接]`、授权面按根域扩张、goal 单点。跑完用 [db/audit-queries.sql](db/audit-queries.sql) 量 TTFF / 首条 fact / 清单技能命中 / 首个 finding。
 
@@ -143,6 +168,8 @@ artex-skills/
 │   ├── reference-review.md                 # 三个社区包的评估与取舍
 │   ├── workorder-report.md                 # 历史工单记录（含当前口径说明）
 │   ├── install.md                          # 安装、验证、卸载
+│   ├── browser-bridge.md                   # 扩展桥：真实 profile 过盾（无调试端口、零依赖）
+│   ├── cdp-ownership.md                    # 控制面归属：控制台可见性 vs 过盾
 │   └── demos/browser-ctl-demo.md           # browser-ctl 详解
 └── README.md
 ```
@@ -164,6 +191,8 @@ artex-skills/
 - [攻击型武装实战效果评估：一次真实运行的实测](docs/effectiveness-audit.md)
 - [参考文献评估：三个社区包与取舍](docs/reference-review.md)
 - [安装、验证与卸载](docs/install.md)
+- [浏览器接管：扩展桥（真实 profile 过盾）](docs/browser-bridge.md)
+- [控制面归属：控制台可见性与过盾的冲突与解法](docs/cdp-ownership.md)
 - [browser-ctl 详解](docs/demos/browser-ctl-demo.md)
 - [历史工单记录](docs/workorder-report.md)
 - [2026-12-19 分析与总结](docs/daily-analysis-2026-12-19.md)

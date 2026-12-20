@@ -227,14 +227,21 @@ def _free_local_port() -> int:
             pass
 
 
-def _profile_dir() -> str:
-    """独立 profile：优先配置项，其次临时目录（pid-线程-随机）。"""
+def _profile_dir(unique: bool = True) -> str:
+    """独立 profile：优先配置项，其次临时目录（pid-线程-随机）。
+
+    unique=False 时使用稳定的 profile 目录，让 cookie / cf_clearance / 登录态
+    能跨启动复用；这更接近桌面内置浏览器的真实访客状态。
+    """
     base = str(cfg().get("profile_dir") or "").strip()
-    if base:
-        path = os.path.join(base, f"p{os.getpid()}t{threading.get_ident()}")
+    if unique:
+        if base:
+            path = os.path.join(base, f"p{os.getpid()}t{threading.get_ident()}")
+        else:
+            path = os.path.join(tempfile.gettempdir(), "artex-browser-chrome",
+                                f"{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex[:8]}")
     else:
-        path = os.path.join(tempfile.gettempdir(), "artex-browser-chrome",
-                            f"{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex[:8]}")
+        path = base or os.path.join(tempfile.gettempdir(), "artex-browser-chrome", "persistent")
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -328,8 +335,14 @@ def show_window(browser_obj=None) -> Dict:
     return {"ok": bool(handles), "windows": len(handles), "pid": root_pid}
 
 
-def create_browser_options(unique_profile: bool = True) -> ChromiumOptions:
-    """构造 ChromiumOptions（headless / 屏外 / UA / 代理 / 扩展 全在这里）。"""
+def create_browser_options(unique_profile: Optional[bool] = None) -> ChromiumOptions:
+    """构造 ChromiumOptions（headless / 屏外 / UA / 代理 / 扩展 全在这里）。
+
+    unique_profile 缺省时读取 config；false 会复用稳定 profile，便于保留
+    cf_clearance / cookie / 登录态。
+    """
+    if unique_profile is None:
+        unique_profile = bool(cfg().get("unique_profile", True))
     options = ChromiumOptions()
     options.set_timeouts(base=int(cfg().get("timeout_base", 10) or 10),
                          page_load=int(cfg().get("timeout_page_load", 30) or 30),
@@ -369,14 +382,13 @@ def create_browser_options(unique_profile: bool = True) -> ChromiumOptions:
         if ext and os.path.exists(ext):
             options.add_extension(ext)
 
-    if unique_profile:
-        port = int(cfg().get("local_port") or 0) or _free_local_port()
-        profile = _profile_dir()
-        options.set_local_port(port)
-        options.set_user_data_path(profile)
-        options.set_download_path(os.path.join(profile, "downloads"))
-        _tls.profile_dir = profile
-        _tls.debug_port = port
+    port = int(cfg().get("local_port") or 0) or _free_local_port()
+    profile = _profile_dir(bool(unique_profile))
+    options.set_local_port(port)
+    options.set_user_data_path(profile)
+    options.set_download_path(os.path.join(profile, "downloads"))
+    _tls.profile_dir = profile
+    _tls.debug_port = port
     if bool(cfg().get("headless")):
         try:
             options.headless(True)
@@ -541,7 +553,7 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
     for attempt in range(1, attempts + 1):
         browser_obj = None
         try:
-            browser_obj = Chromium(create_browser_options(unique_profile=True))
+            browser_obj = Chromium(create_browser_options())
             tabs = browser_obj.get_tabs()
             page_obj = tabs[-1] if tabs else browser_obj.new_tab()
             set_browser_session(browser_obj, page_obj)
@@ -562,7 +574,7 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
             try:
                 cur = active_browser() or browser_obj
                 if cur is not None:
-                    cur.quit(del_data=True)
+                    cur.quit(del_data=bool(cfg().get("unique_profile", True)))
             except Exception:  # noqa: BLE001
                 pass
             set_browser_session(None, None)
@@ -572,7 +584,10 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
     raise RuntimeError(f"浏览器启动失败（已试 {attempts} 次）：{last_exc}")
 
 
-def stop_browser(del_data: bool = True) -> None:
+def stop_browser(del_data: Optional[bool] = None) -> None:
+    if del_data is None:
+        # 持久 profile 默认保留；临时 profile 才随进程删除。
+        del_data = bool(cfg().get("unique_profile", True))
     _stop_guard()
     attached = bool(getattr(_tls, "attached", False) or _SESSION.get("attached"))
     current = active_browser()

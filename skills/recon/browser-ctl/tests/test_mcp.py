@@ -81,6 +81,12 @@ def test_legacy_tool_names_are_preserved():
     assert not missing, f"旧工具名缺失：{missing}"
 
 
+def test_turnstile_supports_native_click_action():
+    by_name = {t["name"]: t for t in m.TOOLS}
+    action = by_name["browser_turnstile"]["inputSchema"]["properties"]["action"]
+    assert "click_native" in action["enum"]
+
+
 def test_drag_and_drop_are_separate_tools():
     by_name = {t["name"]: t for t in m.TOOLS}
     assert "source" in by_name["browser_drag"]["inputSchema"]["properties"]

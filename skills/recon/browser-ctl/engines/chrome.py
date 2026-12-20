@@ -36,9 +36,20 @@ def _dirs() -> Dict[str, str]:
     }
 
 
+def _activate_tab(tab) -> None:
+    """让当前 tab 成为活动页：后台 tab 的 visibilityState 会影响 Turnstile/懒加载。"""
+    try:
+        browser_obj = bs.active_browser()
+        if browser_obj is not None:
+            browser_obj.activate_tab(tab.tab_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _tab(tab_id: Optional[str] = None):
     tab = bs.ensure_page(tab_id=tab_id)
     _apply_block_hosts(tab)
+    _activate_tab(tab)
     return tab
 
 
@@ -59,6 +70,12 @@ def _limit(key: str, fallback: int) -> int:
         return fallback
 
 
+def _settled_challenge(tab) -> Dict:
+    """Clerk 的 captcha 容器在 doc_loaded 后还会晚几秒挂载，这里只对有相关脚本的页面等。"""
+    seconds = _limit("challenge_settle_s", 8)
+    return ch.settle(tab, timeout_s=seconds) if seconds > 0 else ch.detect(tab)
+
+
 def status() -> Dict:
     info = bs.runtime_info()
     info["dirs"] = _dirs()
@@ -66,13 +83,37 @@ def status() -> Dict:
     return info
 
 
-def _challenge_hint(kind: str) -> str:
+def _challenge_hint(state: Dict) -> str:
+    kind = str(state.get("kind") or "none")
     if kind in ("slider_captcha", "interactive_captcha"):
         return ("滑块/点选验证码：先把窗口还原到桌面（browser_challenge 会自动做，必要时 browser_show），"
                 "停止后台自动解，交给用户手动完成；完成后 browser_snapshot 继续。")
     if kind == "turnstile_widget":
-        return ("Turnstile：先等自动通过；出现 checkbox 就 browser_click 一次；"
+        if state.get("cf_visible"):
+            return ("Turnstile 可见：browser_turnstile click 只点一次可见 iframe；"
+                    "5 分钟内提交，不要换代理/tab；仍无 token 再人工。")
+        if state.get("cf_count"):
+            return ("Turnstile iframe 已挂载，但处于隐藏态（1x1 / pointer-events:none / closed shadow DOM）："
+                    "token 未生成时不要盲点；先 browser_turnstile wait 5–15s 或正常提交表单触发，"
+                    "仍无 token 再 browser_show 转人工。")
+        if state.get("needs_trigger"):
+            return ("页面只有 #clerk-captcha 占位，Turnstile widget 尚未挂载："
+                    "先完整填表并提交一次触发，再 browser_turnstile detect；不要空等。")
+        return ("Turnstile：先 browser_turnstile wait 等 token；只有 cf_visible=true 时才 click 一次；"
                 "5 分钟内提交，不要换代理/tab；仍无 token 再人工。")
+    if kind == "cloudflare_interstitial":
+        if state.get("cf_stuck"):
+            if state.get("clicked"):
+                return ("Turnstile 已点击但超时仍未通过（风险评分/自动化指纹）："
+                        "不要再重复 click/refresh，browser_show 转人工或改用外部真实 Chrome attach。")
+            return ("Turnstile 超时仍未通过：还没点过就先 browser_turnstile click 一次；"
+                    "已点过仍失败不要再重复 click/refresh，browser_show 转人工或改用外部真实 Chrome attach。")
+        if state.get("cf_visible"):
+            return ("Cloudflare 整页挑战里有可见 Turnstile（interactive）：browser_turnstile click 点一次，"
+                    "再 browser_turnstile wait 15–30s；不要连续 refresh。")
+        return ("hard 整页 CF（无可见 Turnstile，靠 JS/指纹）：不要空等或反复 refresh；"
+                "先从 browser_network_requests 找 API 源站直连（前端 CF 域不等于接口被拦），"
+                "或 browser_show 后人工过一次。")
     return ("挑战页：先 browser_show 还原窗口（Turnstile 需要真实出帧与点击），"
             "人工过一次后 cf_clearance 会留在 profile 里，再重试导航")
 
@@ -86,6 +127,7 @@ def navigate(url: str, tab_id: str = "", snapshot: bool = True,
 
     tab = bs.ensure_page(tab_id=tab_id or None)
     _apply_block_hosts(tab)
+    _activate_tab(tab)
     ps.forget(tab.tab_id)
     if capture:
         nc.ensure_listening(tab)
@@ -116,16 +158,17 @@ def navigate(url: str, tab_id: str = "", snapshot: bool = True,
 
     # 挑战与渲染健康：CF 拦截、Turnstile 挂件、屏外空白都在这一步给结论，
     # 避免上层把挑战页当正常页面抓接口，或者盲目重试。
-    state = ch.detect(tab)
+    state = _settled_challenge(tab)
     if state.get("detected"):
         if (state.get("kind") in ("slider_captcha", "interactive_captcha", "hidden_blank")
                 or cfg.get("auto_show_on_challenge", True)):
             out["window"] = bs.show_window()
         wait_s = int(cfg.get("challenge_wait_s", 20) or 0)
+        # wait_clear 对可见 Turnstile 会立即返回 needs_click，不会空等 20 秒。
         clear = ch.wait_clear(tab, timeout_s=wait_s) if wait_s > 0 else state
         out["challenge"] = clear
         if clear.get("detected"):
-            out["hint"] = _challenge_hint(clear.get("kind"))
+            out["hint"] = _challenge_hint(clear)
         if clear.get("cleared") and snapshot:
             snap = ps.take_snapshot(tab, max_nodes=_limit("snapshot_max_nodes", 400))
             out["snapshot"] = snap["text"]
@@ -144,7 +187,7 @@ def challenge_state(wait_s: int = 0, show: bool = False, tab_id: str = "") -> Di
     """
     tab = _tab(tab_id or None)
     out: Dict = {"url": tab.url, "title": tab.title, "tab_id": tab.tab_id}
-    state = ch.detect(tab)
+    state = _settled_challenge(tab)
     human_kind = state.get("kind") in ("slider_captcha", "interactive_captcha")
     if show or human_kind:
         out["window"] = bs.show_window()
@@ -153,8 +196,62 @@ def challenge_state(wait_s: int = 0, show: bool = False, tab_id: str = "") -> Di
     out["challenge"] = state
     out["render"] = ch.render_health(tab)
     if state.get("detected"):
-        out["hint"] = _challenge_hint(state.get("kind"))
+        out["hint"] = _challenge_hint(state)
     return out
+
+
+def turnstile(action: str = "detect", wait_s: int = 0, tab_id: str = "") -> Dict:
+    """Turnstile 专用动作。
+
+    detect：用 CDP 穿透 closed shadow DOM 找 iframe，返回 count/visible；
+    click：CDP 点击可见 iframe；点击前自动激活 tab 并还原窗口；
+    click_native：Windows 原生鼠标点击可见 iframe（真实 screenX/screenY）；
+    wait：给 token 生成留时间，不自动 solver、不伪造 token。
+    """
+    tab = _tab(tab_id or None)
+    action = str(action or "detect").strip().lower()
+    out: Dict = {"action": action, "url": tab.url, "title": tab.title, "tab_id": tab.tab_id}
+    if action in ("detect", "probe", "state"):
+        state = _settled_challenge(tab)
+        out["challenge"] = state
+        out["grade"] = state.get("grade")
+        out["cf"] = {"count": state.get("cf_count", 0),
+                     "visible": state.get("cf_visible"),
+                     "frames": state.get("cf_frames") or []}
+        out["hint"] = _challenge_hint(state)
+        out["render"] = ch.render_health(tab)
+        return out
+    if action in ("click", "tap", "click_native", "native"):
+        state_before = _settled_challenge(tab)
+        if state_before.get("cf_visible"):
+            _activate_tab(tab)
+            out["window"] = bs.show_window()
+            time.sleep(0.2)
+        if action in ("click_native", "native"):
+            clicked = ch.native_click_turnstile(tab)
+        else:
+            clicked = ch.click_turnstile(tab)
+        if wait_s > 0 and clicked.get("ok"):
+            state = ch.wait_clear(tab, timeout_s=min(int(wait_s), 60), after_click=True)
+            state["clicked"] = True
+        else:
+            state = ch.detect(tab)
+        out["click"] = clicked
+        out["challenge"] = state
+        out["grade"] = state.get("grade")
+        out["cf"] = {"count": state.get("cf_count", 0),
+                     "visible": state.get("cf_visible"),
+                     "frames": state.get("cf_frames") or []}
+        out["hint"] = _challenge_hint(state)
+        return out
+    if action in ("wait", "solve"):
+        timeout = int(wait_s or (_cfg().get("challenge_wait_s", 20) or 20))
+        clear = ch.wait_clear(tab, timeout_s=timeout)
+        out["challenge"] = clear
+        if clear.get("detected"):
+            out["hint"] = _challenge_hint(clear)
+        return out
+    raise ValueError("action 只能是 detect / click / click_native / wait")
 
 
 def show_window(tab_id: str = "") -> Dict:
@@ -610,9 +707,9 @@ def capture_clear(tab_id: str = "") -> Dict:
 
 
 def close() -> Dict:
-    """收尾：关浏览器并删临时 profile（不留 cookie 在磁盘上）。"""
+    """收尾：关浏览器；临时 profile 删除，持久 profile 保留。"""
     info = bs.runtime_info()
-    bs.stop_browser(del_data=True)
+    bs.stop_browser()
     return {"stopped": True, "was": info}
 
 
@@ -702,3 +799,98 @@ def drop_on(target: str, paths=None, text: str = "", tab_id: str = "") -> Dict:
         raise RuntimeError(f"拖放失败: {type(exc).__name__}: {exc}") from exc
     return {"dropped_on": str(target), "files": files, "missing": missing,
             "text_len": len(body), "url": tab.url}
+
+def open_browser(url: str = "", snapshot: bool = True) -> Dict:
+    """拉起独立 Chrome（惰性；已有实例则复用）。"""
+    if bs.active_browser() is None:
+        bs.start_browser()
+    info = bs.runtime_info()
+    try:
+        import connectivity
+
+        info["checks"] = connectivity.format_check_results(
+            connectivity.run_connectivity_checks(bs.cfg() or load_config()))
+    except Exception:  # noqa: BLE001
+        pass
+    if url:
+        info["navigate"] = navigate(url, snapshot=snapshot)
+    return info
+
+
+def dialog(action: str = "accept", prompt_text: str = "", timeout: float = 5,
+           tab_id: str = "") -> Dict:
+    tab = _tab(tab_id or None)
+    accept = str(action or "accept").lower() != "dismiss"
+    tab.handle_alert(accept=accept, send=prompt_text or None, timeout=float(timeout) or 5)
+    return {"dialog": "accepted" if accept else "dismissed",
+            "has_alert": bool(tab.states.has_alert)}
+
+
+def resize(width: int = 1280, height: int = 900, tab_id: str = "") -> Dict:
+    tab = _tab(tab_id or None)
+    tab.set.window.size(int(width), int(height))
+    return {"resized": [int(width), int(height)], "url": tab.url}
+
+
+def emulate_media(media: str = "no-preference", features=None, color_scheme: str = "",
+                  reduced_motion: str = "", tab_id: str = "") -> Dict:
+    tab = _tab(tab_id or None)
+    items = []
+    for item in features or []:
+        if isinstance(item, dict):
+            items.append({str(k): str(v) for k, v in item.items()})
+    for name, value in (("prefers-color-scheme", color_scheme),
+                        ("prefers-reduced-motion", reduced_motion)):
+        if value:
+            items.append({"name": name, "value": value})
+    try:
+        if items:
+            tab.run_cdp("Emulation.setEmulatedMedia", media=media, features=items)
+        else:
+            tab.run_cdp("Emulation.setEmulatedMedia", media=media)
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"媒体仿真不可用（CDP 未接受）: {exc}") from exc
+    return {"media": media, "features": items}
+
+
+def console_messages(level: str = "", limit: int = 50, all: bool = False,
+                     clear: bool = False, filename: str = "", tab_id: str = "") -> Dict:
+    tab = _tab(tab_id or None)
+    try:
+        messages = list(tab.console.messages or [])
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"读取 console 失败（先 browser_console_messages 之前需已 start）: {exc}") from exc
+    rows = []
+    for item in messages:
+        if not isinstance(item, dict):
+            rows.append({"text": str(item)[:200]})
+            continue
+        if level and not all and str(item.get("level", "")).lower() != level.lower():
+            continue
+        rows.append({k: str(v)[:200] for k, v in item.items() if k in ("level", "text", "url")})
+    if clear:
+        tab.console.clear()
+    out = {"count": len(rows), "messages": rows if all else rows[-max(1, int(limit)):]}
+    if filename:
+        out["evidence_file"] = write_json(_dirs()["evidence"], filename, out)
+    return out
+
+
+def click_at(x: float, y: float, button: str = "left", double: bool = False,
+             tab_id: str = "") -> Dict:
+    """按视口坐标点击（DrissionPage 走 CDP 派发，不动系统光标）。"""
+    tab = _tab(tab_id or None)
+    point = {"x": float(x), "y": float(y)}
+    for kind, extra in (("mouseMoved", {"buttons": 0}),
+                        ("mousePressed", {"button": button, "buttons": 1,
+                                          "clickCount": 2 if double else 1}),
+                        ("mouseReleased", {"button": button, "buttons": 0,
+                                           "clickCount": 2 if double else 1})):
+        tab.run_cdp("Input.dispatchMouseEvent", type=kind, x=point["x"], y=point["y"], **extra)
+    return {"clicked_at": point, "url": tab.url}
+
+
+def live_view(action: str = "start", quality: int = 60, max_width: int = 1280,
+              tab_id: str = "") -> Dict:
+    raise RuntimeError("实时画面需要 engine=extension（扩展用 screencast 推帧，不开第二个 CDP）；"
+                       "chrome 模式请用 browser_take_screenshot 轮询")

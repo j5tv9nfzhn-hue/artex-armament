@@ -49,18 +49,49 @@ ARTEX 里 `browser_*` 是 deferred MCP 工具，必须通过 `ExecuteExtraTool` 
 
 ---
 
+## 先绕前端，直取源站（注册/登录默认路线）
+
+红队目标不是"把前端挑战点过去"，是拿到账号/密钥。遇到注册/登录页，先做这四步，别一上来就在 CF 页面上耗：
+
+1. **找真正的 API 主机**：`browser_network_requests` 看页面实际调用的 host。前端域、API 域、Clerk/Auth0/Firebase 托管域分开记；前端域被 CF 拦住，不代表 API 域也被拦。
+2. **直接打源站**：`browser_http_request` 带 `Origin` / `Referer` 直接请求 API。CORS 是浏览器策略，`curl_cffi` 不受它限制；很多站点的 API 只做 JSON 校验，不做整页 CF。
+3. **用 API 错误码判性质**：返回 `captcha_missing_token` / `captcha_invalid` 说明验证码在**服务端**，前端 CF 只是外层；返回 403/HTML 挑战页才是 API 层也被 CF 拦。不要把"前端过不去"当成"注册接口不可用"。
+4. **列注册路线，不要只试邮箱+密码**：从 `/v1/environment`、页面 bundle、`browser_network_requests` 找 `identification_strategies` / `first_factors`，至少探测：
+
+| 路线 | 典型入口 | 判定 |
+|---|---|---|
+| 邮箱 + 密码 | Clerk `POST /v1/client/sign_ups` | 返回 `captcha_missing_token` = 需要 Turnstile token，不是路线不存在 |
+| 邮箱验证码 | 同上，`strategy=email_code` | 实测同样校验 captcha；无 token 不能假设绕过 |
+| Google / OAuth | `/v1/environment` 的 `oauth_google` + `captcha_oauth_bypass` | 该字段为空时**不要**假设 OAuth 绕过验证码 |
+| 邀请 / ticket | `first_factors` 含 `ticket` | 需要现成 ticket；没有就不是可用路线 |
+| waitlist / 公开表单 | 页面或 bundle 里的 waitlist 入口 | 多数只是排队，不等于正式账号 |
+
+**Clerk 实测**：`https://clerk.selgpt.app/v1/environment` 可直接 200；`POST https://clerk.selgpt.app/v1/client/sign_ups` 也可直接到后端（无需 `accounts.selgpt.app` 的整页 CF），但会返回 `captcha_missing_token`。所以正确顺序是"先直取 Clerk API 确认卡在哪"，而不是先去 `accounts.selgpt.app` 点盾。
+
+**ARTEX 没有识图能力**：模型和接口都不能读截图/像素。判断只准用 `challenge.kind` / `grade` / `cf_count` / `cf_visible` / `token_present`、DOM 文本、HTTP 状态与 body、网络请求；截图只作为 evidence 路径，不要用截图猜 checkbox/滑块位置。
+
 ## 挑战分流（先判类型，再决定谁解决）
+
+`browser_turnstile detect` 返回 `grade`：
+
+- `soft`：隐藏 Turnstile（1x1 / closed shadow DOM），可能自动出 token，也可能要提交表单触发；**不要点隐藏帧**。
+- `interactive`：可见 checkbox / 滑块，**不会自动通过**，必须点击/人工，空等只会烧时间。
+- `hard`：整页 Cloudflare，但没有可见 widget，靠 JS/浏览器指纹；先绕 API 源站或换外部真实 Chrome。
+- `environment` / `none`：渲染问题或正常页面。
 
 | 类型 | 默认处理 | 谁来完成 |
 |---|---|---|
-| **Turnstile / Managed Challenge** | 真实 Chrome 先等自动通过；出现 checkbox 就 `browser_click` 一次；5 分钟内提交，**不要换代理/tab** | **默认 AI + 浏览器即可**；连续 2 次无 token 再人工 |
-| **滑块（TAC / 极验 / 网易易盾 / 腾讯）** | 点击触发后立刻 `browser_challenge`——识别到滑块会**自动**把窗口从屏外还原到桌面；也可 `browser_show` 手动置前；停止后台截图硬解 | **人工滑动**；AI 最多尝试 1 次且必须在 10 秒内完成 |
-| **图片点选 / 文字点选 / OCR** | 同上，`browser_challenge` 会自动还原窗口；必要时 `browser_show` 置前 | **人工优先**；只有简单文字图、低频率、答案明确时才让 AI 试 |
-| **Cloudflare 整页 interstitial** | `browser_challenge {wait_s:20, show:true}` 等自动通过 | 20 秒不过再人工；不要连续 refresh |
+| **软性 Turnstile（隐藏/不可见）** | `browser_turnstile detect` 返回 `grade=soft`、`cf_visible=false`；等 token 或提交表单触发，**不要点隐藏帧**；5 分钟内提交，不换代理/tab | AI + 浏览器；连续 2 次无 token 转人工 |
+| **硬性 Turnstile（可见 checkbox）** | `grade=interactive`、`cf_visible=true`；先 `browser_turnstile click`，再 `wait_s` 观察 token/跳转；**不会自动通过，空等是浪费** | 先 AI 点一次；失败立即转人工或 attach 外部 Chrome |
+| **滑块（TAC / 极验 / 网易易盾 / 腾讯）** | 点击触发后立刻 `browser_challenge`——识别到滑块会**自动**把窗口从屏外还原到桌面；也可 `browser_show` 手动置前；停止后台硬解 | **人工滑动**；AI 不做轨迹/图像识别 |
+| **图片点选 / 文字点选 / OCR** | `browser_challenge` 自动还原窗口；必要时 `browser_show` 置前 | **只能人工**；ARTEX 模型/接口没有识图能力，不要拿截图猜 |
+| **Cloudflare 整页 interstitial（hard）** | 无可见 Turnstile：不要等 20 秒或连续 refresh；先找 API 源站直连，或 `browser_show` 人工过一次 | 人工/外部真实 Chrome；前端 CF 不等于 API 被拦 |
 
 滑块的硬约束：TAC 默认 **10 秒过期**，且校验 `trackList` 时间线/步长/`mouseup` 同步。开图 → 算 gap → 拖拽 → `mouseup` 必须在一个短周期内完成；独立 `setTimeout` 补 `mouseup` 会制造时间线缺口。**超过 10 秒或失败 1 次，直接 `browser_show` 转人工。**
 
-Turnstile 的硬约束：token **5 分钟有效、单次使用、IP/会话绑定**；求解后换代理会进 challenge loop。不要做自动 solver，不要把 token 抄到另一个会话。
+**整页 `cloudflare_interstitial` 不是 Turnstile checkbox**：`grade=hard` 且没有可见 widget 时，`browser_turnstile click` 不会推进挑战。先 `browser_show` 人工过一次，配合 `unique_profile=false` 保留 `cf_clearance`；或先访问根域/登录页预热；或从 `browser_network_requests` 找 API 源站直连。不要在整页挑战上连续 refresh/click。
+
+Turnstile 的硬约束：token **5 分钟有效、单次使用、IP/会话绑定**；求解后换代理会进 challenge loop。不要做自动 solver，不要把 token 抄到另一个会话。`smart` 模式**不保证自动通过**：`cf_visible=true` 时必须点击并等验证放行；点完出现 spinner 又回到 checkbox，就是 `cf_stuck`，转人工/外部 Chrome，不要连续点。
 
 ---
 
@@ -119,11 +150,17 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 
 ```json
 {"tool_name": "mcp__browser-ctl__browser_challenge", "params": {"wait_s": 20, "show": true}}
+{"tool_name": "mcp__browser-ctl__browser_turnstile", "params": {"action": "detect"}}
+{"tool_name": "mcp__browser-ctl__browser_turnstile", "params": {"action": "wait", "wait_s": 10}}
 {"tool_name": "mcp__browser-ctl__browser_show", "params": {}}
 ```
 
+- `browser_turnstile detect` 走 CDP `Target.getTargets` + `DOM.getDocument(pierce=true)`，能看到 JS `querySelectorAll('iframe')` 看不到的 **closed shadow DOM** Turnstile iframe；返回 `grade` / `cf.count` / `cf.visible` / 每帧的 `box` 与 `style`；
+- `browser_turnstile click` 只点 `visible=true` 的帧；1x1 / `pointer-events:none` 会返回 `clicked=false`，**不要拿 `browser_click` 去补点**；`wait_s>0` 会点完等验证放行；点击前会自动激活 tab 并把窗口还原到桌面；
+- `browser_turnstile click_native` 用 Windows 原生鼠标点击可见帧（真实 `screenX/screenY`）；CDP 点击拿不到 token 时用它做对照，仍只点可见 Turnstile iframe；
+- `browser_turnstile wait` 只等 token 自行出现，不做自动 solver；可见 Turnstile 直接返回 `needs_click=true`（先 click）；`needs_trigger=true` 表示页面只有 `#clerk-captcha` 占位，应先提交一次表单触发 widget；`cf_stuck=true` 就别再点/刷新，转人工或外部 Chrome；
 - `browser_show` 把窗口从屏外/最小化还原到桌面并置前——**Turnstile 需要真实出帧与点击**，屏外窗口点不中；
-- `browser_challenge {wait_s}` 等挑战自行通过（托管挑战常见 5–20 秒），返回 `cleared` / `needs_human` / `timed_out`；识别到滑块/点选时会**先自动还原窗口**再返回；
+- `browser_challenge {wait_s}` 只对软性挑战等待；可见 Turnstile 会立刻返回 `needs_click`，不空烧 20 秒。返回 `cleared` / `needs_click` / `needs_human` / `timed_out`；识别到滑块/点选时会**先自动还原窗口**再返回；
 - `needs_human: true` 就该把窗口摆到桌面上，等人点一下，然后把这条写进 fact 交接给下一环，不要空转重试。
 
 ### 空闲回收（别让浏览器在后台挂着）
@@ -140,8 +177,33 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 | `attach 失败：127.0.0.1:9222 上没有可用的调试端口` | 先跑 `cmd/open_debug_chrome.py`；或把 `connect_mode` 设回 `auto` |
 | `kind=hidden_blank` | 先 `browser_show`，再看 `render.problems`；这类是渲染问题不是盾 |
 | `kind=cloudflare_interstitial` 且 `wait_s` 到点没过 | 人工过一次（窗口就在桌面上），cf_clearance 进了 profile 后重试导航 |
-| `kind=turnstile_widget` | 先等自动通过/点一次 checkbox；5 分钟内提交，不要换代理；无 token 再人工 |
+| `kind=turnstile_widget` | `browser_turnstile detect` 看 `cf_count`/`cf_visible`；只有可见帧才 `click` 一次；`needs_trigger` 先提交表单；5 分钟内提交，不要换代理；无 token 再人工 |
 | `kind=slider_captcha` / `interactive_captcha` | `browser_challenge` 会自动把窗口还原到桌面（`window.ok=false` 再 `browser_show`），停止自动解，交人工；完成后 `browser_snapshot` 继续 |
+
+### 5) 一直过不去：换「扩展桥」，用真实 profile 打
+
+自启 Chrome 是干净 profile，盾要现场点；如果同一目标连续 2 次拿不到 token / `cf_clearance`，不要继续
+刷新或换代理，改走扩展桥——扩展装在用户日常 Chrome 里，cookie 与登录态是真的，浏览器不开调试端口。
+
+- 判据：`browser_turnstile detect` 返回 `grade=hard` 或 `cf_stuck=true`，或整页挑战反复回 challenge。
+- 前置（只需一次）：`chrome://extensions` → 开发者模式 → 加载已解压的扩展程序 → 选 `extension/` 目录。
+  浏览器没开不用管：桥连不上扩展时会用默认 profile 把 Chrome 拉起来（扩展就装在那儿）。
+- **不要切标签页**：挑战流程只操作当前活动标签页，不新建、不激活（后台 tab 上 CDP 点击同样有效）。
+  只有 `browser_show`（人工介入）和 `browser_tabs {action:new}`（显式建页）会切。
+- **控制台要看画面**：`browser_live_view start` 拿 `http://127.0.0.1:<port>/live.mjpg` 塞进 `<img>`，
+  点击用 `browser_click_at` 发视口坐标。**不要让控制台/Playwright 再 attach 到这个 tab**：
+  它会发 `Runtime.enable`，那是 Cloudflare 判定自动化的主要依据，过盾率会掉。
+- 切换方式：`config.json` 的 `"engine": "extension"`（或 `ARTEX_BROWSER_ENGINE=extension`）；
+  切换后 47 个 `browser_*` 工具全部走扩展通道，`browser_status` 会报 `connected` 与扩展版本。
+  切回自启 Chrome 就把 `engine` 改回 `chrome`。
+- 点击默认走 CDP：不动鼠标、不抢前台，用户能继续用别的程序；`--mode os` / `--os-fallback` 才用
+  真实鼠标，点完还原光标，窗口提不到前台就拒点（不把点击落到别的程序上）。
+- 实测入口：`cmd/cf_bench.py`，三个场景分别对应
+  - `interactive`：官方测试 key `3x00000000000000000000FF`（**强制点盾**）
+  - `visible` / `invisible`：`1x00000000000000000000AA` / `1x00000000000000000000BB`
+  - `fullpage`：`--url` 给一个真的会出整页挑战的地址（CF 无公开 demo）
+- 口径：`pass` 只认 token 非空或 `cf_clearance` 到位；**不提交表单、不创建账号**。
+- 细节与实测记录：[docs/browser-bridge.md](../../../docs/browser-bridge.md)。
 
 ---
 
@@ -190,8 +252,10 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 |---|---|
 | `找不到元素 ref=N` | 页面已跳转或重渲染，ref 表重建 → 重新 `browser_snapshot` |
 | `截图超时 / Page.captureScreenshot` | 窗口被最小化或隐藏就不出帧。确认 `config.json` 的 `offscreen_minimize` / `offscreen_hide` 为 `false` |
-| 导航回来是 `Just a moment...` / `Checking your browser` | 挑战页，不是站点崩了。看 `challenge.kind`；先 `browser_show` + `browser_challenge{wait_s:20}`，再考虑 attach 真实 Chrome |
+| 导航回来是 `Just a moment...` / `Checking your browser` | 挑战页，不是站点崩了。先 `browser_turnstile detect` 看 `grade`：`interactive` 要 click，`hard` 先绕 API/真实 Chrome，别默认等 20 秒 |
 | `render.problems` 里有 `document.visibilityState=hidden` | 窗口没出帧，任何挑战与懒加载都不会正常跑——先还原窗口 |
+| 可见 checkbox 却一直等 | `grade=interactive` 不会自动通过；`browser_turnstile click {wait_s:20}`，失败看 `cf_stuck` 转人工 |
+| 想用截图/视觉判断挑战 | ARTEX 模型和接口不能识图；读 `challenge.*`、DOM、HTTP body。截图只写 evidence |
 | `浏览器已连续启动失败 N 次，熔断中` | 达 `start_fail_threshold`。先 `browser_connectivity` 看 chrome/deps/proxy 哪项不合格 |
 | 导航返回 `note: 协议模式未执行 JS` | 当前 `engine` 是 protocol/hybrid。需要渲染就显式传 `{"engine":"chrome"}` |
 | 留痕为 0 条 | 抓包是按标签页的；换 tab 或导航后要 `browser_capture_start`，且留痕只在**下一次调用前**持续抽干 |
@@ -205,7 +269,7 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 
 - 上一代那套「全局 npm 可执行文件 + npx 起的 MCP」已废弃，不再依赖任何 Node 包。凡是历史 fact/报告里写旧 CLI 命令的，对应到本技能的 MCP 工具。
 - 工具名（`browser_navigate` / `browser_drag` / `browser_run_code_unsafe` …）保持与上一代一致；但 MCP 服务器已改名 **`browser-ctl`**，完整调用前缀随之变为 `mcp__browser-ctl__`，旧的工具缓存已清空由 ARTEX 重连时重建。
-- 新增 19 个：`browser_status`、`browser_connectivity`、`browser_open_browser`、`browser_restart`、`browser_refresh`、`browser_html`、`browser_page_text`、`browser_check`、`browser_cookies`、`browser_set_headers`、`browser_capture_start`、`browser_capture_clear`、`browser_storage_export`、`browser_storage_apply`、`browser_add_init_js`、`browser_http_request`、`browser_http_batch`、`browser_challenge`、`browser_show`。
+- 新增 20 个：`browser_status`、`browser_connectivity`、`browser_open_browser`、`browser_restart`、`browser_refresh`、`browser_html`、`browser_page_text`、`browser_check`、`browser_cookies`、`browser_set_headers`、`browser_capture_start`、`browser_capture_clear`、`browser_storage_export`、`browser_storage_apply`、`browser_add_init_js`、`browser_http_request`、`browser_http_batch`、`browser_challenge`、`browser_turnstile`、`browser_show`。
 - `browser_drop` 现在真的支持**向元素拖放本机文件/文本**（`actions.drag_in`）；`browser_drag` 负责元素→元素。
 - `browser_add_init_js` = CDP `Page.addScriptToEvaluateOnNewDocument`，是旧 `preload.js` 的等价注入时机。
 

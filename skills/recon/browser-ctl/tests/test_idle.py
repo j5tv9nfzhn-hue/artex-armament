@@ -55,3 +55,16 @@ def test_stale_threadlocal_ref_is_dropped():
     bs.set_browser_session(first, None)
     bs._SESSION["browser"] = second  # 模拟别的线程换掉了会话
     assert bs.active_browser() is second
+
+
+def test_profile_dir_honours_persistent_mode(tmp_path):
+    import os
+
+    bs.configure({"profile_dir": str(tmp_path), "unique_profile": False})
+    persistent = bs._profile_dir(False)
+    unique = bs._profile_dir(True)
+    assert persistent == str(tmp_path)
+    assert os.path.dirname(unique) == str(tmp_path)
+    assert os.path.basename(unique).startswith("p")
+    assert unique != persistent
+    bs.configure({})

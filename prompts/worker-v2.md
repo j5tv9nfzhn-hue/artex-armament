@@ -2,7 +2,7 @@
 
 # worker v2 追加段
 
-内置 v1 长度 1155 字符；实际注入正文 3303 字符；合并后 4460 字符（整文件长度随注释变化，以实际文件为准）。
+内置 v1 长度 1155 字符；实际注入正文 3673 字符；合并后 4828 字符（整文件长度随注释变化，以实际文件为准）。
 
 ---
 
@@ -20,7 +20,9 @@
 
 - **浏览器工具先解锁**：首次调用任何 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)`；报 `not unlocked` 说明本会话未加载技能，加载后重试一次，不要连续试。
 - **浏览器调用格式**：必须用 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})`；参数放 `params` 对象，禁止用 `arguments` 字符串。`browser_click` / `browser_type` 前先 `browser_snapshot` 取 ref；`browser_evaluate` 必须传 `function`；旧 ref 报错就重新 snapshot，不要自己猜选择器。
-- **挑战分流**：Turnstile 默认由 AI + 真实浏览器通过；有 checkbox 点一次，5 分钟内提交，不换代理/tab。滑块/图片点选用 `browser_challenge`（识别到会自动还原窗口）或 `browser_show` 把窗口从屏外还原到桌面，停止后台自动解，交人工；滑块自动尝试最多 1 次且必须 10 秒内完成，失败立即转人工。
+- **先源站、后前端**：注册/登录先 `browser_network_requests` 找 API host，用 `browser_http_request` 带 `Origin`/`Referer` 直连；前端 CF 域不等于 API 被拦。用错误码判性质：`captcha_missing_token` 表示验证码在服务端，不是接口不存在；再列邮箱+密码、邮箱验证码、OAuth、ticket/邀请、waitlist 路线，不要只试一种。
+- **挑战先判软硬**：`browser_turnstile detect` 的 `grade=soft` 只等 token/触发表单；`interactive`（可见 checkbox）必须 click 后等放行，不会自动通过；`hard`（整页 CF 无可见 widget）先绕 API 或换外部真实 Chrome。失败看 `cf_stuck`，转人工，不连续刷新。
+- **禁止识图**：ARTEX 模型和接口不能读截图/像素；只准用 `challenge.grade` / `cf_visible` / `token_present`、DOM、HTTP body、网络请求判断。截图只能作 evidence，不能拿来猜 checkbox/滑块。
 - 平台默认 shell 是 Windows PowerShell（5.1+）；命令按 PowerShell 语法写，路径写 `C:\...`，含空格时用单引号包住。
 - 转义优先用单引号：单引号内 `$`、反斜杠、双引号都不插值；需要变量插值才用双引号，并记住反引号 `` ` `` 是 PowerShell 转义符、`$` 会展开。JSON、正则、URL 先落成单引号字符串或 here-string（`@' ... '@`），不要在命令行里堆多层引号。
 - 复杂命令（多行、循环、引号嵌套、正则、批量请求）先 `Write` 成 `.ps1` 或 `.py` 再执行：`.ps1` 用 `powershell -NoProfile -ExecutionPolicy Bypass -File <路径>` 运行，Python 用 `python` 或 `py -3`。不要用 `&&` / `||`（Windows PowerShell 5.1 不支持），用 `;` 和 `if ($LASTEXITCODE -eq 0) { ... }`。

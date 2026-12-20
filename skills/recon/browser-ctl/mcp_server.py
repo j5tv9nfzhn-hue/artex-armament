@@ -24,7 +24,7 @@ import browser_session as bs  # noqa: E402
 import connectivity  # noqa: E402
 import engines  # noqa: E402
 from config import load_config  # noqa: E402
-from engines import chrome as E  # noqa: E402
+E = engines.get_engine("chrome")  # 运行时按 config.engine 切换（见 _set_engine）
 from engines import protocol as P  # noqa: E402
 from engines.common import write_json  # noqa: E402
 
@@ -34,6 +34,20 @@ PREFERRED_PROTOCOL = "2025-06-18"
 SUPPORTED_PROTOCOLS = {"2025-06-18", "2024-11-05"}
 BLOCKED_MARKERS = ("cf-chl", "just a moment", "enable javascript", "attention required",
                    "checking your browser", "verifyyourown", "captcha")
+
+
+def _engine_status() -> Dict:
+    """扩展引擎支持 probe（短探测，不拉浏览器）；chrome 引擎没有这个参数。"""
+    try:
+        return E.status(probe=True)
+    except TypeError:
+        return E.status()
+
+
+def _set_engine(name: str) -> None:
+    """按 config.engine 选后端；扩展模式下 E 就是 engines.extension。"""
+    global E
+    E = engines.get_engine(name)
 
 
 def log(message: str) -> None:
@@ -153,20 +167,14 @@ def _navigate(args: Dict) -> Dict:
 
 
 def _open_browser(args: Dict) -> Dict:
-    if bs.active_browser() is None:
-        bs.start_browser()
-    info = bs.runtime_info()
-    info["checks"] = connectivity.format_check_results(
-        connectivity.run_connectivity_checks(bs.cfg() or load_config()))
-    if _s(args, "url"):
-        info["navigate"] = E.navigate(_s(args, "url"), snapshot=_b(args, "snapshot", True))
-    return info
+    return E.open_browser(_s(args, "url"), snapshot=_b(args, "snapshot", True))
 
 
 DISPATCH = {
-    "browser_status": lambda a: {"chrome": E.status(), "protocol": P.status(),
+    "browser_status": lambda a: {"chrome": _engine_status(), "protocol": P.status(),
                                  "config_keys": sorted((bs.cfg() or {}).keys()),
-                                 "engine": (bs.cfg() or {}).get("engine", "chrome")},
+                                 "engine": (bs.cfg() or {}).get("engine", "chrome"),
+                                 "engines": engines.names()},
     "browser_connectivity": lambda a: {"text": connectivity.format_check_results(
         connectivity.run_connectivity_checks(bs.cfg() or load_config()))},
     "browser_open_browser": _open_browser,
@@ -174,6 +182,17 @@ DISPATCH = {
     "browser_challenge": lambda a: E.challenge_state(wait_s=_i(a, "wait_s"),
                                                      show=_b(a, "show", False),
                                                      tab_id=_s(a, "tab_id")),
+    "browser_turnstile": lambda a: E.turnstile(action=_s(a, "action", "detect"),
+                                               wait_s=_i(a, "wait_s"),
+                                               tab_id=_s(a, "tab_id")),
+    "browser_live_view": lambda a: E.live_view(action=_s(a, "action", "start"),
+                                               quality=_i(a, "quality", 60),
+                                               max_width=_i(a, "max_width", 1280),
+                                               tab_id=_s(a, "tab_id")),
+    "browser_click_at": lambda a: E.click_at(x=_f(a, "x"), y=_f(a, "y"),
+                                             button=_s(a, "button", "left"),
+                                             double=_b(a, "double_click", False),
+                                             tab_id=_s(a, "tab_id")),
     "browser_show": lambda a: E.show_window(tab_id=_s(a, "tab_id")),
     "browser_snapshot": lambda a: E.snapshot(tab_id=_s(a, "tab_id"),
                                              max_nodes=_i(a, "max_nodes"),
@@ -289,68 +308,30 @@ def _drag(args: Dict) -> Dict:
 
 
 def _dialog(args: Dict) -> Dict:
-    tab = E._tab(_s(args, "tab_id") or None)
-    accept = _s(args, "action", "accept").lower() != "dismiss"
-    prompt_text = _s(args, "prompt_text")
-    tab.handle_alert(accept=accept, send=prompt_text or None, timeout=_f(args, "timeout") or 5)
-    return {"dialog": "accepted" if accept else "dismissed", "has_alert": bool(tab.states.has_alert)}
+    return E.dialog(action=_s(args, "action", "accept"),
+                    prompt_text=_s(args, "prompt_text"),
+                    timeout=_f(args, "timeout") or 5,
+                    tab_id=_s(args, "tab_id"))
 
 
 def _resize(args: Dict) -> Dict:
-    tab = E._tab(_s(args, "tab_id") or None)
-    tab.set.window.size(_i(args, "width", 1280), _i(args, "height", 900))
-    return {"resized": [_i(args, "width", 1280), _i(args, "height", 900)], "url": tab.url}
+    return E.resize(width=_i(args, "width", 1280), height=_i(args, "height", 900),
+                    tab_id=_s(args, "tab_id"))
 
 
 def _emulate_media(args: Dict) -> Dict:
-    tab = E._tab(_s(args, "tab_id") or None)
-    media = _s(args, "media", "no-preference")
     raw = _l(args, "features")
-    features = []
-    if isinstance(raw, list):
-        for item in raw:
-            if isinstance(item, dict):
-                features.append({str(k): str(v) for k, v in item.items()})
-            elif str(item).strip():
-                features.append({"name": str(item)})
-    for name, value in (("prefers-color-scheme", _s(args, "colorScheme")),
-                        ("prefers-reduced-motion", _s(args, "reducedMotion"))):
-        if value:
-            features.append({"name": name, "value": value})
-    try:
-        if features:
-            tab.run_cdp("Emulation.setEmulatedMedia", media=media, features=features)
-        else:
-            tab.run_cdp("Emulation.setEmulatedMedia", media=media)
-    except Exception as exc:  # noqa: BLE001
-        raise RuntimeError(f"媒体仿真不可用（CDP 未接受）: {exc}") from exc
-    return {"media": media, "features": features}
+    features = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    return E.emulate_media(media=_s(args, "media", "no-preference"), features=features,
+                           color_scheme=_s(args, "colorScheme"),
+                           reduced_motion=_s(args, "reducedMotion"),
+                           tab_id=_s(args, "tab_id"))
 
 
 def _console(args: Dict) -> Dict:
-    tab = E._tab(_s(args, "tab_id") or None)
-    level = _s(args, "level", "")
-    limit = _i(args, "limit", 50) or 50
-    all_flag = _b(args, "all", False)
-    try:
-        messages = list(tab.console.messages or [])
-    except Exception as exc:  # noqa: BLE001
-        raise RuntimeError(f"读取 console 失败（先 browser_console_messages 之前需已 start）: {exc}") from exc
-    rows = []
-    for item in messages:
-        if not isinstance(item, dict):
-            rows.append({"text": str(item)[:200]})
-            continue
-        if level and not all_flag and str(item.get("level", "")).lower() != level.lower():
-            continue
-        rows.append({k: str(v)[:200] for k, v in item.items() if k in ("level", "text", "url")})
-    if _b(args, "clear", False):
-        tab.console.clear()
-    out = {"count": len(rows), "messages": rows if all_flag else rows[-limit:]}
-    filename = _s(args, "filename")
-    if filename:
-        out["evidence_file"] = write_json(E._dirs()["evidence"], filename, out)
-    return out
+    return E.console_messages(level=_s(args, "level"), limit=_i(args, "limit", 50) or 50,
+                              all=_b(args, "all", False), clear=_b(args, "clear", False),
+                              filename=_s(args, "filename"), tab_id=_s(args, "tab_id"))
 
 
 # ---------------------------------------------------------------- 工具清单
@@ -371,10 +352,28 @@ TOOLS: List[Dict] = [
      "inputSchema": _schema({}, [])},
     {"name": "browser_connectivity", "description": "启动前自检（Chrome 路径/依赖/端口/代理/目录可写）。",
      "inputSchema": _schema({}, [])},
-    {"name": "browser_challenge", "description": "查当前页是否被 CF/人机挑战拦住，并判断渲染是否健康；wait_s>0 等挑战自行通过；滑块/点选会自动把窗口还原到桌面，show=true 对其它类型也先还原。",
+    {"name": "browser_challenge", "description": "查当前页是否被 CF/人机挑战拦住，返回 grade=soft/interactive/hard；wait_s>0 只等软性挑战，可见 Turnstile 立即回 needs_click；滑块/点选会自动把窗口还原到桌面，show=true 对其它类型也先还原。",
      "inputSchema": _schema({"wait_s": _p("integer", "最多等多少秒让挑战自行通过", default=0),
                              "show": _p("boolean", "强制先还原窗口到桌面（滑块/点选已自动还原）", default=False),
                              "tab_id": _p("string", "指定标签页")}, [])},
+    {"name": "browser_turnstile", "description": "Turnstile 专用：detect 用 CDP 穿透 closed shadow DOM 找 iframe（JS querySelector 看不到），返回 grade=soft/interactive/hard；click 自动激活 tab、还原窗口后点可见帧；click_native 用 Windows 原生鼠标点击可见帧（真实 screenX/screenY）；wait 对可见帧直接回 needs_click。不自动 solver。",
+     "inputSchema": _schema({"action": _p("string", "detect/click/click_native/wait",
+                                          enum=["detect", "click", "click_native", "wait"],
+                                          default="detect"),
+                             "wait_s": _p("integer", "click 后等几秒 / wait 的超时秒数", default=0),
+                             "tab_id": _p("string", "指定标签页")}, [])},
+    {"name": "browser_live_view", "description": "实时看画面但不开任何 CDP 会话：start 返回 http://127.0.0.1:<port>/live.mjpg（可直接塞进 <img src>），/frame.jpg 取单帧，/state 看帧数。观察面走 HTTP 帧、控制面走 MCP 工具，浏览器上始终只有一个调试器（扩展自己），所以「实时可见」和「过盾」不再互斥。仅 engine=extension 可用。",
+     "inputSchema": _schema({"action": _p("string", "start/stop/status",
+                                          enum=["start", "stop", "status"], default="start"),
+                             "quality": _p("integer", "JPEG 质量 1-100", default=60),
+                             "max_width": _p("integer", "最大宽度（像素）", default=1280),
+                             "tab_id": _p("string", "指定标签页")}, [])},
+    {"name": "browser_click_at", "description": "按视口坐标点击，配合 browser_live_view 的画面用：帧上的像素坐标就是这里的 x/y。控制台点画面 → 发坐标 → 扩展点击，全程不建第二个 CDP 会话。",
+     "inputSchema": _schema({"x": _p("number", "视口 x"),
+                             "y": _p("number", "视口 y"),
+                             "button": _p("string", "left/right/middle", default="left"),
+                             "double_click": _p("boolean", "双击", default=False),
+                             "tab_id": _p("string", "指定标签页")}, ["x", "y"])},
     {"name": "browser_show", "description": "把浏览器窗口从屏外/最小化还原到桌面并置前：交互式挑战、扫码登录、人工过盾前先调它。",
      "inputSchema": _schema({"tab_id": _p("string", "指定标签页")}, [])},
     {"name": "browser_open_browser", "description": "显式起一个 Chrome 实例（本机已装内核，无需下载）。可选直接导航。",
@@ -688,7 +687,7 @@ def handle(request: dict) -> Optional[dict]:
 
 def _shutdown() -> None:
     try:
-        bs.stop_browser(del_data=True)
+        bs.stop_browser()
     except Exception:  # noqa: BLE001
         pass
 
@@ -714,6 +713,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif arg == "--proxy" and "--proxy" in argv:
             cfg["proxy"] = argv[argv.index("--proxy") + 1]
     bs.configure(cfg, log_callback=log)
+    _set_engine(cfg.get("engine", "chrome"))
     atexit.register(_shutdown)
 
     log(f"引擎={cfg.get('engine')} headless={cfg.get('headless')} "

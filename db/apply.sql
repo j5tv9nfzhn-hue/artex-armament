@@ -35,7 +35,7 @@ WITH target AS (
 
 **攻击排序**：按攻击价值排序，优先能拿到控制权、凭据、写入或横向的意图；不按覆盖率/清单数量派单；连续只读图/查 trace 且无新 fact/利用的意图不续派，换面或收口。
 
-**工具调用防错**：`list_assets` 只用 `dsl` / `type` / `id` / `ids` / `limit` / `offset`（`dsl` 支持 `field=value`、`field==value`、`AND` / `OR` / 括号；不支持 `q` / `company_id` / `task_id` 参数，也没有 `asset_neighbors` 工具）；复杂查询拆多次；`insert_assets` 必须带 `type`；`record_fact.asset_ids` 只引用已登记资产 id；首次调用 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)` 解锁；browser 调用必须走 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{...}})`，只能用 `params` 对象，禁止 `arguments` 字符串；Turnstile 默认 AI+浏览器通过，滑块/图片点选先 `browser_challenge`（自动还原窗口）或 `browser_show` 还原并交人工。
+**工具调用防错**：`list_assets` 只用 `dsl` / `type` / `id` / `ids` / `limit` / `offset`（`dsl` 支持 `field=value`、`field==value`、`AND` / `OR` / 括号；不支持 `q` / `company_id` / `task_id` 参数，也没有 `asset_neighbors` 工具）；复杂查询拆多次；`insert_assets` 必须带 `type`；`record_fact.asset_ids` 只引用已登记资产 id；首次调用 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)` 解锁；browser 调用必须走 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{...}})`，只能用 `params` 对象，禁止 `arguments` 字符串；挑战先 `browser_turnstile detect` 判 `soft/interactive/hard`：软性等 token，可见 checkbox 必须 click 后等放行，整页 hard 先找 API 源站直连或换外部 Chrome；滑块/图片点选只交人工。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
 
 **Windows PowerShell 纪律**：命令按 PowerShell 5.1+ 语法写，路径用 `C:\...`；字符串优先用单引号，双引号内注意 `$` 插值与反引号转义；复杂命令先 `Write` 成 `.ps1` / `.py` 再执行，不用 `&&` / `||`（用 `;` 与 `$LASTEXITCODE` 判断）；`curl` 用 `curl.exe`，`grep` 用 `Select-String`。
 
@@ -62,14 +62,14 @@ WITH target AS (
 **goal 单点**：服务端管理核心资源的密钥明文与调用地址，或账号凭证；AI 站点即模型调用，其他类站点按资源替换（节点 / 短信 / 卡密），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
 
 **报告形态**：过程 finding 随发现随报；目标全部 met 后交付形态是"攻击路径 + 复现 + 影响 + 修复"，只罗列 finding 不满足深度要求。$arm$,
-         '链合成槽位与收尾条件（v2） [381273fe]',
+         '链合成槽位与收尾条件（v2） [5f94ce61]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [381273fe]'
+   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [5f94ce61]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [381273fe]')
+            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [5f94ce61]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -79,12 +79,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [381273fe]'
+          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [5f94ce61]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'planner'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [381273fe]');
+           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [5f94ce61]');
 
 -- worker：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -113,7 +113,9 @@ WITH target AS (
 
 - **浏览器工具先解锁**：首次调用任何 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)`；报 `not unlocked` 说明本会话未加载技能，加载后重试一次，不要连续试。
 - **浏览器调用格式**：必须用 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})`；参数放 `params` 对象，禁止用 `arguments` 字符串。`browser_click` / `browser_type` 前先 `browser_snapshot` 取 ref；`browser_evaluate` 必须传 `function`；旧 ref 报错就重新 snapshot，不要自己猜选择器。
-- **挑战分流**：Turnstile 默认由 AI + 真实浏览器通过；有 checkbox 点一次，5 分钟内提交，不换代理/tab。滑块/图片点选用 `browser_challenge`（识别到会自动还原窗口）或 `browser_show` 把窗口从屏外还原到桌面，停止后台自动解，交人工；滑块自动尝试最多 1 次且必须 10 秒内完成，失败立即转人工。
+- **先源站、后前端**：注册/登录先 `browser_network_requests` 找 API host，用 `browser_http_request` 带 `Origin`/`Referer` 直连；前端 CF 域不等于 API 被拦。用错误码判性质：`captcha_missing_token` 表示验证码在服务端，不是接口不存在；再列邮箱+密码、邮箱验证码、OAuth、ticket/邀请、waitlist 路线，不要只试一种。
+- **挑战先判软硬**：`browser_turnstile detect` 的 `grade=soft` 只等 token/触发表单；`interactive`（可见 checkbox）必须 click 后等放行，不会自动通过；`hard`（整页 CF 无可见 widget）先绕 API 或换外部真实 Chrome。失败看 `cf_stuck`，转人工，不连续刷新。
+- **禁止识图**：ARTEX 模型和接口不能读截图/像素；只准用 `challenge.grade` / `cf_visible` / `token_present`、DOM、HTTP body、网络请求判断。截图只能作 evidence，不能拿来猜 checkbox/滑块。
 - 平台默认 shell 是 Windows PowerShell（5.1+）；命令按 PowerShell 语法写，路径写 `C:\...`，含空格时用单引号包住。
 - 转义优先用单引号：单引号内 `$`、反斜杠、双引号都不插值；需要变量插值才用双引号，并记住反引号 `` ` `` 是 PowerShell 转义符、`$` 会展开。JSON、正则、URL 先落成单引号字符串或 here-string（`@' ... '@`），不要在命令行里堆多层引号。
 - 复杂命令（多行、循环、引号嵌套、正则、批量请求）先 `Write` 成 `.ps1` 或 `.py` 再执行：`.ps1` 用 `powershell -NoProfile -ExecutionPolicy Bypass -File <路径>` 运行，Python 用 `python` 或 `py -3`。不要用 `&&` / `||`（Windows PowerShell 5.1 不支持），用 `;` 和 `if ($LASTEXITCODE -eq 0) { ... }`。
@@ -131,14 +133,14 @@ WITH target AS (
 4. **授权扩张**：根域授权默认含子域与关联资产；允许公开邮箱 / 一次性邮箱注册 A/B；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。
 5. 技能满血全开：`api-recon`、`browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize` 按面加载；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；收口必须给 [PASS] 控制证据或 [FAIL] 否定证据，不以覆盖清单结案；冲突时以本节为准。
 6. **启用时机**：槽位模型、`[交接]`、`parent_ids` / `derived_from` 只在定档完成后启用；`chain-synth` 只在已有 ≥2 条 finding 时才触发。$arm$,
-         '槽位标签与交接段（v2） [49906c58]',
+         '槽位标签与交接段（v2） [2ec0f5e4]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '槽位标签与交接段（v2） [49906c58]'
+   WHERE target.cur_note <> '槽位标签与交接段（v2） [2ec0f5e4]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [49906c58]')
+            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [2ec0f5e4]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -148,12 +150,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [49906c58]'
+          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [2ec0f5e4]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'worker'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [49906c58]');
+           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [2ec0f5e4]');
 
 -- auto：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (

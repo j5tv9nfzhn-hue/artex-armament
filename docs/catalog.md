@@ -6,7 +6,7 @@
 
 | 组 | 技能 | 正文 | 描述 | 负责 | 一句话 |
 | --- | --- | --- | --- | --- | --- |
-| recon | `browser-ctl` | 7,991 | 223 | TTFF | 本机 Chrome + curl_cffi，导航/交互/过盾/抓包/登录态复用（44 个 MCP 工具） |
+| recon | `browser-ctl` | 13,525 | 223 | TTFF | 本机 Chrome + curl_cffi，导航/交互/过盾/抓包/登录态复用（47 个 MCP 工具） |
 | hunt | `idor-hunt` | 4,764 | 141 | TTV | 越权枚举：双账号协议、引用点矩阵、9 类绕过、证据成对绑定 |
 | hunt | `hidden-surface` | 3,191 | 140 | TTV + 深度 | 前端隐藏但后端裸奔：四象限矩阵 + 前端字段提权路径 |
 | hunt | `auth-bypass` | 2,617 | 116 | TTV | 401/403 后的路径与方法变体、头伪造、JWT 七弱点、会话类 |
@@ -18,7 +18,7 @@
 | synthesis | `chain-synth` | 3,132 | 117 | ACD | 槽位模型、缺口意图、交接段、攻击路径输出 |
 | synthesis | `weaponize` | 3,154 | 99 | TTP | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复 |
 
-正文 2.1–7.8 KB，描述全部 ≤ 223 字符（上限 500）。**11 个全部可见时 listing 1,603 / 8,000 字符（20%）**，留 4 倍余量。
+正文 2.1–13.3 KB，描述全部 ≤ 223 字符（上限 500）。**11 个全部可见时 listing 1,603 / 8,000 字符（20%）**，留 4 倍余量。
 
 ## 二、可见性矩阵（`agent_skill_visibility`）
 
@@ -49,7 +49,7 @@
 
 `browser-ctl` 同时是技能和 MCP 服务器：
 
-- 技能目录内是 Python 实现（`mcp_server.py`），暴露 44 个 `browser_*` 工具，调用前缀 `mcp__browser-ctl__`
+- 技能目录内是 Python 实现（`mcp_server.py`），暴露 47 个 `browser_*` 工具，调用前缀 `mcp__browser-ctl__`
 - 注册在 `mcp_servers`：`transport=stdio`、`command=python`、`args=["<ARTEX>/skills/browser-ctl/mcp_server.py"]`
 - 技能 front matter 声明 `mcps: browser-ctl`，ARTEX 加载该技能时会解锁这些工具；同时 `agent_visibility` 让它们对 agent 直接可见（两条路都通，任一条生效即可）
 
@@ -67,7 +67,7 @@ MCP 的 agent 绑定独立于技能可见性，只给真正要浏览器的 5 个
 
 ```
 skills/hunt/idor-hunt/SKILL.md   →  <ARTEX>/skills/idor-hunt/SKILL.md
-skills/recon/browser-ctl/        →  <ARTEX>/skills/browser-ctl/（含 mcp_server.py 等 34 个文件）
+skills/recon/browser-ctl/        →  <ARTEX>/skills/browser-ctl/（含 mcp_server.py、cmd/ 与测试等实现文件）
 ```
 
 `scripts/artex_arm.py install` 负责摊平，并保留目标端已有文件（例如 `browser-ctl/config.json` 这种本地配置）。

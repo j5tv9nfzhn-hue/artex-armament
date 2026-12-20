@@ -1,0 +1,185 @@
+# -*- coding: utf-8 -*-
+"""扩展引擎的纯逻辑测试：不连浏览器、不开桥。
+
+覆盖：引擎注册、JS 表达式拼装、点击点、网络事件归并、console 事件解析。
+"""
+from __future__ import annotations
+
+import json
+from collections import deque
+
+import pytest
+
+import engines
+from engines import extension as ext
+
+
+class _StubChannel:
+    def __init__(self, events=None):
+        self.events = deque(events or [], maxlen=5000)
+
+
+def test_engine_registered_and_aliased():
+    assert "extension" in engines.names()
+    assert engines.get_engine("extension") is ext
+    for alias in ("ext", "bridge", "real"):
+        assert engines.resolve(alias) == "extension"
+    assert engines.resolve("chrome") == "chrome"
+
+
+def test_expression_wraps_script_and_args():
+    expr = ext._expression("return __args[0] + __args[1];", [1, 2], False)
+    assert expr.startswith("(function(){const __args=")
+    assert "[1, 2]" in expr
+    assert "return __args[0] + __args[1];" in expr
+
+
+def test_expression_passthrough_for_as_expr():
+    assert ext._expression("(() => 1)()", [], True) == "(() => 1)()"
+
+
+def test_expression_rejects_empty_script():
+    with pytest.raises(ValueError):
+        ext._expression("   ", [], False)
+
+
+def test_click_point_is_center():
+    point = ext._click_point({"x": 10.0, "y": 20.0, "w": 100.0, "h": 40.0})
+    assert point == {"x": 60.0, "y": 40.0}
+
+
+def test_selector_prefers_snapshot_refs(monkeypatch):
+    import page_snapshot as ps
+
+    monkeypatch.setattr(ps, "locator_for", lambda tab_id, ref: "css:#login > button")
+    assert ext._selector("7", "3") == "css:#login > button"
+
+
+def test_status_is_non_blocking_before_first_call():
+    ext._STATE.update(loop=None, channel=None)
+    info = ext.status()
+    assert info["engine"] == "extension"
+    assert info["connected"] is None
+    assert "note" in info
+
+
+def test_drain_network_builds_rows(monkeypatch):
+    events = [
+        {"type": "event", "tabId": 991, "method": "Network.requestWillBeSent",
+         "params": {"requestId": "r1", "type": "Fetch",
+                    "request": {"method": "POST", "url": "https://api.example.test/v1/login",
+                                "headers": {"Authorization": "Bearer secret-token"},
+                                "postData": '{"user":"a"}'}}},
+        {"type": "event", "tabId": 991, "method": "Network.responseReceived",
+         "params": {"requestId": "r1", "type": "Fetch",
+                    "response": {"status": 401, "headers": {"Set-Cookie": "sid=abc"}}}},
+        {"type": "event", "tabId": 992, "method": "Network.requestWillBeSent",
+         "params": {"requestId": "other", "request": {"method": "GET",
+                                                      "url": "https://ignored.test/"}}},
+    ]
+    stub = _StubChannel(events)
+    monkeypatch.setattr(ext, "_channel", lambda: stub)
+    ext._STATE["network"].pop("991", None)
+    ext._drain_network("991")
+
+    store = ext._STATE["network"]["991"]
+    assert len(store["rows"]) == 1
+    row = store["rows"][0]
+    assert row["method"] == "POST"
+    assert row["host"] == "api.example.test"
+    assert row["status"] == 401
+    assert row["post_len"] == len('{"user":"a"}')
+    # 凭据必须脱敏，不能把真 token 写进证据
+    assert row["req_headers"]["Authorization"] != "Bearer secret-token"
+    assert row["resp_headers"]["Set-Cookie"] != "sid=abc"
+    # 别的标签页的事件不该进这张表，也不该被消费掉
+    assert list(stub.events) and stub.events[0]["tabId"] == 992
+
+
+def test_drain_network_marks_failures(monkeypatch):
+    events = [
+        {"type": "event", "tabId": 993, "method": "Network.requestWillBeSent",
+         "params": {"requestId": "x", "request": {"method": "GET", "url": "https://a.test/"}}},
+        {"type": "event", "tabId": 993, "method": "Network.loadingFailed",
+         "params": {"requestId": "x", "errorText": "net::ERR_BLOCKED_BY_CLIENT"}},
+    ]
+    stub = _StubChannel(events)
+    monkeypatch.setattr(ext, "_channel", lambda: stub)
+    ext._STATE["network"].pop("993", None)
+    ext._drain_network("993")
+    row = ext._STATE["network"]["993"]["rows"][0]
+    assert row["failed"] is True
+    assert "ERR_BLOCKED" in row["fail_info"]
+
+
+def test_console_messages_parses_events(monkeypatch):
+    class _Tab:
+        tab_id = "994"
+
+    events = [
+        {"type": "event", "tabId": 994, "method": "Runtime.consoleAPICalled",
+         "params": {"type": "log", "args": [{"value": "hello"}, {"value": "world"}]}},
+        {"type": "event", "tabId": 994, "method": "Log.entryAdded",
+         "params": {"entry": {"level": "error", "text": "boom", "url": "https://a.test/x.js"}}},
+        {"type": "event", "tabId": 994, "method": "Runtime.exceptionThrown",
+         "params": {"exceptionDetails": {"text": "Uncaught TypeError"}}},
+    ]
+    stub = _StubChannel(events)
+    monkeypatch.setattr(ext, "_channel", lambda: stub)
+    monkeypatch.setattr(ext, "_tab", lambda tab_id=None: _Tab())
+    out = ext.console_messages(all=True)
+    assert out["count"] == 3
+    texts = [row["text"] for row in out["messages"]]
+    assert "hello world" in texts
+    assert "boom" in texts
+    assert "Uncaught TypeError" in texts
+
+
+def test_unsupported_tools_raise_clear_errors():
+    for func, kwargs in ((ext.set_headers, {"headers": {"X": "1"}}),
+                         (ext.add_init_js, {"script": "1"}),
+                         (ext.drop_on, {"target": "#a"}),
+                         (ext.dialog, {})):
+        with pytest.raises(RuntimeError) as info:
+            func(**kwargs)
+        assert "扩展模式" in str(info.value)
+
+
+def test_live_view_tools_registered():
+    import mcp_server
+
+    names = {tool["name"] for tool in mcp_server.TOOLS}
+    assert "browser_live_view" in names
+    assert "browser_click_at" in names
+    assert len(mcp_server.TOOLS) == 47
+
+
+def test_live_view_status_before_start():
+    out = ext.live_view("status")
+    assert out["live"]["running"] is False
+    assert out["live"]["frames"] == 0
+
+
+def test_live_view_ignores_other_tabs_and_stores_frames():
+    import base64
+
+    view = ext.LiveView()
+    view.tab_id = "555"
+    view.on_event({"tabId": 999, "method": "Page.screencastFrame",
+                   "params": {"data": base64.b64encode(b"nope").decode(), "sessionId": 1}})
+    assert view.frames == 0
+    payload = base64.b64encode(b"jpeg-bytes").decode()
+    view.on_event({"tabId": 555, "method": "Page.screencastFrame",
+                   "params": {"data": payload}})
+    assert view.frames == 1
+    assert view.frame == b"jpeg-bytes"
+
+
+def test_chrome_engine_exposes_same_surface():
+    from engines import chrome
+
+    for name in ("live_view", "click_at", "open_browser", "dialog", "resize",
+                 "emulate_media", "console_messages"):
+        assert hasattr(chrome, name), name
+    with pytest.raises(RuntimeError):
+        chrome.live_view("start")

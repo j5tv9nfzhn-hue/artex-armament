@@ -21,6 +21,12 @@ DEFAULTS: Dict[str, Any] = {
     "connect_mode": "auto",
     "debug_addr": "127.0.0.1:9222",
     "challenge_wait_s": 20,
+    "challenge_settle_s": 8,
+    "extension_ports": [47821, 47822, 47823, 47824],
+    "extension_auto_launch": True,
+    "extension_wait_s": 30,
+    "live_view_port": 0,
+    "live_view_quality": 60,
     "idle_close_s": 600,
     "auto_show_on_challenge": True,
     "chrome_path": "",
@@ -113,13 +119,14 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
     cfg["max_tabs"] = _as_int(cfg.get("max_tabs"), 10)
     cfg["start_fail_threshold"] = _as_int(cfg.get("start_fail_threshold"), 3)
     cfg["challenge_wait_s"] = _as_int(cfg.get("challenge_wait_s"), 20)
+    cfg["challenge_settle_s"] = _as_int(cfg.get("challenge_settle_s"), 8)
     cfg["idle_close_s"] = _as_int(cfg.get("idle_close_s"), 600)
     cfg["connect_mode"] = str(cfg.get("connect_mode") or "launch").strip().lower()
     if cfg["connect_mode"] not in ("launch", "attach", "auto"):
         cfg["connect_mode"] = "launch"
     cfg["debug_addr"] = str(cfg.get("debug_addr") or "127.0.0.1:9222").strip()
     cfg["engine"] = str(cfg.get("engine") or "chrome").strip().lower()
-    if cfg["engine"] not in ("chrome", "protocol", "hybrid"):
+    if cfg["engine"] not in ("chrome", "protocol", "hybrid", "extension"):
         cfg["engine"] = "chrome"
     return cfg
 

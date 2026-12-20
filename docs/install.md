@@ -53,7 +53,7 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 
 ```
 [config] skill 目录: ...\ARTEX\skills
-[mcp] browser-ctl 发现 44 个工具并已缓存
+[mcp] browser-ctl 发现 47 个工具并已缓存
 ```
 
 ## 生效时机
