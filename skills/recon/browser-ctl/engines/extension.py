@@ -89,39 +89,102 @@ async def _boot_channel(ports):
     return await ec.open_bridge(ports=ports, log=_log)
 
 
+def _listen_ports() -> tuple:
+    """桥的监听端口集合。
+
+    扩展侧的探测端口硬编码在 `extension/service-worker.js`（`BRIDGE_PORTS`），扩展读不到
+    本机 config，所以**默认端口必须永远一起监听**；`extension_ports` 只能当成追加端口，
+    否则把 config 写成别的值就等于把扩展和桥拆开（RC-1：端口错位，扩展永远连不上）。
+    """
+    cfg = _cfg()
+    extra: List[int] = []
+    for raw in (cfg.get("extension_ports") or []):
+        try:
+            port = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if 0 < port < 65536 and port not in extra:
+            extra.append(port)
+    ports = [port for port in ec.DEFAULT_PORTS]
+    ports.extend(port for port in extra if port not in ports)
+    return tuple(ports)
+
+
+def _ping(port: int, timeout: float = 0.5) -> Dict[str, Any]:
+    """探一下这个端口上是不是已经有一个 browser-ctl 扩展桥在跑。"""
+    import urllib.error
+    import urllib.request
+
+    url = f"http://127.0.0.1:{int(port)}/artex-browser-bridge/v1/ping"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8", "replace")) or {}
+    except (urllib.error.URLError, OSError, ValueError):
+        return {}
+
+
+def _busy_hint(ports) -> str:
+    """端口全被占时，说清楚是谁占的——不要只丢一句「端口都被占用」。"""
+    for port in ports:
+        info = _ping(port)
+        if info.get("app") == "artex-browser-ctl":
+            return (f"扩展桥已被另一个 mcp_server 进程占用（端口 {port}，ping 正常）。"
+                    "扩展只保持一条连接，本进程无法共用这条桥："
+                    "确认只有一份 browser-ctl 在跑，或把 engine 设回 chrome。")
+    return (f"端口 {list(ports)} 全被占用，但都不是 browser-ctl 扩展桥；"
+            "用 netstat -ano | Select-String '<端口>' 查占用进程。")
+
+
 def _boot() -> Dict[str, Any]:
     """起桥（只监听端口，不等扩展、不拉浏览器）。"""
     with _LOCK:
         if _STATE.get("loop") is not None:
             return _STATE
-        cfg = _cfg()
-        ports = tuple(int(p) for p in (cfg.get("extension_ports") or ec.DEFAULT_PORTS))
+        ports = _listen_ports()
         loop = _Loop()
-        channel, server, port = loop.call(_boot_channel(ports), 30)
-        _STATE.update(loop=loop, channel=channel, server=server, port=port)
+        try:
+            channel, server, port = loop.call(_boot_channel(ports), 30)
+        except RuntimeError as exc:
+            raise RuntimeError(f"{exc}；{_busy_hint(ports)}") from exc
+        _STATE.update(loop=loop, channel=channel, server=server, port=port, ports=list(ports))
         return _STATE
 
 
+def _not_connected_hint() -> str:
+    cfg = _cfg()
+    ports = _STATE.get("ports") or list(_listen_ports())
+    bridge = _STATE.get("port") or 0
+    parts = [
+        f"桥在监听 {ports}（已绑定 {bridge or '无'}），扩展侧探测 {list(ec.DEFAULT_PORTS)}",
+        "① 日常 Chrome 是否开着（扩展只存在于你自己的 Chrome 里，本引擎不会另起浏览器）",
+        "② chrome://extensions 是否已加载 skills/recon/browser-ctl/extension 且为启用状态",
+        "③ 端口是否被别的 mcp_server 进程占着（扩展桥是单客户端）",
+    ]
+    if not cfg.get("extension_auto_launch", False):
+        parts.append("extension_auto_launch=false：不会自动拉起 Chrome；需要时把它设成 true")
+    return "；".join(parts)
+
+
 def _ensure(launch: bool = True, wait_s: Optional[float] = None) -> Dict[str, Any]:
-    """确保扩展连上：已连直接返回；没连就（可选）用默认 profile 拉起 Chrome 再等。"""
+    """确保扩展连上：已连直接返回；没连就（可选，默认不做）用默认 profile 拉起 Chrome 再等。"""
     state = _boot()
     channel = state["channel"]
     if channel.connected.is_set():
         return state
     cfg = _cfg()
     wait = float(wait_s if wait_s is not None else (cfg.get("extension_wait_s", 30) or 30))
-    if launch and bool(cfg.get("extension_auto_launch", True)):
+    if launch and bool(cfg.get("extension_auto_launch", False)):
         status = state["loop"].call(ec.ensure_browser(
             channel, url="about:blank", wait_s=wait,
             chrome=str(cfg.get("chrome_path") or ""), log=_log), wait + 90)
+        # 自动拉起会新开浏览器：必须显式回传，别让「桥不通」静默变成「AI 自己起浏览器」。
+        status = dict(status, auto_launched=bool(status.get("launched")))
     else:
         status = {"connected": state["loop"].call(channel.wait_connected(wait), wait + 10),
                   "launched": False}
     state["launch"] = status
     if not status.get("connected"):
-        raise RuntimeError(
-            "扩展未连接：chrome://extensions → 开发者模式 → 加载已解压的扩展程序 → 选 "
-            "skills/recon/browser-ctl/extension，然后重试")
+        raise RuntimeError(f"扩展未连接（等了 {wait:.0f}s）：{_not_connected_hint()}")
     return state
 
 
@@ -294,6 +357,10 @@ def _press_key(tab: Tab, key: str) -> Dict[str, Any]:
 
 def status(probe: bool = False) -> Dict[str, Any]:
     info: Dict[str, Any] = {"engine": "extension", "bridge_port": _STATE.get("port", 0),
+                            "ports": _STATE.get("ports") or list(_listen_ports()),
+                            "extension_ports": list(ec.DEFAULT_PORTS),
+                            "auto_launch": bool(_cfg().get("extension_auto_launch", False)),
+                            "wait_s": _cfg().get("extension_wait_s", 30),
                             "dirs": _dirs()}
     if _STATE.get("loop") is None and not probe:
         info.update({"connected": None, "note": "扩展桥未启动（首次调用 browser_* 时才会起）"})
@@ -308,7 +375,8 @@ def status(probe: bool = False) -> Dict[str, Any]:
             "current_tab": _STATE.get("tab"),
         })
     except Exception as exc:  # noqa: BLE001
-        info.update({"connected": False, "error": f"{type(exc).__name__}: {exc}"})
+        info.update({"connected": False, "error": f"{type(exc).__name__}: {exc}",
+                     "hint": _not_connected_hint()})
     return info
 
 

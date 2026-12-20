@@ -183,3 +183,49 @@ def test_chrome_engine_exposes_same_surface():
         assert hasattr(chrome, name), name
     with pytest.raises(RuntimeError):
         chrome.live_view("start")
+
+
+def test_listen_ports_always_include_extension_defaults(monkeypatch):
+    """RC-1 回归：扩展只探测硬编码的 47821-47824，config 写成别的端口也必须照样监听。"""
+    import extension_client as ec
+
+    monkeypatch.setattr(ext, "_cfg", lambda: {"extension_ports": [9377, 9378, 9379, 9380]})
+    ports = ext._listen_ports()
+    for port in ec.DEFAULT_PORTS:
+        assert port in ports
+    assert tuple(ports[:len(ec.DEFAULT_PORTS)]) == tuple(ec.DEFAULT_PORTS)
+    assert 9377 in ports
+
+    monkeypatch.setattr(ext, "_cfg", lambda: {"extension_ports": "坏值"})
+    assert ext._listen_ports() == tuple(ec.DEFAULT_PORTS)
+
+
+def test_auto_launch_is_off_by_default():
+    """RC-4：桥不通时不许悄悄另起浏览器。"""
+    from config import DEFAULTS
+
+    assert DEFAULTS["extension_auto_launch"] is False
+
+
+def test_busy_hint_names_the_other_process(monkeypatch):
+    monkeypatch.setattr(ext, "_ping", lambda port, timeout=0.5: {"app": "artex-browser-ctl"})
+    hint = ext._busy_hint((47821, 47822))
+    assert "另一个 mcp_server 进程" in hint and "47821" in hint
+
+    monkeypatch.setattr(ext, "_ping", lambda port, timeout=0.5: {})
+    assert "都不是 browser-ctl 扩展桥" in ext._busy_hint((47821,))
+
+
+def test_status_reports_ports_and_hint_when_disconnected(monkeypatch):
+    monkeypatch.setattr(ext, "_STATE", {"loop": object(), "channel": None, "port": 47821,
+                                        "ports": [47821, 47822]})
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("扩展未连接")
+
+    monkeypatch.setattr(ext, "_ensure", boom)
+    info = ext.status(probe=True)
+    assert info["connected"] is False
+    assert info["ports"] == [47821, 47822]
+    assert info["extension_ports"] == list(__import__("extension_client").DEFAULT_PORTS)
+    assert "chome://extensions".replace("chome", "chrome") in info["hint"]

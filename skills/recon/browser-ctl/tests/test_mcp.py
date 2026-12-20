@@ -225,3 +225,36 @@ def test_navigate_honors_single_call_engine_override(monkeypatch):
     assert out["status"] == 200
     assert len(calls) == 1
     assert calls[0]["url"] == "https://a.test"
+
+
+def test_navigate_schema_accepts_extension_engine():
+    """RC-5 回归：worker 传 engine=extension 不能被 schema 吃掉。"""
+    tools = {tool["name"]: tool for tool in m.TOOLS}
+    enum = tools["browser_navigate"]["inputSchema"]["properties"]["engine"]["enum"]
+    assert "extension" in enum
+    assert set(enum) == {"chrome", "protocol", "hybrid", "extension"}
+
+
+def test_status_reports_config_freshness():
+    data = m.call_tool("browser_status", {})["structuredContent"]
+    assert data["engine_effective"] in m.engines.names()
+    for key in ("config_source", "config_files", "config_loaded_at", "config_mtime",
+                "config_changed", "engines"):
+        assert key in data, key
+
+
+def test_config_change_hot_swaps_engine(tmp_path, monkeypatch):
+    """RC-2 回归：长驻进程里改了 config.engine 必须立刻生效，不用重启 artex。"""
+    cfg = tmp_path / "config.json"
+    cfg.write_text('{"engine": "extension"}', encoding="utf-8")
+    monkeypatch.setattr(m, "_config_files", lambda: [str(cfg)])
+    monkeypatch.setattr(m, "load_config", lambda path=None: {"engine": "extension"})
+    monkeypatch.setattr(m.bs, "configure", lambda cfg=None, log_callback=None: cfg or {})
+    monkeypatch.setitem(m.CONFIG_STATE, "stamp", ())
+    m._refresh_engine()
+    try:
+        assert m.CONFIG_STATE["engine"] == "extension"
+        assert m.E.__name__.endswith("extension")
+    finally:
+        m._set_engine("chrome")
+    assert m.E.__name__.endswith("chrome")

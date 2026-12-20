@@ -155,6 +155,21 @@ python cmd\cf_bench.py --scenario interactive --os-fallback
 2. `ClientToScreen` 拿到的是客户区原点，而 Chrome 的标签栏/地址栏画在客户区**里面**，
    视口还要再补 `outerHeight - innerHeight`；边框已在客户区原点里，不能再加一次。
 
+**第四轮：故障修复后的线上验收（2026-12-20 23:44，`engine: extension` 经 MCP stdio）**
+
+目标站 `https://selgpt.app`（任务 #19，库内授权）。全程单进程 MCP、无自动拉起浏览器（`launched: false`）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| `browser_status` | `engine=extension`、`engine_effective=extension`、`config_loaded_at` 有值、`config_changed=false` |
+| 扩展连通 | `connected=true`、`extensionVersion=0.2.0`，桥监听 `47821-47824`，绑定 `47821` |
+| `browser_tabs new` + `wait_for load` | 临时页标题 `SelGPT: GPT, Claude, Gemini and Kimi in One AI Chat`，正文 7,890 字 |
+| `browser_challenge` / `browser_turnstile detect` | `grade=none`、`cf_count=0`、`token_present=false`——**受信画像下 Turnstile 根本不出现** |
+| 收尾 | 关掉临时页；用户原有的标签页没有被切换、没有被导航 |
+
+同一份代码在修复前是 `chrome` 引擎每次新开空 profile → 必出 `interactive/hard` 且点击必败；
+差别正是「受信 Chrome 的会话画像」，与出口 IP 无关。
+
 ## 七、已知限制
 
 - **整页挑战没有官方 demo**：Cloudflare 只公开 Turnstile 的测试站与测试 key。要复现整页挑战，
@@ -177,15 +192,34 @@ python cmd\cf_bench.py --scenario interactive --os-fallback
 {
   "engine": "extension",
   "extension_ports": [47821, 47822, 47823, 47824],
-  "extension_auto_launch": true,
+  "extension_auto_launch": false,
   "extension_wait_s": 30
 }
 ```
 
-- `extension_auto_launch`：连不上扩展时用**默认 profile** 拉起 Chrome（扩展就装在那儿）；
-- `extension_ports`：桥监听的端口，扩展会按这个顺序试；
-- `browser_status` 会做一次 3 秒短探测（不拉浏览器），报告 `connected` / 扩展版本 / 当前标签页；
+- `extension_ports` **只是追加端口**：`47821-47824` 永远会被监听，因为扩展侧的探测端口硬编码在
+  `extension/service-worker.js`，扩展读不到本机 config。把它写成别的值不会再拆散两边
+  （2026-12-20 的 RC-1 就是这里写错成 9377-9380，扩展永远连不上）。
+- `extension_auto_launch` 默认 `false`：桥不通时报「扩展未连接」并列出桥端口、扩展探测端口和三条检查项，
+  **不会**悄悄另起一个 Chrome（RC-4）。真想让引擎自己拉起日常 Chrome 再设 `true`，
+  此时返回里带 `auto_launched: true`，AI 与日志都能看出来这次是新开的浏览器。
+- `browser_status` 会做一次 3 秒短探测（不拉浏览器），报告 `connected` / 扩展版本 / 当前标签页 /
+  `ports` / `hint`，并额外给出 `engine`、`engine_effective`、`config_source`、`config_loaded_at`、
+  `config_mtime`、`config_changed`——排查「文件里写 extension、进程里还是 chrome」时先看这几项。
+- 配置改动**热加载**：`mcp_server.py` 每个请求前比对 `config.example.json` / `config.json` /
+  `--config=` 的 mtime+size，变了就重读并切换引擎（RC-2），改完不必重启 artex。
+- `browser_navigate` 的 `engine` 参数支持 `chrome / protocol / hybrid / extension`，单次覆盖真的会切到
+  对应引擎（RC-5），不再被 schema 吃掉参数。
 - `browser_close` 只停桥，**不会关用户的浏览器**。
+
+### 排查顺序（连不上时按这个走）
+
+1. `browser_status` → `engine_effective` 是不是 `extension`？不是就看 `config_source` / `config_changed`。
+2. `engine_state.connected=false` 且 `error` 提到「端口都被占用」→ 另一个 `mcp_server` 进程已经持有桥
+   （扩展只保持一条连接，一次只能有一个进程拥有桥）；`_busy_hint` 会直接点名占用端口。
+3. `engine_state.hint` 里三条：日常 Chrome 是否开着、`chrome://extensions` 是否加载了本扩展、端口归属。
+4. 还是一直 `connected=false`：`netstat -ano | Select-String '4782[1-4]'` 看有没有 LISTENING，
+   再看 `chrome://extensions` 里 service worker 有没有报错（`tests/test_extension_static.py` 管这一类）。
 
 工具覆盖（MCP stdio 实测，2026-12-20）：
 

@@ -7,13 +7,14 @@
   "debug_addr": "127.0.0.1:9222",
   "_comment_challenge": "challenge_settle_s: 文档加载后最多再等几秒让 Clerk/Turnstile 组件异步挂载（认证页或已引用相关脚本时生效）；challenge_wait_s: 命中软性挑战时最多等多少秒自行通过；auto_show_on_challenge: 命中挑战先把窗口还原到桌面（Turnstile 需要真实出帧与点击）。",
   "challenge_settle_s": 8,
+  "_comment_extension": "扩展引擎（engine=extension）：扩展的探测端口硬编码在 extension/service-worker.js，所以这里的 extension_ports 只是追加端口，默认的 47821-47824 永远都会监听。extension_auto_launch 默认 false：桥不通时报「扩展未连接」，不会悄悄另起一个 Chrome。",
   "extension_ports": [
     47821,
     47822,
     47823,
     47824
   ],
-  "extension_auto_launch": true,
+  "extension_auto_launch": false,
   "extension_wait_s": 30,
   "live_view_port": 0,
   "live_view_quality": 60,

@@ -13,14 +13,16 @@ ARTEX 侧已实测支持 2025-06-18 与 2024-11-05，工具名会被拼成 `mcp_
 from __future__ import annotations
 
 import atexit
+import datetime
 import json
 import os
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import browser_session as bs  # noqa: E402
+import config as config_mod  # noqa: E402
 import connectivity  # noqa: E402
 import engines  # noqa: E402
 from config import load_config  # noqa: E402
@@ -48,6 +50,57 @@ def _set_engine(name: str) -> None:
     """按 config.engine 选后端；扩展模式下 E 就是 engines.extension。"""
     global E
     E = engines.get_engine(name)
+    log(f"引擎={E.__name__.rsplit('.', 1)[-1]}（config.engine={name}）")
+
+
+CONFIG_STATE: Dict[str, Any] = {"explicit": "", "stamp": (), "loaded_at": "", "engine": "chrome"}
+
+
+def _now() -> str:
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _config_files() -> List[str]:
+    """参与合并的配置文件（顺序即优先级：example → config.json → --config=）。"""
+    return [path for path in (config_mod.EXAMPLE_FILE, config_mod.CONFIG_FILE,
+                              CONFIG_STATE["explicit"]) if path]
+
+
+def _config_stamp() -> Tuple[Tuple[str, float, int], ...]:
+    stamp = []
+    for path in _config_files():
+        try:
+            stat = os.stat(path)
+            stamp.append((path, round(stat.st_mtime, 3), stat.st_size))
+        except OSError:
+            stamp.append((path, 0.0, 0))
+    return tuple(stamp)
+
+
+def _remember_config(cfg: Dict) -> None:
+    CONFIG_STATE.update(stamp=_config_stamp(), loaded_at=_now(),
+                        engine=cfg.get("engine", "chrome"))
+
+
+def _refresh_engine() -> None:
+    """长驻进程：config 文件改过就重读并切引擎，不必重启 artex。
+
+    旧版只在 main() 里读一次，改完 config 进程里还是旧引擎——排查时看到
+    engine=chrome 与文件里的 extension 不一致，正是 RC-2 的来源。
+    """
+    stamp = _config_stamp()
+    if stamp == CONFIG_STATE["stamp"]:
+        return
+    try:
+        cfg = load_config(CONFIG_STATE["explicit"] or None)
+    except Exception as exc:  # noqa: BLE001
+        log(f"配置重读失败，继续用当前引擎：{type(exc).__name__}: {exc}")
+        return
+    engine = cfg.get("engine") or "chrome"
+    bs.configure(cfg, log_callback=log)
+    _set_engine(engine)
+    _remember_config(cfg)
+    log(f"配置热加载：engine={engine}（{', '.join(_config_files())}）")
 
 
 def log(message: str) -> None:
@@ -157,10 +210,10 @@ def _navigate(args: Dict) -> Dict:
                 return got
             got["fallback_reason"] = f"协议模式被判为受控（status={got.get('status')}）→ 切 chrome 内核"
 
-    out = E.navigate(url=url, tab_id=_s(args, "tab_id"),
-                     snapshot=_b(args, "snapshot", True),
-                     capture=_b(args, "capture", True),
-                     wait_idle=_b(args, "wait_idle", True))
+    out = engines.get_engine(engine).navigate(url=url, tab_id=_s(args, "tab_id"),
+                                              snapshot=_b(args, "snapshot", True),
+                                              capture=_b(args, "capture", True),
+                                              wait_idle=_b(args, "wait_idle", True))
     if engine == "hybrid":
         out["engine"] = "hybrid→chrome"
     return out
@@ -170,11 +223,27 @@ def _open_browser(args: Dict) -> Dict:
     return E.open_browser(_s(args, "url"), snapshot=_b(args, "snapshot", True))
 
 
+def _status(_args: Dict) -> Dict:
+    """引擎 + 配置新鲜度：排查「文件写的 extension，进程里却是 chrome」这类问题。"""
+    state = _engine_status()
+    return {
+        "engine": CONFIG_STATE.get("engine", "chrome"),
+        "engine_effective": E.__name__.rsplit(".", 1)[-1],
+        "engine_state": state,
+        "chrome": state,
+        "protocol": P.status(),
+        "config_source": CONFIG_STATE.get("explicit") or config_mod.CONFIG_FILE,
+        "config_files": _config_files(),
+        "config_loaded_at": CONFIG_STATE.get("loaded_at"),
+        "config_mtime": max((item[1] for item in _config_stamp()), default=0.0),
+        "config_changed": _config_stamp() != CONFIG_STATE.get("stamp"),
+        "config_keys": sorted((bs.cfg() or {}).keys()),
+        "engines": engines.names(),
+    }
+
+
 DISPATCH = {
-    "browser_status": lambda a: {"chrome": _engine_status(), "protocol": P.status(),
-                                 "config_keys": sorted((bs.cfg() or {}).keys()),
-                                 "engine": (bs.cfg() or {}).get("engine", "chrome"),
-                                 "engines": engines.names()},
+    "browser_status": _status,
     "browser_connectivity": lambda a: {"text": connectivity.format_check_results(
         connectivity.run_connectivity_checks(bs.cfg() or load_config()))},
     "browser_open_browser": _open_browser,
@@ -385,7 +454,7 @@ TOOLS: List[Dict] = [
                              "capture": _p("boolean", "是否同时开网络留痕", default=True),
                              "wait_idle": _p("boolean", "是否等文档加载完成", default=True),
                              "tab_id": _p("string", "在指定标签页里导航"),
-                             "engine": _p("string", "单次覆盖：chrome / protocol / hybrid", enum=["chrome", "protocol", "hybrid"]),
+                             "engine": _p("string", "单次覆盖：chrome / protocol / hybrid / extension（extension = 本机真实 Chrome + 扩展桥）", enum=["chrome", "protocol", "hybrid", "extension"]),
                              "headers": _p("object", "协议模式的请求头"),
                              "impersonate": _p("string", "协议模式 TLS 指纹"),
                              "state_path": _p("string", "协议模式复用哪个 storage_state"),
@@ -705,7 +774,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     cfg = load_config()
     for arg in argv:
         if arg.startswith("--config="):
-            cfg = load_config(arg.split("=", 1)[1])
+            CONFIG_STATE["explicit"] = arg.split("=", 1)[1]
+            cfg = load_config(CONFIG_STATE["explicit"])
         elif arg == "--headless":
             cfg["headless"] = True
         elif arg == "--headed":
@@ -714,6 +784,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             cfg["proxy"] = argv[argv.index("--proxy") + 1]
     bs.configure(cfg, log_callback=log)
     _set_engine(cfg.get("engine", "chrome"))
+    _remember_config(cfg)
     atexit.register(_shutdown)
 
     log(f"引擎={cfg.get('engine')} headless={cfg.get('headless')} "
@@ -725,6 +796,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         line = line.strip()
         if not line:
             continue
+        _refresh_engine()
         try:
             request = json.loads(line)
         except ValueError:

@@ -107,12 +107,11 @@ python cmd\cf_bench.py --scenario interactive --mode os
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `engine` | `chrome` | `chrome` / `protocol` / `hybrid`（协议优先，被判受控自动切内核） |
 | `connect_mode` | `auto` | `auto` = 调试端口在就 attach 外部有头 Chrome，否则自己启动；`attach` = 只连外部；`launch` = 老行为 |
 | `debug_addr` | `127.0.0.1:9222` | attach 目标；由 `cmd/open_debug_chrome.py` 起的有头 Chrome 提供 |
 | `engine` | `chrome` | `chrome` / `protocol` / `extension` / `hybrid`；`extension` = 接管日常 Chrome（见下） |
-| `extension_ports` | `[47821,47822,47823,47824]` | 扩展桥监听端口，扩展按序尝试 |
-| `extension_auto_launch` | `true` | 扩展没连上时用默认 profile 拉起 Chrome |
+| `extension_ports` | `[47821,47822,47823,47824]` | 追加端口：这 4 个默认端口永远监听（扩展侧硬编码，读不到 config） |
+| `extension_auto_launch` | `false` | 默认不拉浏览器：连不上就明确报「扩展未连接」；设 `true` 才用默认 profile 起 Chrome |
 | `extension_wait_s` | `30` | 等扩展连上的秒数 |
 | `challenge_settle_s` | `8` | 文档加载后最多再等几秒让 Clerk/Turnstile 异步挂载；认证页或已引用相关脚本时生效 |
 | `challenge_wait_s` | `20` | 命中软性挑战时最多等多少秒自行通过；可见 Turnstile 立即返回 `needs_click` |

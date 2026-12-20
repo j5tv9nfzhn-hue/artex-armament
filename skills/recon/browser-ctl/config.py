@@ -23,7 +23,9 @@ DEFAULTS: Dict[str, Any] = {
     "challenge_wait_s": 20,
     "challenge_settle_s": 8,
     "extension_ports": [47821, 47822, 47823, 47824],
-    "extension_auto_launch": True,
+    # 扩展桥永远先监听这 4 个默认端口（扩展硬编码），配置里的端口只作追加。
+    # 自动拉起 Chrome 默认关：桥不通时应该明确报「扩展未连接」，而不是悄悄新开一个浏览器。
+    "extension_auto_launch": False,
     "extension_wait_s": 30,
     "live_view_port": 0,
     "live_view_quality": 60,
