@@ -183,8 +183,13 @@ def _looks_blocked(status: int, body: str) -> bool:
 
 def _navigate(args: Dict) -> Dict:
     cfg = bs.cfg() or load_config()
+    configured = engines.resolve(cfg.get("engine", "chrome"))
     requested = _s(args, "engine").strip().lower()
     engine = engines.resolve(requested or cfg.get("engine", "chrome"))
+    downgraded = ""
+    if configured == "extension" and engine == "chrome":
+        # 自启的 chrome 是空 profile（无历史/无 cookie），过盾必败；配置为 extension 时不许降级。
+        engine, downgraded = "extension", "config.engine=extension 时禁止降级到自启 profile"
     url = _s(args, "url")
 
     if engine in ("protocol", "hybrid"):
@@ -216,6 +221,29 @@ def _navigate(args: Dict) -> Dict:
                                               wait_idle=_b(args, "wait_idle", True))
     if engine == "hybrid":
         out["engine"] = "hybrid→chrome"
+    if downgraded:
+        out["engine_forced"] = "extension"
+        out["engine_forced_reason"] = downgraded
+        out["hint"] = ("已强制走 engine=extension（用户真实 Chrome）。要纯协议就显式传 engine=protocol；"
+                       "要换回自启内核请改 config.json 的 engine。")
+    if isinstance(out.get("challenge"), dict):
+        _challenge_guard(out, out["challenge"])
+    return out
+
+
+def _challenge_guard(out: Dict, state: Dict) -> Dict:
+    """挑战出现但走的不是真实 Chrome：明确标记「这条路必败」，别让 agent 继续重试。"""
+    grade = str((state or {}).get("grade") or "")
+    if grade not in ("interactive", "hard"):
+        return out
+    engine_now = E.__name__.rsplit(".", 1)[-1]
+    if engine_now == "extension":
+        return out
+    out["engine_switch_required"] = True
+    out["engine_now"] = engine_now
+    out["hint"] = (f"当前引擎是 {engine_now}（自启空 profile，无历史/无 cookie），过这个挑战 100% 失败。"
+                   "把 config.json 的 engine 改成 extension 接管用户真实 Chrome 后重试；"
+                   "不许连续点击、不许刷新；纯协议能拿到数据就先走 browser_http_request。")
     return out
 
 
@@ -223,9 +251,22 @@ def _open_browser(args: Dict) -> Dict:
     return E.open_browser(_s(args, "url"), snapshot=_b(args, "snapshot", True))
 
 
+def _challenge_tool(args: Dict) -> Dict:
+    out = E.challenge_state(wait_s=_i(args, "wait_s"), show=_b(args, "show", False),
+                            tab_id=_s(args, "tab_id"))
+    return _challenge_guard(out, out.get("challenge") or {})
+
+
+def _turnstile_tool(args: Dict) -> Dict:
+    out = E.turnstile(action=_s(args, "action", "detect"), wait_s=_i(args, "wait_s"),
+                      tab_id=_s(args, "tab_id"))
+    return _challenge_guard(out, out.get("challenge") or {})
+
+
 def _status(_args: Dict) -> Dict:
     """引擎 + 配置新鲜度：排查「文件写的 extension，进程里却是 chrome」这类问题。"""
     state = _engine_status()
+    configured = engines.resolve(CONFIG_STATE.get("engine", "chrome"))
     return {
         "engine": CONFIG_STATE.get("engine", "chrome"),
         "engine_effective": E.__name__.rsplit(".", 1)[-1],
@@ -239,6 +280,13 @@ def _status(_args: Dict) -> Dict:
         "config_changed": _config_stamp() != CONFIG_STATE.get("stamp"),
         "config_keys": sorted((bs.cfg() or {}).keys()),
         "engines": engines.names(),
+        "routing": {
+            "protocol_first": True,
+            "browser": "extension（用户真实 Chrome）" if configured == "extension" else configured,
+            "self_launch": "forbidden" if configured == "extension" else "allowed",
+            "note": ("前端逆向 / 接口抓取优先 browser_http_request；浏览器只在 JS 渲染细节、"
+                     "复杂交互与人机验证时开；出现挑战且 engine_switch_required=true 说明当前路线必败"),
+        },
     }
 
 
@@ -248,12 +296,8 @@ DISPATCH = {
         connectivity.run_connectivity_checks(bs.cfg() or load_config()))},
     "browser_open_browser": _open_browser,
     "browser_navigate": _navigate,
-    "browser_challenge": lambda a: E.challenge_state(wait_s=_i(a, "wait_s"),
-                                                     show=_b(a, "show", False),
-                                                     tab_id=_s(a, "tab_id")),
-    "browser_turnstile": lambda a: E.turnstile(action=_s(a, "action", "detect"),
-                                               wait_s=_i(a, "wait_s"),
-                                               tab_id=_s(a, "tab_id")),
+    "browser_challenge": _challenge_tool,
+    "browser_turnstile": _turnstile_tool,
     "browser_live_view": lambda a: E.live_view(action=_s(a, "action", "start"),
                                                quality=_i(a, "quality", 60),
                                                max_width=_i(a, "max_width", 1280),

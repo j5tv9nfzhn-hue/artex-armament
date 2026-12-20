@@ -263,7 +263,8 @@ ARTEX 会同时拉起多个 `mcp_server.py`，而扩展只维持一条 WebSocket
 
 | 通道 | 何时用 |
 | --- | --- |
-| `engine=chrome`（DrissionPage 自启） | 常规侦察、批量页面操作；不需要真实 profile |
+| `browser_http_request`（协议） | 前端逆向、接口抓取、参数枚举与越权矩阵的默认路线，不占浏览器 |
+| `engine=chrome`（DrissionPage 自启） | 只在没装扩展的机器上用；`engine=extension` 时导航传 `engine=chrome` 会被强制改回 extension（空 profile 过盾必败） |
 | `engine=extension`（本文） | 需要真实登录态 / 真实 cookie / 过 Cloudflare 挑战时；注册、登录、拿 `cf_clearance` |
 | `browser_http_request`（curl_cffi） | 已知 API 源站，直接协议复放，不碰前端 |
 

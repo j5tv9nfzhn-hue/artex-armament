@@ -99,12 +99,18 @@ Turnstile 的硬约束：token **5 分钟有效、单次使用、IP/会话绑定
 
 | 场景 | 用什么 | 为什么 |
 |---|---|---|
-| 纯 API 探测、越权矩阵、参数枚举 | `browser_http_request` / `browser_http_batch` | curl_cffi 带 TLS 指纹降级（chrome142→chrome→chrome136→chrome133a→safari18_0→edge101），复用导出的 storage_state，快且不占浏览器 |
-| 页面有 JS 渲染 / SPA | `browser_navigate`（chrome 引擎） | 需要真实渲染与执行 |
-| 有 Cloudflare 盾 / 人机挑战 / 登录态要复用 | **先 attach 真实有头 Chrome**（见下一节） | 自动化自己拉起的内核最容易在这里被挡；外部启动 + CDP 接管是差别最大的那条路 |
-| 不确定 | 把 `config.json` 的 `engine` 设 `hybrid` | 先协议，命中 403/429/503 或 CF 标记自动切内核，返回值里带 `fallback_reason` |
+| 前端逆向、接口抓取、参数枚举、越权矩阵 | `browser_http_request` / `browser_http_batch` | curl_cffi 带 TLS 指纹降级（chrome142→chrome→chrome136→chrome133a→safari18_0→edge101），复用导出的 storage_state，快且不占浏览器 |
+| 页面有 JS 渲染 / SPA，协议拿不到 | `browser_navigate`（`engine=extension`） | 需要真实渲染与执行；走用户那台真实 Chrome，不另起实例 |
+| 有 Cloudflare 盾 / 人机挑战 / 登录态要复用 | **`engine=extension`（用户真实 Chrome + 扩展桥）** | 空 profile 无历史无 cookie，盾必拦；真实画像下 Turnstile 常直接不出现（实测 `grade=none`） |
+| 不确定 | 先把 `config.json` 的 `engine` 设 `extension` | 浏览器永远用真实那台；纯协议调用不受影响，随时可回 `browser_http_request` |
 
-`browser_navigate` 支持单次覆盖：`{"engine": "protocol"}` 或 `{"engine": "chrome"}`。协议模式**不执行 JS，因此没有 DOM 快照**，返回值会给 `note` 说明——此时要读结构请改用 `browser_http_request` 的 body。
+**路线纪律（与 api-recon 一致）**：前端逆向与接口抓取默认走协议，浏览器只在「JS 渲染细节」与「人机验证」两类场景开。`config.engine=extension` 时：
+
+- 浏览器就是用户日常 Chrome，**MCP 不会另起实例**（`extension_auto_launch=false`，`browser_open_browser` 只报告状态不新建）；
+- `browser_navigate` 传 `{"engine":"chrome"}` 会被**强制改回 extension** 并在返回里带 `engine_forced`——空 profile 过盾必败，不给这条路；
+- 要纯协议就显式传 `{"engine":"protocol"}`；协议模式**不执行 JS、没有 DOM 快照**，返回 `note` 说明，此时要读结构请改用 `browser_http_request` 的 body。
+
+一旦任何返回值带 `engine_switch_required=true`（挑战是 `interactive`/`hard` 但引擎不是 extension），说明当前路线必败：先 `browser_status` 确认 `engine_effective=extension` 且 `mode=owner|shared`，再继续；不许连续点击，不许刷新。
 
 ---
 

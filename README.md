@@ -27,6 +27,7 @@ Cloudflare 不再靠「换外部浏览器」绕过——控制面直接切到本
 | **验证** | `pytest` 137 passed；`artex_arm.py verify` 11 技能 · listing 1,603 / 8,000 |
 | **数据库** | 已同步本机 PostgreSQL：planner v19 / worker v19 提示词、`mcp_tools_cache` 清空待重发现 47 工具、`gitbash-env` 全量关闭、四套满血模板就位 |
 | **故障修复** | 扩展引擎上线后连不上的四条根因已修：①`extension_ports` 与扩展硬编码端口错位 → 默认端口永远监听、config 只作追加；②长驻进程不重读 config → 每个请求前热加载并切引擎；③`extension_auto_launch` 默认 `true` 会悄悄另起浏览器 → 默认 `false` 并显式回报；④`browser_navigate.engine` 枚举吞掉 `extension` → 补齐且单次覆盖真的切引擎。线上验收 selgpt.app：`grade=none`、正文 7,890 字、未新建浏览器；另加本地 `/rpc`（token 公告文件）让多个 `mcp_server` 子进程共用同一条扩展桥，`browser_status` 报 `mode: owner/shared` |
+| **路线纪律** | 提示词与技能都改成「协议优先，浏览器只做人机验证」：前端逆向/接口抓取走 `browser_http_request`，浏览器只在 JS 渲染细节与挑战时开；`engine=extension` 下 `browser_navigate` 传 `engine=chrome` 会被强制改回 extension（空 profile 过盾必败），挑战结果带 `engine_switch_required` 标记，`browser_status.routing` 报 `self_launch: forbidden` |
 | **文档** | 新增 [`docs/browser-bridge.md`](docs/browser-bridge.md)（扩展桥怎么开、怎么调）、[`docs/cdp-ownership.md`](docs/cdp-ownership.md)（一个浏览器只能有一个调试器，实时可见与过盾不再互斥） |
 
 > 启用：Chrome 打开 `chrome://extensions` → 加载已解压的扩展程序 → 选 `skills/recon/browser-ctl/extension`，再把 `config.json` 的 `"engine"` 改成 `extension`；保持 `chrome` 则沿用原 CDP 路径，两条路互不干扰。
@@ -43,7 +44,7 @@ Cloudflare 不再靠「换外部浏览器」绕过——控制面直接切到本
 
 ### 红队路线优先级（别把前端挑战当终点）
 
-1. **先源站、后前端**：注册/登录先 `browser_network_requests` 找 API host，`browser_http_request` 带 `Origin` 直连。前端 CF 域被拦不等于 API 被拦；API 返回 `captcha_missing_token` 说明验证码在服务端，前端盾只是外层。
+1. **先源站、后前端（默认不开浏览器）**：前端逆向、接口抓取、参数枚举先 `browser_network_requests` 找 API host，`browser_http_request` 带 `Origin` 直连。前端 CF 域被拦不等于 API 被拦；API 返回 `captcha_missing_token` 说明验证码在服务端，前端盾只是外层。浏览器只在「JS 渲染细节」与「人机验证」两类场景开，且必须是用户真实 Chrome。
 2. **先判软硬**：`browser_turnstile detect` 的 `grade=soft` 可等 token/触发表单；`interactive`（可见 checkbox）必须 click 后等放行，不会自动通过；`hard`（整页 CF 无可见 widget）先绕 API，或把 `engine` 切到 `extension` 让真实 Chrome 自己过（见[扩展桥](docs/browser-bridge.md)）。
 3. **注册多路线**：邮箱+密码、邮箱验证码、OAuth、ticket/邀请、waitlist 都要探测；不要只试一种就判“注册不可用”。
 4. **不靠识图**：ARTEX 模型与接口不能读截图；判断只准用 DOM、HTTP body、网络请求和挑战字段。截图只作 evidence。

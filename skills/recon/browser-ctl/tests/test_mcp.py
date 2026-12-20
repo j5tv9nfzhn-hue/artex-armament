@@ -258,3 +258,40 @@ def test_config_change_hot_swaps_engine(tmp_path, monkeypatch):
     finally:
         m._set_engine("chrome")
     assert m.E.__name__.endswith("chrome")
+
+
+def test_navigate_cannot_downgrade_to_self_launched_chrome(monkeypatch):
+    """配置为 extension 时禁止把浏览器降级成自启空 profile（空画像过盾必败）。"""
+    seen = {}
+
+    class Fake:
+        def navigate(self, **kwargs):
+            seen.update(kwargs)
+            return {"url": kwargs.get("url", ""), "title": "stub"}
+
+    monkeypatch.setattr(m.bs, "cfg", lambda: {"engine": "extension"})
+    monkeypatch.setattr(m.engines, "get_engine",
+                        lambda name: (seen.__setitem__("engine", name), Fake())[1])
+    out = m._navigate({"url": "https://x.test/", "engine": "chrome"})
+    assert seen["engine"] == "extension"
+    assert out["engine_forced"] == "extension"
+    assert "engine_forced_reason" in out
+
+
+def test_challenge_guard_flags_non_extension_engine(monkeypatch):
+    monkeypatch.setattr(m, "E", m.engines.get_engine("chrome"))
+    out = m._challenge_guard({"grade": "hard"}, {"grade": "hard"})
+    assert out["engine_switch_required"] is True
+    assert out["engine_now"] == "chrome"
+
+    monkeypatch.setattr(m, "E", m.engines.get_engine("extension"))
+    out = m._challenge_guard({"grade": "interactive"}, {"grade": "interactive"})
+    assert "engine_switch_required" not in out
+    assert "engine_switch_required" not in m._challenge_guard({"grade": "none"}, {"grade": "none"})
+
+
+def test_status_routing_forbids_self_launch_in_extension_mode(monkeypatch):
+    monkeypatch.setitem(m.CONFIG_STATE, "engine", "extension")
+    data = m.call_tool("browser_status", {})["structuredContent"]
+    assert data["routing"]["self_launch"] == "forbidden"
+    assert data["routing"]["protocol_first"] is True
