@@ -444,6 +444,34 @@ try {
 """
 
 
+def _wait_element(tab: Tab, selector: str, timeout: Optional[float] = None) -> Optional[Dict[str, float]]:
+    """等元素出现再动手。
+
+    Clerk / SPA 的表单是异步挂载的：打开页面立刻 `browser_type` 会命中「找不到元素」，
+    AI 于是重试甚至放弃。这里按 `element_wait_s`（默认 8 秒）轮询，拿到就返回。
+    """
+    limit = timeout if timeout is not None else float(_limit("element_wait_s", 8) or 8)
+    deadline = time.time() + max(0.0, limit)
+    while True:
+        box = _element_box(tab, selector)
+        if box:
+            return box
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.25)
+
+
+def _read_value_len(tab: Tab, selector: str) -> int:
+    value = tab.run_js("(() => {" + (_FIND_JS % json.dumps(selector)) + """
+  if (!el) return -1;
+  return String(el.value == null ? '' : el.value).length;
+})()""", as_expr=True)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return -1
+
+
 def _element_box(tab: Tab, selector: str) -> Optional[Dict[str, Any]]:
     js = ("(() => {" + (_FIND_JS % json.dumps(selector)) + """
   if (!el) return null;
@@ -670,9 +698,10 @@ def click(ref: str, tab_id: str = "", by_js: bool = False, double: bool = False,
           button: str = "left", snapshot_after: bool = True) -> Dict[str, Any]:
     tab = _tab(tab_id or None)
     selector = _selector(tab.tab_id, ref)
-    box = _element_box(tab, selector)
+    box = _wait_element(tab, selector)
     if not box:
-        raise ValueError(f"找不到元素 {ref}（选择器 {selector}）；先 browser_snapshot 取 ref")
+        raise ValueError(f"等了 {_limit('element_wait_s', 8)}s 仍找不到元素 {ref}（选择器 {selector}）；"
+                         "先 browser_snapshot 取 ref 或 browser_wait_for kind=ele")
     if by_js:
         ok = _js_click(tab, selector)
     else:
@@ -692,9 +721,10 @@ def fill(ref: str, value: str = "", tab_id: str = "", clear: bool = True, submit
          slowly: bool = False, snapshot_after: bool = True) -> Dict[str, Any]:
     tab = _tab(tab_id or None)
     selector = _selector(tab.tab_id, ref)
-    box = _element_box(tab, selector)
+    box = _wait_element(tab, selector)
     if not box:
-        raise ValueError(f"找不到元素 {ref}（选择器 {selector}）")
+        raise ValueError(f"等了 {_limit('element_wait_s', 8)}s 仍找不到元素 {ref}（选择器 {selector}）；"
+                         "页面可能还没渲染完，先 browser_wait_for kind=ele 或 browser_snapshot 再试")
     text = str(value if value is not None else "")
     focus_js = ("(() => {" + (_FIND_JS % json.dumps(selector)) + """
   if (!el) return false;
@@ -724,7 +754,20 @@ def fill(ref: str, value: str = "", tab_id: str = "", clear: bool = True, submit
   el.dispatchEvent(new Event('change', {bubbles: true}));
   return true;
 })()""", as_expr=True)
-    out: Dict[str, Any] = {"filled": ref, "length": len(text)}
+    written = _read_value_len(tab, selector)
+    if text and written <= 0:
+        # React / Clerk 这类受控输入偶尔吃掉 Input.insertText：原生 setter 直接写再补事件。
+        tab.run_js("(() => {" + (_FIND_JS % json.dumps(selector)) + """
+  if (!el) return false;
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+  if (setter && setter.set) { setter.set.call(el, __V__); } else { el.value = __V__; }
+  el.dispatchEvent(new Event('input', {bubbles: true}));
+  el.dispatchEvent(new Event('change', {bubbles: true}));
+  return true;
+})()""".replace("__V__", json.dumps(text)), as_expr=True)
+        written = _read_value_len(tab, selector)
+    out: Dict[str, Any] = {"filled": ref, "length": len(text), "value_len": written,
+                           "verified": bool(written == len(text))}
     if submit:
         out["submit"] = _press_key(tab, "Enter")
     if snapshot_after:

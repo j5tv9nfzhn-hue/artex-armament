@@ -52,6 +52,7 @@ DEFAULTS: Dict[str, Any] = {
     "extensions": [],
     "block_hosts": [],
     "proxy": "",
+    "element_wait_s": 8,
     "timeout_base": 10,
     "timeout_page_load": 30,
     "timeout_script": 30,

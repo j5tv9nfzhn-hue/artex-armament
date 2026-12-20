@@ -276,3 +276,33 @@ def test_emulate_focus_is_per_tab_and_idempotent(monkeypatch):
     monkeypatch.setattr(ext_mod, "_cfg", lambda: {"focus_emulation": False})
     ext_mod._emulate_focus("99")
     assert len(calls) == 2
+
+
+def test_wait_element_polls_until_it_appears(monkeypatch):
+    """异步挂载的表单：先没有、几轮后出现也要能等到（RC：找不到 #password-field）。"""
+    import engines.extension as ext_mod
+
+    calls = {"n": 0}
+
+    def fake_box(tab, selector):
+        calls["n"] += 1
+        return {"x": 1, "y": 2, "w": 3, "h": 4} if calls["n"] >= 3 else None
+
+    monkeypatch.setattr(ext_mod, "_element_box", fake_box)
+    monkeypatch.setattr(ext_mod, "time", type("T", (), {"time": staticmethod(lambda: 0.0),
+                                                         "sleep": staticmethod(lambda s: None)}))
+    tab = ext_mod.Tab({"tabId": 1, "url": "https://x.test/", "title": "x"})
+    assert ext_mod._wait_element(tab, "#password-field", timeout=5)["w"] == 3
+    assert calls["n"] == 3
+
+
+def test_read_value_len_reports_written_length(monkeypatch):
+    import engines.extension as ext_mod
+
+    class FakeTab:
+        tab_id = "7"
+
+        def run_js(self, script, *args, as_expr=False):
+            return 20
+
+    assert ext_mod._read_value_len(FakeTab(), "#password-field") == 20

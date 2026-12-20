@@ -50,6 +50,7 @@
   ],
   "_comment_proxy": "proxy 填 http://127.0.0.1:7897 或 socks5://127.0.0.1:7897，浏览器与 protocol 引擎共用同一出口。要接 ARTEX 自己的流量留痕，就填它内置捕获代理的地址（server_logs 里「已挂捕获代理」那条）；环境变量 ARTEX_BROWSER_PROXY 优先级最高。",
   "proxy": "",
+  "element_wait_s": 8,
   "timeout_base": 10,
   "timeout_page_load": 30,
   "timeout_script": 30,
