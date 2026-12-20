@@ -26,7 +26,7 @@ Cloudflare 不再靠「换外部浏览器」绕过——控制面直接切到本
 | **实测结论** | Turnstile 三场景各 3/3：`interactive` 3/3、`visible` 3/3、`invisible` 3/3（`clicked=0`）；OS 原生点击 3/3 且光标自动还原；CDP 点击默认不移动鼠标 |
 | **验证** | `pytest` 137 passed；`artex_arm.py verify` 11 技能 · listing 1,603 / 8,000 |
 | **数据库** | 已同步本机 PostgreSQL：planner v19 / worker v19 提示词、`mcp_tools_cache` 清空待重发现 47 工具、`gitbash-env` 全量关闭、四套满血模板就位 |
-| **故障修复** | 扩展引擎上线后连不上的四条根因已修：①`extension_ports` 与扩展硬编码端口错位 → 默认端口永远监听、config 只作追加；②长驻进程不重读 config → 每个请求前热加载并切引擎；③`extension_auto_launch` 默认 `true` 会悄悄另起浏览器 → 默认 `false` 并显式回报；④`browser_navigate.engine` 枚举吞掉 `extension` → 补齐且单次覆盖真的切引擎。线上验收 selgpt.app：`grade=none`、正文 7,890 字、未新建浏览器 |
+| **故障修复** | 扩展引擎上线后连不上的四条根因已修：①`extension_ports` 与扩展硬编码端口错位 → 默认端口永远监听、config 只作追加；②长驻进程不重读 config → 每个请求前热加载并切引擎；③`extension_auto_launch` 默认 `true` 会悄悄另起浏览器 → 默认 `false` 并显式回报；④`browser_navigate.engine` 枚举吞掉 `extension` → 补齐且单次覆盖真的切引擎。线上验收 selgpt.app：`grade=none`、正文 7,890 字、未新建浏览器；另加本地 `/rpc`（token 公告文件）让多个 `mcp_server` 子进程共用同一条扩展桥，`browser_status` 报 `mode: owner/shared` |
 | **文档** | 新增 [`docs/browser-bridge.md`](docs/browser-bridge.md)（扩展桥怎么开、怎么调）、[`docs/cdp-ownership.md`](docs/cdp-ownership.md)（一个浏览器只能有一个调试器，实时可见与过盾不再互斥） |
 
 > 启用：Chrome 打开 `chrome://extensions` → 加载已解压的扩展程序 → 选 `skills/recon/browser-ctl/extension`，再把 `config.json` 的 `"engine"` 改成 `extension`；保持 `chrome` 则沿用原 CDP 路径，两条路互不干扰。

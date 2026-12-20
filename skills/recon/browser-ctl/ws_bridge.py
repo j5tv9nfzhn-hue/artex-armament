@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
 import struct
 from typing import Any, Awaitable, Callable, Optional, Tuple
@@ -188,17 +189,22 @@ def _read_head(buffer: bytes) -> Optional[dict]:
     return {"method": parts[0], "path": parts[1], "headers": headers}
 
 
+async def read_head(reader: asyncio.StreamReader) -> Optional[dict]:
+    try:
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=10)
+    except Exception:  # noqa: BLE001
+        return None
+    return _read_head(head)
+
+
 async def _handshake(reader: asyncio.StreamReader,
-                     writer: asyncio.StreamWriter) -> Tuple[bool, str]:
+                     writer: asyncio.StreamWriter,
+                     request: Optional[dict] = None) -> Tuple[bool, str]:
     """返回 (是否升级为 WebSocket, 路径)。
 
     非升级请求（扩展启动时先 HTTP 探测端口）回一个 JSON 200，方便对方确认这是桥。
     """
-    try:
-        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=10)
-    except Exception:  # noqa: BLE001
-        return False, ""
-    info = _read_head(head)
+    info = request if request is not None else await read_head(reader)
     if info is None:
         return False, ""
     headers = info["headers"]
@@ -225,13 +231,21 @@ async def _handshake(reader: asyncio.StreamReader,
 
 
 class WSServer:
-    """单端口 WebSocket 服务；同一时刻只保留一条控制连接。"""
+    """单端口 WebSocket 服务；同一时刻只保留一条控制连接。
+
+    同一个端口还提供 `POST /artex-browser-bridge/v1/rpc`：持桥进程之外的
+    `mcp_server` 子进程经这条本地 HTTP 复用同一条扩展通道（见 `RemoteChannel`）。
+    只监听 127.0.0.1，没有 token 或 token 不对一律 403。
+    """
 
     def __init__(self, port: int, handler: Callable[[WSConnection], Awaitable[None]],
-                 host: str = "127.0.0.1") -> None:
+                 host: str = "127.0.0.1", token: str = "",
+                 rpc: Optional[Callable[[str, dict], Awaitable[dict]]] = None) -> None:
         self.port = port
         self.host = host
         self._handler = handler
+        self._rpc = rpc
+        self.token = token
         self._server: Optional[asyncio.AbstractServer] = None
         self.connections = 0
 
@@ -244,7 +258,15 @@ class WSServer:
     async def _client(self, reader: asyncio.StreamReader,
                       writer: asyncio.StreamWriter) -> None:
         try:
-            ok, _path = await _handshake(reader, writer)
+            info = await read_head(reader)
+            if info is None:
+                return
+            path = str(info.get("path") or "")
+            if (self._rpc is not None and str(info.get("method") or "").upper() == "POST"
+                    and path.split("?")[0].rstrip("/").endswith("/artex-browser-bridge/v1/rpc")):
+                await self._serve_rpc(reader, writer, info)
+                return
+            ok, _path = await _handshake(reader, writer, request=info)
             if not ok:
                 return
             self.connections += 1
@@ -260,6 +282,52 @@ class WSServer:
                 writer.close()
             except Exception:  # noqa: BLE001
                 pass
+
+    def set_rpc(self, rpc: Optional[Callable[[str, dict], Awaitable[dict]]]) -> None:
+        """桥起好、知道实际端口之后再挂 RPC（端口要到 listen 之后才确定）。"""
+        self._rpc = rpc
+
+    async def _serve_rpc(self, reader: asyncio.StreamReader,
+                         writer: asyncio.StreamWriter, info: dict) -> None:
+        headers = info.get("headers") or {}
+        try:
+            length = int(headers.get("content-length") or 0)
+        except ValueError:
+            length = 0
+        if length > _MAX_HEAD:
+            return
+        body = b""
+        if length:
+            try:
+                body = await asyncio.wait_for(reader.readexactly(length), timeout=10)
+            except Exception:  # noqa: BLE001
+                return
+        token = headers.get("x-artex-bridge-token", "")
+        if not self.token or not hmac.compare_digest(token, self.token):
+            await self._reply(writer, {"ok": False, "error": "unauthorized"},
+                              status="403 Forbidden")
+            return
+        try:
+            payload = json.loads(body.decode("utf-8") or "{}")
+            if not isinstance(payload, dict):
+                raise ValueError("rpc body 必须是对象")
+            result = await self._rpc(str(payload.get("method") or ""),  # type: ignore[misc]
+                                     payload.get("params") or {})
+            await self._reply(writer, {"ok": True, **(result or {})})
+        except Exception as exc:  # noqa: BLE001
+            await self._reply(writer, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+
+    @staticmethod
+    async def _reply(writer: asyncio.StreamWriter, payload: dict,
+                     status: str = "200 OK") -> None:
+        body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        writer.write((f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\n"
+                      f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode("ascii")
+                     + body)
+        try:
+            await writer.drain()
+        except Exception:  # noqa: BLE001
+            pass
 
     async def stop(self) -> None:
         if self._server is not None:

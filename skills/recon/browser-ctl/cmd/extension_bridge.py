@@ -92,12 +92,43 @@ async def _wait_probe(channel: ec.ExtensionChannel, tab_id: int,
         await asyncio.sleep(0.8)
 
 
+def _rpc_for(channel: ec.ExtensionChannel, port_box: dict):
+    """常驻桥对外的本地 RPC：mcp_server 子进程据此复用这条扩展连接。"""
+
+    async def _rpc(method: str, params: dict) -> dict:
+        verb = str(method or "").strip().lower()
+        if verb == "state":
+            connected = bool(channel.connected.is_set())
+            return {"state": {"connected": connected, "hello": channel.hello,
+                              "port": int(port_box.get("port") or 0), "pid": os.getpid(),
+                              "tabs": len(await channel.tabs()) if connected else 0}}
+        if verb == "request":
+            return {"result": await channel.request(
+                str(params.get("method") or ""), params.get("params") or {},
+                timeout=float(params.get("timeout") or 60))}
+        if verb == "events":
+            events, seq = channel.events_since(int(params.get("since") or 0))
+            return {"events": events, "cursor": seq}
+        raise ValueError(f"未知 RPC 方法 {method}")
+
+    return _rpc
+
+
 async def cmd_serve(args: argparse.Namespace) -> int:
     proc: Optional[subprocess.Popen] = None
+    import secrets
+
+    port_box: dict = {}
+    token = secrets.token_urlsafe(24)
     channel, server, port = await ec.open_bridge(
         ports=tuple(args.port or ec.DEFAULT_PORTS),
-        log=lambda message: print(message, file=sys.stderr, flush=True))
-    print(json.dumps({"bridge_port": port, "extension": str(EXT_DIR),
+        log=lambda message: print(message, file=sys.stderr, flush=True),
+        token=token, rpc=None)
+    # 桥起好才知道实际端口，所以先起服务、再挂 RPC（同一端口，换 handler 不影响监听）。
+    server.set_rpc(_rpc_for(channel, port_box))
+    port_box["port"] = port
+    bridge_file = ec.write_bridge_file(port, token, os.getpid())
+    print(json.dumps({"bridge_port": port, "extension": str(EXT_DIR), "bridge_file": bridge_file,
                       "mode": "launch" if args.launch else "attach"}, ensure_ascii=False),
           flush=True)
     if args.launch:
@@ -134,6 +165,7 @@ async def cmd_serve(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
+        ec.remove_bridge_file(os.getpid())
         await channel.close()
         await server.stop()
         if proc is not None:

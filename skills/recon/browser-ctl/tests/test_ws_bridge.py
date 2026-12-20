@@ -152,3 +152,115 @@ def test_screen_point_accounts_for_window_chrome():
     assert result["viewport"] == {"x": 130.0, "y": 82.5}
     # 屏幕坐标 = 窗口位置 + 边框(10) + 视口坐标；标题栏高 80
     assert result["screen"] == {"x": 160.0, "y": 202.5}
+
+
+def test_rpc_rejects_missing_or_wrong_token():
+    """本地 /rpc 必须带 token：没有 token 或 token 不对一律 403。"""
+    import asyncio
+    import json as _json
+
+    import ws_bridge
+
+    async def scenario():
+        async def rpc(method, params):
+            return {"result": "不该被执行"}
+
+        server = ws_bridge.WSServer(0, lambda conn: None, token="good-token", rpc=rpc)
+        await server.start()
+        port = server.port
+
+        async def post(token: str) -> tuple:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            body = _json.dumps({"method": "state"}).encode()
+            head = (b"POST /artex-browser-bridge/v1/rpc HTTP/1.1\r\nHost: x\r\n"
+                    b"Content-Type: application/json\r\n"
+                    b"Content-Length: " + str(len(body)).encode() + b"\r\n")
+            if token:
+                head += b"X-Artex-Bridge-Token: " + token.encode() + b"\r\n"
+            writer.write(head + b"\r\n" + body)
+            await writer.drain()
+            raw = await reader.read(4096)
+            writer.close()
+            status = raw.split(b"\r\n", 1)[0]
+            payload = raw.split(b"\r\n\r\n", 1)[1]
+            return status, _json.loads(payload)
+
+        try:
+            return await post(""), await post("wrong")
+        finally:
+            await server.stop()
+
+    (empty_status, empty_body), (wrong_status, wrong_body) = asyncio.run(scenario())
+    assert b"403" in empty_status and b"403" in wrong_status
+    assert empty_body["ok"] is False and wrong_body["ok"] is False
+
+
+def test_events_since_uses_absolute_cursor():
+    import extension_client as ec
+
+    channel = ec.ExtensionChannel()
+    for index in range(3):
+        channel.seq += 1
+        channel.events.append({"n": index})
+    events, seq = channel.events_since(0)
+    assert [item["n"] for item in events] == [0, 1, 2] and seq == 3
+    events, seq = channel.events_since(2)
+    assert [item["n"] for item in events] == [2] and seq == 3
+    assert channel.events_since(9)[0] == []
+
+
+def test_bridge_file_roundtrip(tmp_path, monkeypatch):
+    import extension_client as ec
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert ec.read_bridge_file() == {}
+    path = ec.write_bridge_file(47821, "tok", 4321)
+    assert path and ec.read_bridge_file()["port"] == 47821
+    ec.remove_bridge_file(9999)          # 别人的文件不能删
+    assert ec.read_bridge_file()["pid"] == 4321
+    ec.remove_bridge_file(4321)
+    assert ec.read_bridge_file() == {}
+
+
+def test_remote_channel_reuses_owner_bridge(tmp_path, monkeypatch):
+    """第二个 mcp_server 进程经 /rpc 复用持桥进程：请求、状态、事件增量都要通。"""
+    import asyncio
+
+    import extension_client as ec
+    import ws_bridge
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    calls = []
+
+    async def rpc(method, params):
+        calls.append((method, params))
+        if method == "state":
+            return {"state": {"connected": True, "hello": {"extensionVersion": "9.9.9"},
+                              "port": 1, "pid": 4242, "tabs": 1}}
+        if method == "request":
+            return {"result": {"echo": params["params"].get("tabId")}}
+        if method == "events":
+            since = int(params["since"])
+            return {"events": [{"n": n} for n in range(since, 3)], "cursor": 3}
+        raise ValueError(method)
+
+    async def scenario():
+        server = ws_bridge.WSServer(0, lambda conn: None, token="tok", rpc=rpc)
+        await server.start()
+        try:
+            ec.write_bridge_file(server.port, "tok", 4242)
+            channel = ec.attach_remote()
+            assert channel is not None and channel.pid == 4242
+            assert await channel.wait_connected(5.0) is True
+            assert channel.hello["extensionVersion"] == "9.9.9"
+            assert await channel.request("tabs.list") == {"echo": None}
+            assert await channel.request("send", {"tabId": 7}) == {"echo": 7}
+            assert channel.remote is True
+            assert await channel.pump_events() == 3
+            assert channel.events_since(2)[0][0]["n"] == 2
+            assert await channel.pump_events() == 0   # 游标推进后不重复
+        finally:
+            await server.stop()
+
+    asyncio.run(scenario())
+    assert ("request", {"method": "send", "params": {"tabId": 7}, "timeout": 20.0}) in calls

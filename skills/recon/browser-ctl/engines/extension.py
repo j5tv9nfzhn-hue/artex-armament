@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -85,8 +86,8 @@ class _Loop:
         return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout)
 
 
-async def _boot_channel(ports):
-    return await ec.open_bridge(ports=ports, log=_log)
+async def _boot_channel(ports, token: str = "", rpc=None):
+    return await ec.open_bridge(ports=ports, log=_log, token=token, rpc=rpc)
 
 
 def _listen_ports() -> tuple:
@@ -135,18 +136,79 @@ def _busy_hint(ports) -> str:
             "用 netstat -ano | Select-String '<端口>' 查占用进程。")
 
 
+def _events_payload(cursor: int) -> Dict[str, Any]:
+    channel = _STATE.get("channel")
+    if channel is None:
+        return {"events": [], "cursor": int(cursor)}
+    events, seq = channel.events_since(int(cursor))
+    return {"events": events, "cursor": seq}
+
+
+async def _rpc(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """持桥进程对外的本地 RPC（被其它 mcp_server 子进程调用）。
+
+    只做三件事：报扩展连接状态、转发一条扩展请求、按游标吐增量事件。
+    鉴权在 WSServer 那层（token 文件），这里不再重复。
+    """
+    channel = _STATE.get("channel")
+    if channel is None:
+        raise RuntimeError("扩展桥还没起")
+    verb = str(method or "").strip().lower()
+    if verb == "state":
+        connected = bool(channel.connected.is_set())
+        return {"state": {"connected": connected, "hello": channel.hello,
+                          "port": int(_STATE.get("port") or 0), "pid": os.getpid(),
+                          "tabs": len(await channel.tabs()) if connected else 0,
+                          "started_at": _STATE.get("started_at", "")}}
+    if verb == "request":
+        result = await channel.request(str(params.get("method") or ""),
+                                       params.get("params") or {},
+                                       timeout=float(params.get("timeout") or 60))
+        return {"result": result}
+    if verb == "events":
+        return _events_payload(int(params.get("since") or 0))
+    raise ValueError(f"未知 RPC 方法 {method}")
+
+
 def _boot() -> Dict[str, Any]:
-    """起桥（只监听端口，不等扩展、不拉浏览器）。"""
+    """起桥（只监听端口，不等扩展、不拉浏览器）。
+
+    端口都被占用时先看公告文件：如果另一个 mcp_server 进程已经在持桥，就经它的本地
+    RPC 复用那条扩展连接（扩展只维持一条 WebSocket，不能真的开两条）。
+    """
     with _LOCK:
         if _STATE.get("loop") is not None:
             return _STATE
         ports = _listen_ports()
         loop = _Loop()
+        # 先看有没有别的进程在持桥：端口是「第一个空闲就绑」，不先查就会各自绑一个
+        # 端口、谁也等不到扩展（扩展只连最先应答的那个）。
+        shared = ec.attach_remote(log=_log)
+        if shared is not None and loop.call(shared.wait_connected(1.5), 12):
+            _STATE.update({"loop": loop, "channel": shared, "server": None,
+                           "port": shared.port, "ports": list(ports), "token": "",
+                           "owner": False, "bridge_file": str(ec.bridge_file()),
+                           "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
+            _log(f"[bridge] 复用持桥进程 pid {shared.pid or '?'} 的扩展通道（端口 {shared.port}）")
+            return _STATE
+        token = secrets.token_urlsafe(24)
         try:
-            channel, server, port = loop.call(_boot_channel(ports), 30)
+            channel, server, port = loop.call(
+                _boot_channel(ports, token=token, rpc=_rpc), 30)
+            state = {"loop": loop, "channel": channel, "server": server, "port": port,
+                     "ports": list(ports), "token": token, "owner": True,
+                     "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            state["bridge_file"] = ec.write_bridge_file(port, token, os.getpid())
         except RuntimeError as exc:
-            raise RuntimeError(f"{exc}；{_busy_hint(ports)}") from exc
-        _STATE.update(loop=loop, channel=channel, server=server, port=port, ports=list(ports))
+            remote = ec.attach_remote(log=_log)
+            if remote is None or not loop.call(remote.wait_connected(2.0), 15):
+                raise RuntimeError(f"{exc}；{_busy_hint(ports)}") from exc
+            state = {"loop": loop, "channel": remote, "server": None, "port": remote.port,
+                     "ports": list(ports), "token": "", "owner": False,
+                     "bridge_file": str(ec.bridge_file()),
+                     "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            _log(f"[bridge] 端口被占用 → 复用持桥进程 pid {remote.pid or '?'} 的扩展通道")
+        _STATE.update(state)
         return _STATE
 
 
@@ -158,7 +220,7 @@ def _not_connected_hint() -> str:
         f"桥在监听 {ports}（已绑定 {bridge or '无'}），扩展侧探测 {list(ec.DEFAULT_PORTS)}",
         "① 日常 Chrome 是否开着（扩展只存在于你自己的 Chrome 里，本引擎不会另起浏览器）",
         "② chrome://extensions 是否已加载 skills/recon/browser-ctl/extension 且为启用状态",
-        "③ 端口是否被别的 mcp_server 进程占着（扩展桥是单客户端）",
+        "③ 端口是否被别的进程占着（占着时本进程会自动改用持桥进程的 RPC，见到 shared 说明已复用）",
     ]
     if not cfg.get("extension_auto_launch", False):
         parts.append("extension_auto_launch=false：不会自动拉起 Chrome；需要时把它设成 true")
@@ -357,6 +419,9 @@ def _press_key(tab: Tab, key: str) -> Dict[str, Any]:
 
 def status(probe: bool = False) -> Dict[str, Any]:
     info: Dict[str, Any] = {"engine": "extension", "bridge_port": _STATE.get("port", 0),
+                            "mode": "owner" if _STATE.get("owner") else
+                                    ("shared" if _STATE.get("channel") is not None else "idle"),
+                            "bridge_file": _STATE.get("bridge_file", str(ec.bridge_file())),
                             "ports": _STATE.get("ports") or list(_listen_ports()),
                             "extension_ports": list(ec.DEFAULT_PORTS),
                             "auto_launch": bool(_cfg().get("extension_auto_launch", False)),
@@ -369,6 +434,9 @@ def status(probe: bool = False) -> Dict[str, Any]:
         _ensure(launch=False, wait_s=3.0)
         info.update({
             "connected": True,
+            "mode": "owner" if _STATE.get("owner") else "shared",
+            "bridge_port": _STATE.get("port", 0),
+            "bridge_file": _STATE.get("bridge_file", info.get("bridge_file", "")),
             "extension": _STATE["channel"].hello,
             "launch": _STATE.get("launch"),
             "tabs": len(_list_tabs()),
@@ -883,6 +951,11 @@ return n;
 def _take_events(tab_id: str) -> List[Dict[str, Any]]:
     """取走本标签页的事件，别的标签页的原样放回（不能把别人的流量吃掉）。"""
     channel = _channel()
+    if getattr(channel, "remote", False):
+        try:
+            _call(channel.pump_events(), 20)
+        except Exception:  # noqa: BLE001
+            pass
     matched: List[Dict[str, Any]] = []
     others: List[Dict[str, Any]] = []
     while channel.events:
@@ -1046,7 +1119,13 @@ def close() -> Dict[str, Any]:
             state["loop"].call(state["server"].stop(), 10)
         except Exception:  # noqa: BLE001
             pass
-    _STATE.update(loop=None, channel=None, server=None, tab=None, network={}, enabled=set())
+    if state.get("owner") and state.get("token"):
+        try:
+            ec.remove_bridge_file(os.getpid())
+        except Exception:  # noqa: BLE001
+            pass
+    _STATE.update(loop=None, channel=None, server=None, tab=None, network={}, enabled=set(),
+                  owner=False, token="", bridge_file="")
     return {"stopped": True, "note": "扩展桥已停；浏览器保持原样"}
 
 
@@ -1316,6 +1395,9 @@ def live_view(action: str = "start", quality: int = 60, max_width: int = 1280,
     """实时可见，但不给控制台任何 CDP 会话。"""
     act = str(action or "start").lower()
     if act in ("start", "on"):
+        if getattr(_STATE.get("channel"), "remote", False):
+            raise RuntimeError("直播只在持桥进程里可用：当前进程是经 RPC 复用的扩展通道，"
+                               "MJPEG 需要本地订阅扩展事件。改用截图工具，或在持桥进程里开直播。")
         tab = _tab(tab_id or None)
         return {"live": _LIVE.start(tab.tab_id, quality=quality, max_width=max_width)}
     if act in ("stop", "off"):

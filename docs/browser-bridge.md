@@ -212,6 +212,25 @@ python cmd\cf_bench.py --scenario interactive --os-fallback
   对应引擎（RC-5），不再被 schema 吃掉参数。
 - `browser_close` 只停桥，**不会关用户的浏览器**。
 
+### 多进程：一条桥，多个 mcp_server 共用
+
+ARTEX 会同时拉起多个 `mcp_server.py`，而扩展只维持一条 WebSocket。现在的分工是：
+
+1. 第一个需要浏览器的进程绑第一个空闲端口（`47821`），成为**持桥者**，并把
+   `{port, token, pid}` 写进 `%LOCALAPPDATA%rtex-browser-ctlridge.json`；
+2. 之后的进程先读这个公告文件，用 token 走 `POST /artex-browser-bridge/v1/rpc`
+   复用同一条扩展连接——请求、标签页、截图、cookie、`browser_network_requests`
+   的增量事件全部一致，`browser_status` 会显示 `mode: shared`；
+3. `mode: owner` 的进程才持有监听端口；持桥进程退出后公告文件随之删除，下一个
+   进程重新绑端口成为新的持桥者；
+4. 持桥者挂掉但端口还被残留进程占着时，公告文件里的 pid 对不上，进程会退回
+   「端口都被占用」并点名占用端口；
+5. **直播（`browser_live_view`）只在持桥进程可用**：MJPEG 需要本地订阅扩展事件，
+   复用进程会明确报错并建议改用截图，不会假装在推流。
+
+`cmd/extension_bridge.py serve` 也会写公告文件并挂同样的 RPC，所以想要"整机唯一一条桥"
+时可以先起这个常驻服务，让所有 MCP 子进程都挂在它下面。
+
 ### 排查顺序（连不上时按这个走）
 
 1. `browser_status` → `engine_effective` 是不是 `extension`？不是就看 `config_source` / `config_changed`。

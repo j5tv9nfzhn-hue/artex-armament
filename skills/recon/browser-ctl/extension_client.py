@@ -20,6 +20,7 @@ import asyncio
 import base64
 from collections import deque
 import json
+import os
 import pathlib
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -28,6 +29,53 @@ import ws_bridge
 
 DEFAULT_PORTS = (47821, 47822, 47823, 47824)
 BRIDGE_PATH = "/artex-browser-bridge/v1"
+RPC_PATH = f"{BRIDGE_PATH}/rpc"
+
+
+def bridge_file() -> pathlib.Path:
+    """持桥进程把端口与 token 写在这里，其它 mcp_server 子进程据此复用同一条桥。
+
+    Windows 用 %LOCALAPPDATA%，其它平台退回 ~/.artex-browser-ctl。文件只含本机环路
+    端口与一次性 token，不带任何站点凭据。
+    """
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return pathlib.Path(base) / "artex-browser-ctl" / "bridge.json"
+
+
+def write_bridge_file(port: int, token: str, pid: int = 0) -> str:
+    path = bridge_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"app": "artex-browser-ctl", "protocolVersion": 1, "port": int(port),
+                   "token": token, "pid": int(pid or os.getpid()),
+                   "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        return str(path)
+    except OSError:
+        return ""
+
+
+def read_bridge_file() -> Dict[str, Any]:
+    path = bridge_file()
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(payload, dict) or not payload.get("port") or not payload.get("token"):
+        return {}
+    return payload
+
+
+def remove_bridge_file(pid: int = 0) -> None:
+    """只删自己写的那个文件（pid 对得上才删），别把别人的桥公告删了。"""
+    path = bridge_file()
+    payload = read_bridge_file()
+    if payload and pid and int(payload.get("pid") or 0) not in (0, int(pid)):
+        return
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 _PROBE_JS = """
 (() => {
@@ -86,6 +134,13 @@ class ExtensionChannel:
         self._attached: set = set()
         self._seq = 0
         self._log = log or (lambda message: None)
+        self.seq = 0  # 已收到的扩展事件总数（RemoteChannel 按这个游标增量取事件）
+
+    def events_since(self, cursor: int) -> Tuple[List[Dict[str, Any]], int]:
+        """取绝对序号 > cursor 的事件（deque 会自动丢弃最旧的，这里按丢弃量折算下标）。"""
+        first = self.seq - len(self.events) + 1
+        start = max(0, int(cursor) - first + 1) if int(cursor) >= first else 0
+        return list(self.events)[start:], self.seq
 
     # ---- 服务端回调 ----
     async def handle(self, conn: ws_bridge.WSConnection) -> None:
@@ -120,6 +175,7 @@ class ExtensionChannel:
                         else:
                             future.set_result(message.get("result") or {})
                 elif kind == "event":
+                    self.seq += 1
                     self.events.append(message)
                     for sink in list(self.sinks):
                         try:
@@ -257,12 +313,115 @@ class ExtensionChannel:
         self.connected.clear()
 
 
-async def open_bridge(ports=DEFAULT_PORTS, log=None) -> Tuple[ExtensionChannel, ws_bridge.WSServer, int]:
+class RemoteChannel(ExtensionChannel):
+    """复用持桥进程的扩展通道（本地 /rpc，token 保护）。
+
+    ARTEX 会同时跑多个 `mcp_server.py`，而扩展只维持一条 WebSocket。第一个拿到端口的
+    进程当"持桥者"，其余进程走这条 HTTP 通道调同一个扩展——能力面与 `ExtensionChannel`
+    完全一致，因为是同一个 request 协议转发过去的。
+    """
+
+    remote = True
+
+    def __init__(self, port: int, token: str, pid: int = 0, log=None) -> None:
+        super().__init__(log=log)
+        self.port = int(port)
+        self.token = str(token)
+        self.pid = int(pid or 0)
+        self._cursor = 0
+
+    async def _post(self, method: str, params: Optional[Dict] = None,
+                    timeout: float = 60.0) -> Dict[str, Any]:
+        import urllib.request
+
+        payload = json.dumps({"method": method, "params": params or {}},
+                             ensure_ascii=False).encode("utf-8")
+        url = f"http://127.0.0.1:{self.port}{RPC_PATH}"
+
+        def _do() -> Dict[str, Any]:
+            request = urllib.request.Request(
+                url, data=payload, method="POST",
+                headers={"Content-Type": "application/json",
+                         "X-Artex-Bridge-Token": self.token})
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8", "replace"))
+
+        reply = await asyncio.to_thread(_do)
+        if not isinstance(reply, dict) or not reply.get("ok"):
+            raise RuntimeError(str((reply or {}).get("error") or "持桥进程 RPC 失败"))
+        return reply
+
+    async def refresh_state(self) -> Dict[str, Any]:
+        state = (await self._post("state", timeout=10)).get("state") or {}
+        self.hello = state.get("hello") or {}
+        if state.get("connected"):
+            self.connected.set()
+        else:
+            self.connected.clear()
+        return state
+
+    async def wait_connected(self, timeout: float = 60.0) -> bool:
+        deadline = time.time() + max(0.1, timeout)
+        while time.time() < deadline:
+            try:
+                if (await self.refresh_state()).get("connected"):
+                    self._log(f"[bridge] 复用持桥进程（pid {self.pid or '?'}，端口 {self.port}）")
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+            await asyncio.sleep(0.4)
+        return False
+
+    async def request(self, method: str, params: Optional[Dict] = None,
+                      timeout: float = 20.0) -> Any:
+        try:
+            reply = await self._post("request",
+                                     {"method": method, "params": params or {},
+                                      "timeout": float(timeout)},
+                                     timeout=float(timeout) + 20)
+        except RuntimeError:
+            self.connected.clear()
+            raise
+        return reply.get("result")
+
+    async def pump_events(self) -> int:
+        """拉增量事件（network / console 采集靠它），并按游标推进，不重复消费。"""
+        try:
+            reply = await self._post("events", {"since": self._cursor}, timeout=20)
+        except Exception:  # noqa: BLE001
+            return 0
+        fresh = reply.get("events") or []
+        for event in fresh:
+            self.seq += 1
+            self.events.append(event)
+            for sink in list(self.sinks):
+                try:
+                    sink(event)
+                except Exception:  # noqa: BLE001
+                    continue
+        self._cursor = max(self._cursor, int(reply.get("cursor") or 0))
+        return len(fresh)
+
+    async def close(self) -> None:
+        self.connected.clear()
+
+
+def attach_remote(log=None) -> Optional[RemoteChannel]:
+    """按公告文件接入已经存在的桥；文件过期/端口不对就当作没有。"""
+    payload = read_bridge_file()
+    if not payload:
+        return None
+    return RemoteChannel(int(payload["port"]), str(payload["token"]),
+                         int(payload.get("pid") or 0), log=log)
+
+
+async def open_bridge(ports=DEFAULT_PORTS, log=None, token: str = "",
+                      rpc=None) -> Tuple[ExtensionChannel, ws_bridge.WSServer, int]:
     """在第一个空闲端口起桥，返回 (通道, 服务, 端口)。"""
     channel = ExtensionChannel(log=log)
     last_error: Optional[Exception] = None
     for port in ports:
-        server = ws_bridge.WSServer(int(port), channel.handle)
+        server = ws_bridge.WSServer(int(port), channel.handle, token=token, rpc=rpc)
         try:
             await server.start()
         except OSError as exc:
