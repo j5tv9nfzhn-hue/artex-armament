@@ -799,6 +799,11 @@ def handle(request: dict) -> Optional[dict]:
 
 
 def _shutdown() -> None:
+    # 先收引擎：扩展桥要停监听、删公告文件，否则下一个进程会对着死桥白等。
+    try:
+        E.close()
+    except Exception:  # noqa: BLE001
+        pass
     try:
         bs.stop_browser()
     except Exception:  # noqa: BLE001

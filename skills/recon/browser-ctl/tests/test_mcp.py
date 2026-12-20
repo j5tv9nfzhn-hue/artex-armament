@@ -295,3 +295,12 @@ def test_status_routing_forbids_self_launch_in_extension_mode(monkeypatch):
     data = m.call_tool("browser_status", {})["structuredContent"]
     assert data["routing"]["self_launch"] == "forbidden"
     assert data["routing"]["protocol_first"] is True
+
+
+def test_shutdown_closes_current_engine(monkeypatch):
+    """退出时必须让引擎收尾：扩展桥停监听、公告文件删掉。"""
+    called = []
+    monkeypatch.setattr(m, "E", type("Fake", (), {"close": staticmethod(lambda: called.append("engine"))})())
+    monkeypatch.setattr(m.bs, "stop_browser", lambda: called.append("browser"))
+    m._shutdown()
+    assert called == ["engine", "browser"]
