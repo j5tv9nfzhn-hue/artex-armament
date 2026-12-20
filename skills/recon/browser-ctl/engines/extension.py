@@ -793,19 +793,22 @@ def screenshot(name: str = "", ref: str = "", full_page: bool = False,
 
 
 def tabs(action: str = "list", tab_id: str = "", url: str = "",
-         index: Optional[int] = None) -> Dict[str, Any]:
+         index: Optional[int] = None, activate: bool = False) -> Dict[str, Any]:
     act = str(action or "list").lower()
     channel = _channel()
     if act == "list":
         return {"action": act, "tabs": _list_tabs()}
     if act in ("new", "create"):
-        # 显式建页：会新增并激活标签页，挑战流程里不要用（默认路径从不建 tab）。
+        # 默认后台建页：不抢用户前台（active=False）。需要它到前台就显式 activate=true。
         created = _call(channel.request("tabs.create", {"url": url or "about:blank",
-                                                       "active": True}), 20)
+                                                       "active": bool(activate)}), 20)
         new_id = int(created.get("id") or 0)
         if new_id:
             _STATE["tab"] = {"tabId": new_id, "url": url, "title": ""}
-        return {"action": act, "tab_id": new_id, "tabs": _list_tabs()}
+        return {"action": act, "tab_id": new_id, "active": bool(activate),
+                "note": ("已在后台打开，用户当前标签页保持不变" if not activate
+                         else "已切到前台"),
+                "tabs": _list_tabs()}
     if act in ("switch", "activate", "select"):
         target = tab_id
         if not target and index is not None:
