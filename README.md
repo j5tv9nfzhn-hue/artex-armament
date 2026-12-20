@@ -14,7 +14,7 @@
 
 ---
 
-## 今日核心更新（2026-12-20）：扩展桥接管真实 Chrome 过 Cloudflare
+## 今日核心更新（2026-12-20 ~ 12-21）：扩展桥接管真实 Chrome 过 Cloudflare
 
 Cloudflare 不再靠「换外部浏览器」绕过——控制面直接切到本机那台真实 Chrome，用扩展桥供电。
 
@@ -24,10 +24,12 @@ Cloudflare 不再靠「换外部浏览器」绕过——控制面直接切到本
 | **工具 45 → 47** | 新增 `browser_live_view`（`http://127.0.0.1:<port>/live.mjpg` 实时画面，走 HTTP 取帧，不建第二个 CDP 会话）与 `browser_click_at`（按画面像素坐标点击，控制台点哪儿就点哪儿） |
 | **不切标签页** | 挑战流程不新建、不切换标签页；实测后台 tab `visibility=hidden` 时点击 / 截图 / token 全部有效，ARTEX 控制台正在看的 tab 不受影响 |
 | **实测结论** | Turnstile 三场景各 3/3：`interactive` 3/3、`visible` 3/3、`invisible` 3/3（`clicked=0`）；OS 原生点击 3/3 且光标自动还原；CDP 点击默认不移动鼠标 |
-| **验证** | `pytest` 137 passed；`artex_arm.py verify` 11 技能 · listing 1,603 / 8,000 |
+| **验证** | `pytest` 149 passed；`artex_arm.py verify` 11 技能 · listing 1,603 / 8,000 |
 | **数据库** | 已同步本机 PostgreSQL：planner v19 / worker v19 提示词、`mcp_tools_cache` 清空待重发现 47 工具、`gitbash-env` 全量关闭、四套满血模板就位 |
 | **故障修复** | 扩展引擎上线后连不上的四条根因已修：①`extension_ports` 与扩展硬编码端口错位 → 默认端口永远监听、config 只作追加；②长驻进程不重读 config → 每个请求前热加载并切引擎；③`extension_auto_launch` 默认 `true` 会悄悄另起浏览器 → 默认 `false` 并显式回报；④`browser_navigate.engine` 枚举吞掉 `extension` → 补齐且单次覆盖真的切引擎。线上验收 selgpt.app：`grade=none`、正文 7,890 字、未新建浏览器；另加本地 `/rpc`（token 公告文件）让多个 `mcp_server` 子进程共用同一条扩展桥，`browser_status` 报 `mode: owner/shared` |
 | **路线纪律** | 提示词与技能都改成「协议优先，浏览器只做人机验证」：前端逆向/接口抓取走 `browser_http_request`，浏览器只在 JS 渲染细节与挑战时开；`engine=extension` 下 `browser_navigate` 传 `engine=chrome` 会被强制改回 extension（空 profile 过盾必败），挑战结果带 `engine_switch_required` 标记，`browser_status.routing` 报 `self_launch: forbidden` |
+| **后台标签也能过盾（不抢前台）** | 首次操控某标签页时补 `Emulation.setFocusEmulationEnabled` + `Page.setWebLifecycleState(active)`，再开一个 16px 的保活 screencast（逐帧 ack）让渲染器持续出帧：实测后台标签 rAF 从 `1 帧/3 秒` 恢复到 `≈52 Hz`，而用户首页标签始终 `active=true`、URL 不变。`browser_tabs new` 默认后台建页（`activate=true` 才切前台），只有 `browser_show` / `tabs switch` / 滑块类自动还原 / `click_native` 会动前台窗口 |
+| **表单填写不再落空** | `browser_type` / `browser_click` 先按 `element_wait_s`（默认 8s）等元素出现，填完回读 `value_len` / `verified`；受控输入吃掉 `Input.insertText` 时自动用原生 setter 写入并补 `input`/`change` 事件。实测 selgpt 注册：`qatik6eewq@outlook.com` + 20 位密码，两项 `verified=true`，提交后 2 秒 `grade=none` 直接进邮箱验证码页 |
 | **文档** | 新增 [`docs/browser-bridge.md`](docs/browser-bridge.md)（扩展桥怎么开、怎么调）、[`docs/cdp-ownership.md`](docs/cdp-ownership.md)（一个浏览器只能有一个调试器，实时可见与过盾不再互斥） |
 
 > 启用：Chrome 打开 `chrome://extensions` → 加载已解压的扩展程序 → 选 `skills/recon/browser-ctl/extension`，再把 `config.json` 的 `"engine"` 改成 `extension`；保持 `chrome` 则沿用原 CDP 路径，两条路互不干扰。

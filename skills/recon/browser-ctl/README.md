@@ -113,6 +113,9 @@ python cmd\cf_bench.py --scenario interactive --mode os
 | `extension_ports` | `[47821,47822,47823,47824]` | 追加端口：这 4 个默认端口永远监听（扩展侧硬编码，读不到 config） |
 | `extension_auto_launch` | `false` | 默认不拉浏览器：连不上就明确报「扩展未连接」；设 `true` 才用默认 profile 起 Chrome |
 | `extension_wait_s` | `30` | 等扩展连上的秒数 |
+| `focus_emulation` | `true` | 后台标签页也按「可见且聚焦」跑（`Emulation.setFocusEmulationEnabled` + `Page.setWebLifecycleState`），不激活标签 |
+| `keep_awake` | `true` | 在受控标签页开 16px 保活 screencast 并逐帧 ack，让后台页 rAF 维持 ~50-60Hz |
+| `element_wait_s` | `8` | `browser_type` / `browser_click` 等元素出现的秒数 |
 | `challenge_settle_s` | `8` | 文档加载后最多再等几秒让 Clerk/Turnstile 异步挂载；认证页或已引用相关脚本时生效 |
 | `challenge_wait_s` | `20` | 命中软性挑战时最多等多少秒自行通过；可见 Turnstile 立即返回 `needs_click` |
 | `auto_show_on_challenge` | `true` | 命中挑战先把窗口还原到桌面（Turnstile 要真实出帧与点击） |

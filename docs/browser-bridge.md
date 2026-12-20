@@ -184,7 +184,50 @@ python cmd\cf_bench.py --scenario interactive --os-fallback
 直接进入"Verify your email"要验证码的那一步。同一套代码在自启空 profile 上就是 `interactive/hard` +
 点击必败——差别在画像，不在网络。
 
-## 七、已知限制
+**第六轮：后台标签页注册（2026-12-21 00:41）**
+
+同一流程改在**后台标签**跑（用户首页标签全程 `active=true`、URL 不变）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 新建标签 | `browser_tabs new` 默认后台（`active=false`），用户前台不动 |
+| 填表 | 邮箱 `qatik6eewq@outlook.com` → `value_len=22, verified=true`；20 位密码 → `value_len=20, verified=true` |
+| 提交前复核 | `email=qatik6eewq@outlook.com`、`pwdLen=20`（回读校验，避免空密码提交） |
+| 点 Continue | 2 秒后 `grade=none`、`cf=0`，进 `verify-email-address`，页面邮箱就是这个新邮箱 |
+| 前台 | 首页标签全程 `active=true`，URL/标题未变 |
+
+后台标签能跑挑战靠的是下面这节的焦点仿真 + 保活 screencast：以前 rAF 被压到 ~1Hz，组件算不出 token，
+只能把标签切前台——那正是肉眼看到的"短暂跳 Tab"。
+
+## 七、后台标签页：不切前台也能出帧
+
+Chrome 对隐藏标签页同时做三件事：`requestAnimationFrame` 压到约 1 Hz、定时器压到约 1 次/秒、
+输入确认被压住。CDP 点击能落在后台页上，但 Turnstile / Clerk 这类组件要等 rAF 驱动才算得完，
+于是"不切前台"以前等价于"过不去"。
+
+两个开关解决问题（`config.json`，默认都开）：
+
+```json
+{
+  "focus_emulation": true,
+  "keep_awake": true,
+  "element_wait_s": 8
+}
+```
+
+1. **焦点仿真**：首次碰到某个标签页时补 `Emulation.setFocusEmulationEnabled(true)` +
+   `Page.setWebLifecycleState("active")`，页面报告 `visibilityState=visible`、`hasFocus=true`，
+   但标签页不会切到前台、窗口也不会被抬起（资料：agent-browser #1427、browse #582 的 Akamai A/B：
+   开之前 rAF 0 Hz、挑战永不完成；开之后 ~66 Hz）。
+2. **保活 screencast**：在该标签页上开 `16px / quality=1 / everyNthFrame=30` 的极小录屏并逐帧
+   `Page.screencastFrameAck`，渲染器被迫持续出帧。实测后台标签 3 秒 rAF 从 `1 帧` 恢复到
+   `≈52 Hz`（15 秒 792 帧），而用户首页标签始终 `active=true`。`browser_live_view` 与它互斥
+   （同一标签只保留一个 screencast），MCP 退出时一起收。
+
+仍然会动前台窗口的只有显式动作：`browser_show`、滑块/点选挑战的自动还原、`browser_tabs switch`、
+`browser_tabs new` 传 `activate=true`、以及 OS 原生点击 `click_native`（需要窗口在前台，提不到就拒点）。
+
+## 八、已知限制
 
 - **整页挑战没有官方 demo**：Cloudflare 只公开 Turnstile 的测试站与测试 key。要复现整页挑战，
   最接近官方的做法是给自己控制的域名开 Under Attack Mode；第三方页面（如 `nopecha.com/demo/cloudflare`）
@@ -197,7 +240,7 @@ python cmd\cf_bench.py --scenario interactive --os-fallback
   目前明确报错；需要时让用户手动选文件，或直接用 `browser_http_request` 上传。
 - **init_js / 改请求头 / 对话框**：会影响用户日常浏览器的行为，扩展模式不提供，调用会返回明确原因。
 
-## 八、接进 MCP（`engine: extension`）
+## 九、接进 MCP（`engine: extension`）
 
 把 `config.json` 的 `engine` 设成 `extension`（或环境变量 `ARTEX_BROWSER_ENGINE=extension`），
 47 个 `browser_*` 工具就全部走扩展通道——agent 不需要知道底下是扩展还是 DrissionPage。
@@ -207,7 +250,10 @@ python cmd\cf_bench.py --scenario interactive --os-fallback
   "engine": "extension",
   "extension_ports": [47821, 47822, 47823, 47824],
   "extension_auto_launch": false,
-  "extension_wait_s": 30
+  "extension_wait_s": 30,
+  "focus_emulation": true,
+  "keep_awake": true,
+  "element_wait_s": 8
 }
 ```
 
@@ -273,7 +319,7 @@ ARTEX 会同时拉起多个 `mcp_server.py`，而扩展只维持一条 WebSocket
 `browser_turnstile click` 后 `token_present=true`；`browser_evaluate` 返回页面标题；
 截图 17,173 B；`browser_cookies` 1 条；`browser_storage_export` 落盘成功。
 
-## 九、与既有 browser-ctl 的关系
+## 十、与既有 browser-ctl 的关系
 
 | 通道 | 何时用 |
 | --- | --- |
