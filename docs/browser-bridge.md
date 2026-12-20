@@ -170,6 +170,20 @@ python cmd\cf_bench.py --scenario interactive --os-fallback
 同一份代码在修复前是 `chrome` 引擎每次新开空 profile → 必出 `interactive/hard` 且点击必败；
 差别正是「受信 Chrome 的会话画像」，与出口 IP 无关。
 
+**第五轮：真实注册流程（2026-12-21 00:11，selgpt.app / Clerk 注册）**
+
+问题背景：AI 在没有盾的时候走 CDP 自启内核，等盾出现再重试必败。这轮用真实 Chrome 走完整注册：
+
+| 阶段 | 观察 |
+| --- | --- |
+| 打开 `/register` | `grade=soft`、`kind=turnstile_widget`、`cf_count=0`、`needs_trigger=true`——页面上只有 `#clerk-captcha` 占位（`max-height:0`），widget 还没挂载 |
+| 填表（随机 `qa…@outlook.com` + 20 位密码）后点 Continue | `cf_count=1`、`cf_visible=false`（1×1 隐藏帧 / `pointer-events:none`）、`token_present=false` → **不可见 Turnstile 已挂载** |
+| 等 10 秒左右再 detect | `grade=none`、`cf_count=0`、`token_present=false`，页面已跳 `https://chat.selgpt.app/register/verify-email-address` |
+
+结论：受信 Chrome 下这个站只出**不可见** Turnstile，**零点击自动放行**（不点、不刷新、不切 tab），
+直接进入"Verify your email"要验证码的那一步。同一套代码在自启空 profile 上就是 `interactive/hard` +
+点击必败——差别在画像，不在网络。
+
 ## 七、已知限制
 
 - **整页挑战没有官方 demo**：Cloudflare 只公开 Turnstile 的测试站与测试 key。要复现整页挑战，
