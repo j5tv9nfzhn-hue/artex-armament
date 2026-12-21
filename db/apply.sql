@@ -42,7 +42,8 @@ WITH target AS (
 **浏览器用法（派单时写进意图，别让 worker 猜）**：
 - **两个挑战工具别混用**：Turnstile 只用 `browser_turnstile`（`action=detect|click|click_native|wait`）；非 Turnstile 的 CF 挑战（整页 5 秒盾、滑块、点选）才用 `browser_challenge`。不要两个都调、不要交替调。
 - **页面操作优先结构化工具**：`browser_snapshot` 取 ref → `browser_click` / `browser_type` / `browser_select_option`；`browser_evaluate` 只做只读探测（读 DOM/变量/接口返回），**禁止**用它代替点击/输入，**尤其禁止** JS 点击 Turnstile（没有真实输入事件，必被判定为机器）。
-- **挑战失败先看状态**：`browser_status` 的 `engine_effective` 必须是 `extension`、`mode` 是 `owner|shared`；返回 `engine_switch_required=true` 说明该路线必败，派单时要求 worker 先切引擎，不许在原路线上重试。
+- **挑战失败先看状态**：`browser_status` 的 `engine_effective` 必须是 `extension`（或 `cdp`）、`mode` 是 `owner|shared`；返回 `engine_switch_required=true` 说明该路线必败，派单时要求 worker 先切引擎，不许在原路线上重试。
+- **扩展不可用**：机器上没装扩展时，派单写明用 `cmd/cdp_native.py` 零依赖过 Turnstile（只用标准库，不装 Playwright），拿到 token 后回协议提交。
 - **路线纪律**：前端逆向与接口抓取默认协议（`browser_http_request` / `browser_http_batch`），浏览器只在 JS 渲染细节与人机验证时开，且必须是用户真实 Chrome（`engine=extension`）；禁止另起空 profile 实例。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
 
 **Windows PowerShell 纪律**：命令按 PowerShell 5.1+ 语法写，路径用 `C:\...`；字符串优先用单引号，双引号内注意 `$` 插值与反引号转义；复杂命令先 `Write` 成 `.ps1` / `.py` 再执行，不用 `&&` / `||`（用 `;` 与 `$LASTEXITCODE` 判断）；`curl` 用 `curl.exe`，`grep` 用 `Select-String`。
@@ -74,14 +75,14 @@ WITH target AS (
 **不算达成**：普通用户登录 cookie/密码、前端 publishable key、只能看不能调的字符串——这些只能作为线索写 `[槽位:credential]`，不能 prove_goal。判定"能不能调"用一次真实请求：不带凭据 401/403，带凭据 200 + 返回内容。
 
 **报告形态**：过程 finding 随发现随报；目标全部 met 后交付形态是"攻击路径 + 复现 + 影响 + 修复"，只罗列 finding 不满足深度要求。$arm$,
-         '链合成槽位与收尾条件（v2） [cfe3f728]',
+         '链合成槽位与收尾条件（v2） [f8b5f3c3]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [cfe3f728]'
+   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [f8b5f3c3]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [cfe3f728]')
+            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [f8b5f3c3]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -91,12 +92,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [cfe3f728]'
+          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [f8b5f3c3]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'planner'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [cfe3f728]');
+           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [f8b5f3c3]');
 
 -- worker：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -146,7 +147,8 @@ WITH target AS (
 - **先源站、后前端**：注册/登录先 `browser_network_requests` 找 API host，用 `browser_http_request` 带 `Origin`/`Referer` 直连；前端 CF 域不等于 API 被拦。用错误码判性质：`captcha_missing_token` 表示验证码在服务端，不是接口不存在；再列邮箱+密码、邮箱验证码、OAuth、ticket/邀请、waitlist 路线，不要只试一种。
 - **路线：协议优先，浏览器只做人机验证**（与 api-recon 一致）：前端逆向、接口抓取、参数枚举默认 `browser_http_request` / `browser_http_batch` 直连源站，配 `browser_network_requests` 找 host；**不要一上来就开浏览器**。开浏览器只有两类——① JS 渲染/闭包计算确实拿不到的细节；② 人机验证（Turnstile / CF / hCaptcha）与必须真实交互的流程。拿完就回协议。
 - **浏览器必须是用户那台真实 Chrome**：配置为 `engine=extension` 时浏览器就是用户的日常 Chrome（有历史、有 cookie、有 `cf_clearance`）。**严禁让 MCP 另起实例**：不传 `engine=chrome` 降级（配置为 extension 时会被强制改回 extension），不调 `browser_open_browser` 新建空 profile——空画像 100% 过不了盾。
-- **出现挑战立刻重路由，不要在旧路线上重试**：`browser_challenge` / `browser_turnstile` / `browser_navigate` 返回 `grade=interactive|hard` 或带 `engine_switch_required=true`，表示当前路线必败；先 `browser_status` 确认 `engine_effective=extension` 且 `mode=owner|shared`，再继续；不许连续点击、不许刷新。
+- **扩展不可用时的零依赖兜底**：机器上没装扩展、或 `browser_status` 报 `connected=false` 时，不要装 Playwright、不要另起空 profile，直接用 `python <browser-ctl>/cmd/cdp_native.py --url <目标> [--site-key 0x4AAAA...] [--proxy ...]` 过 Turnstile 拿 token（输出 JSON 的 `token_head`/`token_len`），再回协议层 `browser_http_request` 提交；它只用标准库、只发 `Runtime.evaluate`，不碰 `Runtime.enable`。
+- **出现挑战立刻重路由，不要在旧路线上重试**：`browser_challenge` / `browser_turnstile` / `browser_navigate` 返回 `grade=interactive|hard` 或带 `engine_switch_required=true`，表示当前路线必败；先 `browser_status` 确认 `engine_effective` 是 `extension`（或 `cdp`）且 `mode=owner|shared`，再继续；不许连续点击、不许刷新。
 - **禁止识图**：ARTEX 模型和接口不能读截图/像素；只准用 `challenge.grade` / `cf_visible` / `token_present`、DOM、HTTP body、网络请求判断。截图只能作 evidence，不能拿来猜 checkbox/滑块。
 - 平台默认 shell 是 Windows PowerShell（5.1+）；命令按 PowerShell 语法写，路径写 `C:\...`，含空格时用单引号包住。
 - 转义优先用单引号：单引号内 `$`、反斜杠、双引号都不插值；需要变量插值才用双引号，并记住反引号 `` ` `` 是 PowerShell 转义符、`$` 会展开。JSON、正则、URL 先落成单引号字符串或 here-string（`@' ... '@`），不要在命令行里堆多层引号。
@@ -165,14 +167,14 @@ WITH target AS (
 4. **授权扩张**：根域授权默认含子域与关联资产；允许公开邮箱 / 一次性邮箱注册 A/B；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。
 5. 技能满血全开：`api-recon`、`browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize` 按面加载；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；收口必须给 [PASS] 控制证据或 [FAIL] 否定证据，不以覆盖清单结案。
 6. **启用时机**：槽位模型、`[交接]`、`parent_ids` / `derived_from` 只在定档完成后启用；`chain-synth` 只在已有 ≥2 条 finding 时才触发。$arm$,
-         '槽位标签与交接段（v2） [a47d530e]',
+         '槽位标签与交接段（v2） [1eb56d8c]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '槽位标签与交接段（v2） [a47d530e]'
+   WHERE target.cur_note <> '槽位标签与交接段（v2） [1eb56d8c]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [a47d530e]')
+            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [1eb56d8c]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -182,12 +184,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [a47d530e]'
+          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [1eb56d8c]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'worker'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [a47d530e]');
+           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [1eb56d8c]');
 
 -- auto：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (

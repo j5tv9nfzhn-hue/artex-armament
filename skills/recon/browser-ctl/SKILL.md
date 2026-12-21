@@ -186,6 +186,23 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 | `kind=turnstile_widget` | `browser_turnstile detect` 看 `cf_count`/`cf_visible`；只有可见帧才 `click` 一次；`needs_trigger` 先提交表单；5 分钟内提交，不要换代理；无 token 再人工 |
 | `kind=slider_captcha` / `interactive_captcha` | `browser_challenge` 会自动把窗口还原到桌面（`window.ok=false` 再 `browser_show`），停止自动解，交人工；完成后 `browser_snapshot` 继续 |
 
+### 4.5) 机器上不能装扩展：零依赖 CDP 兜底
+
+`cmd/cdp_native.py` 只用标准库（socket/base64/struct/json）手写 WebSocket + CDP，接管本机真实 Chrome，
+**不装扩展、不装 Playwright**。全程只发 `Runtime.evaluate`、从不 `Runtime.enable`，避开 console 序列化泄漏。
+
+```bash
+python cmd/cdp_native.py --url https://target/sign-up --proxy http://127.0.0.1:7897
+python cmd/cdp_native.py --url ... --site-key 0x4AAAAAAA...   # 页面没渲染 widget 时自己注入
+```
+
+输出一行 JSON：`ok / token_len / clicks / elapsed_s / title / port`。拿到 token 后回协议层提交
+（`browser_http_request`），不要为同一件事再开 Playwright。实测：5 次点击、14.2s 出 773 字符 token，
+服务端接受（伪造 token 返回 `[WKE=anti-abuse:token-invalid]`）。
+
+限制：Chrome 136+ 对默认 profile 禁用调试端口，所以它用专用 `--user-data-dir`；这个 profile 的登录态
+要么自己登一次，要么从扩展桥 `browser_cookies reveal` 导出后 `action=set` 灌进去。
+
 ### 5) 一直过不去：换「扩展桥」，用真实 profile 打
 
 自启 Chrome 是干净 profile，盾要现场点；如果同一目标连续 2 次拿不到 token / `cf_clearance`，不要继续
@@ -193,7 +210,7 @@ python cmd/open_debug_chrome.py --url https://target --port 9333
 
 - 判据：`browser_turnstile detect` 返回 `grade=hard` 或 `cf_stuck=true`，或整页挑战反复回 challenge。
 - 前置（只需一次）：`chrome://extensions` → 开发者模式 → 加载已解压的扩展程序 → 选 `extension/` 目录。
-  浏览器没开不用管：桥连不上扩展时会用默认 profile 把 Chrome 拉起来（扩展就装在那儿）。
+  浏览器没开时桥**不会**自动拉起（`extension_auto_launch=false`，避免 MCP 另起空 profile）：先让用户打开日常 Chrome；确实要自动拉起才把 `extension_auto_launch` 设 true。
 - **不要切标签页**：挑战流程只操作当前活动标签页，不新建、不激活（后台 tab 上 CDP 点击同样有效）。
   只有 `browser_show`（人工介入）和 `browser_tabs {action:new}`（显式建页）会切。
 - **控制台要看画面**：`browser_live_view start` 拿 `http://127.0.0.1:<port>/live.mjpg` 塞进 `<img>`，

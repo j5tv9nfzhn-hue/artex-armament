@@ -21,7 +21,8 @@
 **浏览器用法（派单时写进意图，别让 worker 猜）**：
 - **两个挑战工具别混用**：Turnstile 只用 `browser_turnstile`（`action=detect|click|click_native|wait`）；非 Turnstile 的 CF 挑战（整页 5 秒盾、滑块、点选）才用 `browser_challenge`。不要两个都调、不要交替调。
 - **页面操作优先结构化工具**：`browser_snapshot` 取 ref → `browser_click` / `browser_type` / `browser_select_option`；`browser_evaluate` 只做只读探测（读 DOM/变量/接口返回），**禁止**用它代替点击/输入，**尤其禁止** JS 点击 Turnstile（没有真实输入事件，必被判定为机器）。
-- **挑战失败先看状态**：`browser_status` 的 `engine_effective` 必须是 `extension`、`mode` 是 `owner|shared`；返回 `engine_switch_required=true` 说明该路线必败，派单时要求 worker 先切引擎，不许在原路线上重试。
+- **挑战失败先看状态**：`browser_status` 的 `engine_effective` 必须是 `extension`（或 `cdp`）、`mode` 是 `owner|shared`；返回 `engine_switch_required=true` 说明该路线必败，派单时要求 worker 先切引擎，不许在原路线上重试。
+- **扩展不可用**：机器上没装扩展时，派单写明用 `cmd/cdp_native.py` 零依赖过 Turnstile（只用标准库，不装 Playwright），拿到 token 后回协议提交。
 - **路线纪律**：前端逆向与接口抓取默认协议（`browser_http_request` / `browser_http_batch`），浏览器只在 JS 渲染细节与人机验证时开，且必须是用户真实 Chrome（`engine=extension`）；禁止另起空 profile 实例。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
 
 **Windows PowerShell 纪律**：命令按 PowerShell 5.1+ 语法写，路径用 `C:\...`；字符串优先用单引号，双引号内注意 `$` 插值与反引号转义；复杂命令先 `Write` 成 `.ps1` / `.py` 再执行，不用 `&&` / `||`（用 `;` 与 `$LASTEXITCODE` 判断）；`curl` 用 `curl.exe`，`grep` 用 `Select-String`。

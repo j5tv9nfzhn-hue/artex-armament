@@ -41,7 +41,8 @@
 - **先源站、后前端**：注册/登录先 `browser_network_requests` 找 API host，用 `browser_http_request` 带 `Origin`/`Referer` 直连；前端 CF 域不等于 API 被拦。用错误码判性质：`captcha_missing_token` 表示验证码在服务端，不是接口不存在；再列邮箱+密码、邮箱验证码、OAuth、ticket/邀请、waitlist 路线，不要只试一种。
 - **路线：协议优先，浏览器只做人机验证**（与 api-recon 一致）：前端逆向、接口抓取、参数枚举默认 `browser_http_request` / `browser_http_batch` 直连源站，配 `browser_network_requests` 找 host；**不要一上来就开浏览器**。开浏览器只有两类——① JS 渲染/闭包计算确实拿不到的细节；② 人机验证（Turnstile / CF / hCaptcha）与必须真实交互的流程。拿完就回协议。
 - **浏览器必须是用户那台真实 Chrome**：配置为 `engine=extension` 时浏览器就是用户的日常 Chrome（有历史、有 cookie、有 `cf_clearance`）。**严禁让 MCP 另起实例**：不传 `engine=chrome` 降级（配置为 extension 时会被强制改回 extension），不调 `browser_open_browser` 新建空 profile——空画像 100% 过不了盾。
-- **出现挑战立刻重路由，不要在旧路线上重试**：`browser_challenge` / `browser_turnstile` / `browser_navigate` 返回 `grade=interactive|hard` 或带 `engine_switch_required=true`，表示当前路线必败；先 `browser_status` 确认 `engine_effective=extension` 且 `mode=owner|shared`，再继续；不许连续点击、不许刷新。
+- **扩展不可用时的零依赖兜底**：机器上没装扩展、或 `browser_status` 报 `connected=false` 时，不要装 Playwright、不要另起空 profile，直接用 `python <browser-ctl>/cmd/cdp_native.py --url <目标> [--site-key 0x4AAAA...] [--proxy ...]` 过 Turnstile 拿 token（输出 JSON 的 `token_head`/`token_len`），再回协议层 `browser_http_request` 提交；它只用标准库、只发 `Runtime.evaluate`，不碰 `Runtime.enable`。
+- **出现挑战立刻重路由，不要在旧路线上重试**：`browser_challenge` / `browser_turnstile` / `browser_navigate` 返回 `grade=interactive|hard` 或带 `engine_switch_required=true`，表示当前路线必败；先 `browser_status` 确认 `engine_effective` 是 `extension`（或 `cdp`）且 `mode=owner|shared`，再继续；不许连续点击、不许刷新。
 - **禁止识图**：ARTEX 模型和接口不能读截图/像素；只准用 `challenge.grade` / `cf_visible` / `token_present`、DOM、HTTP body、网络请求判断。截图只能作 evidence，不能拿来猜 checkbox/滑块。
 - 平台默认 shell 是 Windows PowerShell（5.1+）；命令按 PowerShell 语法写，路径写 `C:\...`，含空格时用单引号包住。
 - 转义优先用单引号：单引号内 `$`、反斜杠、双引号都不插值；需要变量插值才用双引号，并记住反引号 `` ` `` 是 PowerShell 转义符、`$` 会展开。JSON、正则、URL 先落成单引号字符串或 here-string（`@' ... '@`），不要在命令行里堆多层引号。
