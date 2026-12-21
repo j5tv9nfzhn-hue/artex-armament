@@ -263,7 +263,10 @@ def classify(state: Dict) -> Dict:
 
     cf_count = len(cf_frames) or int(state.get("cf_count") or 0)
     cf_visible = bool(state.get("cf_visible"))
-    needs_trigger = kind == "turnstile_widget" and not cf_count and not token_present
+    placeholder = ("#clerk-captcha" in hits and not any(
+        h in hits for h in ("div.cf-turnstile", "[data-sitekey]",
+                            "iframe[src*='challenges.cloudflare.com']")))
+    needs_trigger = kind == "turnstile_widget" and placeholder and not cf_count and not token_present
 
     if kind in ("none",):
         grade = "none"

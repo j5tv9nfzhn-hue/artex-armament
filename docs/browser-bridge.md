@@ -414,6 +414,12 @@ python cmd/cdp_native.py --url ... --site-key 0x4AAAAAAA...   # 页面没渲染 
 | 提交伪造 token | `[invalid_argument] Invalid Cloudflare turnstile token. [WKE=anti-abuse:token-invalid]` |
 | 提交 cdp_native 的 token | HTTP 200，**无 anti-abuse 报错** → 被接受 |
 
+**已接成 MCP 引擎**：`config.json` 的 `"engine": "cdp"`（或 `ARTEX_BROWSER_ENGINE=cdp`）后，
+47 个 `browser_*` 工具全部走这条零依赖通道，不再是 CLI 旁路。支持
+`navigate / snapshot / click / click_at / type / press / select / cookies / tabs / challenge / turnstile / storage`；
+抓包（`network_requests`）与 `console_messages` 明确报不支持（前者要额外 CDP 域，后者要 `Runtime.enable`，会留痕）。
+配置项：`cdp_profile_dir`（专用 profile）、`cdp_proxy`（独立代理）、`cdp_headless`。
+
 **限制**（和扩展桥同一套物理约束）
 
 - Chrome 136+ 对**默认 profile** 禁用 `--remote-debugging-port`，所以必须用专用 `--user-data-dir`；

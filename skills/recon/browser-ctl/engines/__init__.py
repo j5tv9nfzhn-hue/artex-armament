@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from . import chrome, extension, protocol
+from . import cdp, chrome, extension, protocol
 
 ENGINES: Dict[str, Any] = {
     "chrome": chrome,
     "protocol": protocol,
     "extension": extension,
+    "cdp": cdp,
 }
 
 ALIAS = {
@@ -21,6 +22,8 @@ ALIAS = {
     "ext": "extension",
     "bridge": "extension",
     "real": "extension",
+    "native": "cdp",
+    "zero": "cdp",
 }
 
 

@@ -196,6 +196,8 @@ python cmd/cdp_native.py --url https://target/sign-up --proxy http://127.0.0.1:7
 python cmd/cdp_native.py --url ... --site-key 0x4AAAAAAA...   # 页面没渲染 widget 时自己注入
 ```
 
+也可以直接把它当引擎用：`config.json` 设 `"engine": "cdp"`（或 `ARTEX_BROWSER_ENGINE=cdp`），47 个 `browser_*` 工具全部走零依赖 CDP。
+
 输出一行 JSON：`ok / token_len / clicks / elapsed_s / title / port`。拿到 token 后回协议层提交
 （`browser_http_request`），不要为同一件事再开 Playwright。实测：5 次点击、14.2s 出 773 字符 token，
 服务端接受（伪造 token 返回 `[WKE=anti-abuse:token-invalid]`）。

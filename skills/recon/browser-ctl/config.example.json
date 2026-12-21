@@ -75,5 +75,7 @@
   "evidence_dir": "",
   "screenshot_dir": "",
   "storage_state_dir": "",
-  "log_level": "info"
+  "log_level": "info",
+  "cdp_profile_dir": "",
+  "cdp_headless": false
 }

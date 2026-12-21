@@ -653,11 +653,27 @@ def turnstile(action: str = "detect", wait_s: int = 0, tab_id: str = "") -> Dict
     if act in ("click", "tap", "click_native", "native"):
         state = ch.settle(tab, timeout_s=float(_limit("challenge_settle_s", 8) or 8))
         # 不切标签页、不抢焦点：后台 tab 上 CDP 点击同样有效（实测 visibility=hidden 也能出 token）。
-        clicked = (ch.native_click_turnstile(tab) if act in ("click_native", "native")
-                   else ch.click_turnstile(tab))
-        if wait_s > 0 and clicked.get("ok"):
-            state = ch.wait_clear(tab, timeout_s=min(int(wait_s), 60), after_click=True)
-            state["clicked"] = True
+        clicked: Dict[str, Any] = {}
+        for attempt in range(4):
+            # widget 从 soft 变 interactive 有延迟（实测 8–12s）：等它可见再点，别让 agent 自己重试。
+            clicked = (ch.native_click_turnstile(tab) if act in ("click_native", "native")
+                       else ch.click_turnstile(tab))
+            if clicked.get("ok"):
+                break
+            time.sleep(2.5)
+        if not clicked.get("ok"):
+            # 不可见模式（invisible）没有可点的帧：显式 execute 一次，再交给 wait。
+            try:
+                tab.run_js("try { window.turnstile && turnstile.execute && turnstile.execute(); } catch (e) {}",
+                           as_expr=True)
+            except Exception:  # noqa: BLE001
+                pass
+        if wait_s > 0:
+            # 不可见 widget（invisible/non-interactive）没有可点的帧，但会自己出 token：
+            # 点不到也要等，别直接返回 soft。
+            state = ch.wait_clear(tab, timeout_s=min(int(wait_s), 60),
+                                  after_click=bool(clicked.get("ok")))
+            state["clicked"] = bool(clicked.get("ok"))
         else:
             state = ch.detect(tab)
         out.update({"click": clicked, "challenge": state, "grade": state.get("grade"),

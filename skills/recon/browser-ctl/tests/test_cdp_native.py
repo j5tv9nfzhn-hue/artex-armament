@@ -2,21 +2,14 @@
 """零依赖 CDP 驱动的自检：帧编解码 + 事件缓冲，不碰真浏览器。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 
 import pytest
 
-_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                     "cmd", "cdp_native.py")
-
-
 def _load():
-    spec = importlib.util.spec_from_file_location("cdp_native", _PATH)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    from engines import cdp_client
+    return cdp_client
 
 
 @pytest.mark.parametrize("size", [0, 5, 125, 126, 65535, 65536, 200000])

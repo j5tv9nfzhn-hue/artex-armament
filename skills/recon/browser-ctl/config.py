@@ -132,7 +132,7 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
         cfg["connect_mode"] = "launch"
     cfg["debug_addr"] = str(cfg.get("debug_addr") or "127.0.0.1:9222").strip()
     cfg["engine"] = str(cfg.get("engine") or "chrome").strip().lower()
-    if cfg["engine"] not in ("chrome", "protocol", "hybrid", "extension"):
+    if cfg["engine"] not in ("chrome", "protocol", "hybrid", "extension", "cdp"):
         cfg["engine"] = "chrome"
     return cfg
 
