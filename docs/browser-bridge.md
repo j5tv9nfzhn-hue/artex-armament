@@ -330,3 +330,55 @@ ARTEX 会同时拉起多个 `mcp_server.py`，而扩展只维持一条 WebSocket
 
 判断顺序不变：**先看能不能直取 API 源站，再考虑过盾**。扩展桥是「必须过盾」时的最后一段路，
 不是默认起手式。
+
+## 十一、多实例（不用扩展）与「复制 profile」的实测结论
+
+**结论先说：复制 Chrome profile 目录来复制登录态，在 Chrome 127+ 上已经不可行。**
+
+本机实测（Chrome 159，Windows）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 读真实 profile 的 `Default/Network/Cookies` | 741 条，密文前缀 **全部是 `v20`**（App-Bound Encryption） |
+| 把 `Local State` + `Cookies` 复制到 `%TEMP%` 下，用 `--user-data-dir=<副本>` 启动并访问其中 cookie 最多的站点 | 启动无报错，但**运行后副本里 741 条 cookie 变成 0 条** |
+| 原因 | Chrome 127 起 cookie 用 App-Bound 加密，密钥绑定「默认 UDD + 用户 + chrome.exe 路径」；Chromium [issue 394919677](https://issues.chromium.org/issues/394919677) 之后，**非标准 `--user-data-dir` 直接返回临时密钥错误、拒绝解密**，解不开的 cookie 被静默丢弃 |
+
+也就是说：`--user-data-dir=<复制出来的目录>` 拿到的是一个「看起来有历史、实际没有登录态」的空壳。
+网上那些「复制 profile 免登录」的教程，在 2025 年之后的 Chrome 上会静默失效（Selenium 用户看到的
+`os_crypt_win.cc:105 Failed to decrypt` 就是同一件事）。
+
+### 可行路线：每实例独立 profile + cookie 移植
+
+多实例不需要扩展，也不需要复制密文：
+
+1. **每个实例一个自己的 `--user-data-dir`**（全新目录）。自定义 UDD 下 Chrome 不启用 App-Bound，
+   cookie 用普通 DPAPI 存，**重启不丢**，实例之间互不影响。
+2. **登录态从真实 Chrome 移植**：真实 Chrome 里由 Chrome 自己解密，扩展桥 `browser_cookies reveal=true`
+   拿到明文 jar（含 HttpOnly），再在目标实例上 `browser_cookies action=set cookies=[...]`，
+   走 CDP `Network.setCookie` 写进去。
+3. 之后该实例自己维持会话；`cf_clearance` 与 IP/UA 绑定，同机同版本 Chrome 直接可用。
+
+```text
+# 实例 A（真实 Chrome + 扩展）：导出 jar
+browser_cookies  reveal=true                     → 存成 jar.json
+
+# 实例 B/C/D（各自独立 profile 的 chrome 引擎）：灌进去
+browser_cookies  action=set  cookies=[...]       → {"set": 12, "failed": []}
+browser_navigate url=https://target/            → 带着登录态直接过
+```
+
+实测（本机）：`action=set` 写入 1 条 → 回读一致 → **停掉浏览器、用同一 profile 重启后仍在**。
+
+### 与反指纹内核的取舍
+
+| 方案 | 过 Turnstile 的底子 | 多实例 | 代价 |
+| --- | --- | --- | --- |
+| 扩展桥（现状） | 真实 Chrome + 真实 profile，且**不发 `Runtime.enable`**，CDP 痕迹最小 | 一 Chrome 一桥，需多端口 | 要装扩展；WS 断线要重连 |
+| 独立 profile + CDP（DrissionPage） | 真实 Chrome，指纹/TLS 全真；DrissionPage 只在需要时 `Network.enable`，不常开 `Runtime` | 天然支持，N 个 profile/N 个端口 | 拿不到默认 profile 的 cookie，要移植或重登 |
+| Patchright / rebrowser-patches | 打补丁的 Playwright/Puppeteer，专治 `Runtime.enable` 序列化泄漏 | 支持（persistent context） | 引入 Playwright 依赖与它自己的指纹面 |
+| Camoufox（Firefox 内核） | 引擎级改指纹 | 支持 | 换内核，和 Chrome 指纹不是一回事 |
+| 商业反指纹浏览器（AdsPower/Multilogin 等） | 内核级伪造 + 独立代理 | 原生多开 | 付费、闭源、指纹是「伪造」而非「真实」 |
+
+对「真实站点 + 真实账号」这类目标，**真实 Chrome 的指纹比任何伪造内核都值钱**；反指纹内核解决的是
+「一台机器要伪装成很多台设备」，不是「一台机器要跑很多个真实会话」。所以推荐顺序是：
+扩展桥（种子/过盾）→ 独立 profile + cookie 移植（多实例）→ 反指纹内核（只在需要伪造设备时）。

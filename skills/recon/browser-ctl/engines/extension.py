@@ -1026,7 +1026,12 @@ def page_text(tab_id: str = "") -> Dict[str, Any]:
     return out
 
 
-def cookies(tab_id: str = "", reveal: bool = False) -> Dict[str, Any]:
+def cookies(tab_id: str = "", reveal: bool = False, action: str = "list",
+            items: Optional[List[Dict]] = None) -> Dict[str, Any]:
+    if str(action or "list").strip().lower() in ("set", "import", "apply"):
+        return {"ok": False, "set": 0,
+                "error": "扩展引擎不写 cookie（manifest 没有 cookies 权限，加权限要重装扩展）",
+                "hint": "用 engine=chrome 的实例写入：browser_cookies action=set cookies=[...]"}
     tab = _tab(tab_id or None)
     tab.refresh()
     rows = _call(_channel().cookies(int(tab.tab_id), tab.url), 30)

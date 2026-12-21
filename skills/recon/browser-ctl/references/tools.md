@@ -60,7 +60,7 @@
 | `browser_capture_start` | `targets` `resource_type` `method` `clear` | 重设抓包条件 |
 | `browser_capture_clear` | — | 清当前标签页缓存 |
 | `browser_console_messages` ★ | `level` `all` `clear` `filename` | 前端报错、泄露的调试信息 |
-| `browser_cookies` | `reveal` | 默认脱敏的 cookie 列表；`reveal=true` 给原文（偷到会话后直接拿去提权） |
+| `browser_cookies` | `reveal` `action` `cookies` | 读/写 cookie：默认脱敏列表，`reveal=true` 给原文（偷到会话后直接拿去提权）；`action=set` 把 jar 灌进当前实例（chrome 引擎走 CDP `Network.setCookie`），用于多实例移植登录态 |
 | `browser_set_headers` | `headers`* | 附加自定义头（WAF/越权测试） |
 | `browser_add_init_js` | `script` / `remove` | **document-start 注入**（CDP `Page.addScriptToEvaluateOnNewDocument`）：stub bootstrap、装 fetch/XHR hook、中和路由守卫 |
 | `browser_storage_export` | `name` | 导出 cookies+local/sessionStorage，回文件路径 |

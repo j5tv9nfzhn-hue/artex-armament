@@ -343,3 +343,59 @@ def test_batch_runs_concurrently_and_keeps_order(monkeypatch):
     assert parallel_s < serial_s * 0.25
     explicit = P.batch(specs, concurrency=12)     # 显式大于条数也不截断
     assert explicit["concurrency"] == 12
+
+
+def test_chrome_cookies_set_transplants_extension_jar(monkeypatch):
+    """多实例移植登录态：扩展导出的 jar 要能原样灌进 chrome 引擎实例。"""
+    from engines import chrome
+
+    calls = []
+
+    class FakeTab:
+        url = "https://example.com/"
+
+        def run_cdp(self, method, **kwargs):
+            calls.append((method, kwargs))
+            return {"success": kwargs.get("name") != "broken"}
+
+    monkeypatch.setattr(chrome, "_tab", lambda tab_id=None: FakeTab())
+    jar = [
+        {"name": "cf_clearance", "value": "abc", "domain": ".example.com", "path": "/",
+         "secure": True, "httpOnly": True, "sameSite": "no_restriction",
+         "expirationDate": 1893456000.5},
+        {"name": "broken", "value": "x", "domain": ".example.com", "path": "/"},
+        {"value": "no-name"},
+    ]
+    out = chrome.cookies(action="set", items=jar)
+
+    assert out["set"] == 1
+    assert [row["name"] for row in out["failed"]] == ["broken", ""]
+    method, kwargs = calls[0]
+    assert method == "Network.setCookie"
+    assert kwargs["expires"] == 1893456000.5
+    assert kwargs["sameSite"] == "None"
+    assert kwargs["httpOnly"] is True
+
+
+def test_chrome_cookies_list_redacts_unless_reveal(monkeypatch):
+    from engines import chrome
+
+    class FakeTab:
+        url = "https://example.com/"
+
+    monkeypatch.setattr(chrome, "_tab", lambda tab_id=None: FakeTab())
+    monkeypatch.setattr(chrome.ss, "export_state",
+                        lambda tab: {"cookies": [{"name": "sid", "value": "0123456789abcdef0123456789"}]})
+
+    hidden = chrome.cookies()["cookies"][0]["value"]
+    shown = chrome.cookies(reveal=True)["cookies"][0]["value"]
+    assert hidden != shown and "…" in hidden
+    assert shown == "0123456789abcdef0123456789"
+
+
+def test_extension_cookies_set_points_at_chrome_engine():
+    from engines import extension as ext
+
+    out = ext.cookies(action="set", items=[{"name": "sid", "value": "x"}])
+    assert out["ok"] is False and out["set"] == 0
+    assert "chrome" in out["hint"]

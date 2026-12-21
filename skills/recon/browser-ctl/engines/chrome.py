@@ -633,13 +633,58 @@ def set_headers(headers: Dict, tab_id: str = "") -> Dict:
     return {"set": sorted(clean), "url": tab.url}
 
 
-def cookies(tab_id: str = "") -> Dict:
+_COOKIE_SET_KEYS = ("name", "value", "domain", "path", "url", "secure", "httpOnly", "sameSite")
+_SAMESITE = {"no_restriction": "None", "none": "None", "lax": "Lax", "strict": "Strict"}
+
+
+def _cookie_params(item: Dict) -> Dict:
+    """把扩展 chrome.cookies 的字段名翻成 CDP Network.setCookie 的入参。"""
+    params = {k: item[k] for k in _COOKIE_SET_KEYS if item.get(k) is not None}
+    expires = item.get("expires", item.get("expirationDate"))
+    if expires is not None:
+        try:
+            params["expires"] = float(expires)
+        except (TypeError, ValueError):
+            pass
+    same = str(item.get("sameSite") or "").strip().lower()
+    if same in _SAMESITE:
+        params["sameSite"] = _SAMESITE[same]
+    elif "sameSite" in params:
+        params.pop("sameSite")
+    return params
+
+
+def _cookies_set(tab, items: List[Dict]) -> Dict:
+    """把外部 cookie jar 灌进当前实例：多实例共用一份登录态，不碰 Chrome 的 ABE 密文。"""
+    done, failed = 0, []
+    for item in items or []:
+        if not isinstance(item, dict) or not item.get("name"):
+            failed.append({"name": str((item or {}).get("name") or ""), "error": "缺少 name"})
+            continue
+        params = _cookie_params(item)
+        try:
+            result = tab.run_cdp("Network.setCookie", **params) or {}
+        except Exception as exc:  # noqa: BLE001
+            failed.append({"name": params.get("name", ""), "error": str(exc)[:120]})
+            continue
+        if result.get("success") is False:
+            failed.append({"name": params.get("name", ""), "error": "success=false"})
+        else:
+            done += 1
+    return {"set": done, "failed": failed[:10], "url": getattr(tab, "url", "")}
+
+
+def cookies(tab_id: str = "", reveal: bool = False, action: str = "list",
+            items: Optional[List[Dict]] = None) -> Dict:
     tab = _tab(tab_id or None)
-    items = ss.export_state(tab)["cookies"]
-    for item in items:
-        if len(str(item.get("value", ""))) > 24:
-            item["value"] = str(item["value"])[:8] + "…" + str(item["value"])[-6:] + "（已缩略）"
-    return {"count": len(items), "cookies": items[:80]}
+    if str(action or "list").strip().lower() in ("set", "import", "apply"):
+        return _cookies_set(tab, items or [])
+    rows = ss.export_state(tab)["cookies"]
+    if not reveal:
+        for item in rows:
+            if len(str(item.get("value", ""))) > 24:
+                item["value"] = str(item["value"])[:8] + "…" + str(item["value"])[-6:] + "（已缩略）"
+    return {"count": len(rows), "cookies": rows[:80]}
 
 
 def storage_export(name: str = "", tab_id: str = "") -> Dict:
