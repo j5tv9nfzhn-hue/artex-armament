@@ -382,3 +382,41 @@ browser_navigate url=https://target/            → 带着登录态直接过
 对「真实站点 + 真实账号」这类目标，**真实 Chrome 的指纹比任何伪造内核都值钱**；反指纹内核解决的是
 「一台机器要伪装成很多台设备」，不是「一台机器要跑很多个真实会话」。所以推荐顺序是：
 扩展桥（种子/过盾）→ 独立 profile + cookie 移植（多实例）→ 反指纹内核（只在需要伪造设备时）。
+
+## 十二、零依赖 CDP：不装扩展、不装 Playwright 也能过
+
+`cmd/cdp_native.py` 是一条**只用标准库**的旁路：手写 WebSocket 握手/掩码帧，直接讲 CDP，
+接管本机真实 Chrome。适合「机器上什么都不能装」的场景。
+
+```bash
+python cmd/cdp_native.py --url https://target/sign-up --proxy http://127.0.0.1:7897
+python cmd/cdp_native.py --url ... --site-key 0x4AAAAAAA...   # 页面没渲染 widget 时自己注入
+```
+
+它做的事：`--remote-debugging-port=0` 起 Chrome → 读 `DevToolsActivePort` 拿端口和 browser 路径 →
+`Target.createTarget` + `attachToTarget(flatten)` → `Page.navigate` → 找 widget 矩形 →
+`Input.dispatchMouseEvent` 移过去点一下 → 轮询 `cf-turnstile-response`。
+
+**为什么它比 Playwright 干净**
+
+| 项 | Playwright/Puppeteer | cdp_native |
+| --- | --- | --- |
+| `Runtime.enable` | 默认发（console 序列化泄漏，页面可探测） | **从不发**，只用 `Runtime.evaluate` |
+| 依赖 | playwright + node 驱动（本机实测缺 node 直接崩） | 零，标准库 |
+| 启动参数 | 自带 `--enable-automation` 一类开关 | 只带 `--disable-blink-features=AutomationControlled` |
+| 窗口 | 常见做法是屏外/最小化（页面 hidden，rAF 被节流） | 正常可见窗口 |
+
+**实测（本机，Chrome 159，走本地代理，假邮箱 + 验证码 000000，未创建账号）**
+
+| 步骤 | 结果 |
+| --- | --- |
+| 注入 widget + 点击 | 5 次点击，**14.2s** 拿到 773 字符 token |
+| 提交伪造 token | `[invalid_argument] Invalid Cloudflare turnstile token. [WKE=anti-abuse:token-invalid]` |
+| 提交 cdp_native 的 token | HTTP 200，**无 anti-abuse 报错** → 被接受 |
+
+**限制**（和扩展桥同一套物理约束）
+
+- Chrome 136+ 对**默认 profile** 禁用 `--remote-debugging-port`，所以必须用专用 `--user-data-dir`；
+  这个 profile 里的登录态要自己登一次（或从扩展桥 `browser_cookies reveal` 导出后 `action=set` 灌进来）。
+- 一个浏览器只能挂一个调试器：cdp_native 和扩展桥不能同时控制同一个 Chrome。
+- 页面没渲染 widget 时要 `--site-key` 自己注入；sitekey 从页面 HTML 里抠（`0x4AAAAAAA…`）。
