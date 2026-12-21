@@ -43,68 +43,19 @@ def esc(value: str) -> str:
 def icon_svg() -> str:
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
   <title id="title">ARTEX 攻击型武装</title>
-  <desc id="desc">ARTEX Offensive Armament — red team attack and penetration testing</desc>
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#05070B"/>
-      <stop offset=".55" stop-color="#0B1220"/>
-      <stop offset="1" stop-color="#160A0A"/>
-    </linearGradient>
-    <radialGradient id="glow" cx=".5" cy=".44" r=".58">
-      <stop offset="0" stop-color="{RED}" stop-opacity=".62"/>
-      <stop offset=".55" stop-color="{RED}" stop-opacity=".14"/>
-      <stop offset="1" stop-color="{RED}" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="blade" x1=".18" y1="1" x2=".82" y2="0">
-      <stop offset="0" stop-color="#FF2418"/>
-      <stop offset=".48" stop-color="{ORANGE}"/>
-      <stop offset="1" stop-color="{AMBER}"/>
-    </linearGradient>
-    <linearGradient id="beam" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="{AMBER}" stop-opacity=".25"/>
-      <stop offset=".5" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="{AMBER}"/>
-    </linearGradient>
-    <filter id="soft" x="-35%" y="-35%" width="170%" height="170%">
-      <feGaussianBlur stdDeviation="18"/>
-    </filter>
-    <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse">
-      <path d="M64 0H0V64" fill="none" stroke="#8DA0B8" stroke-width="1" opacity=".28"/>
-    </pattern>
-  </defs>
+  <desc id="desc">ARTEX Offensive Armament — attack chain, evidence-first red team</desc>
 
-  <rect width="1024" height="1024" rx="190" fill="url(#bg)"/>
-  <rect x="2" y="2" width="1020" height="1020" rx="188" fill="none" stroke="{RED}" stroke-opacity=".55" stroke-width="4"/>
-  <rect x="18" y="18" width="988" height="988" rx="172" fill="url(#grid)" opacity=".55"/>
-  <circle cx="512" cy="500" r="430" fill="url(#glow)"/>
+  <rect width="1024" height="1024" rx="224" fill="#F3F0EA"/>
+  <rect x="28" y="28" width="968" height="968" rx="200" fill="none" stroke="#15181D" stroke-opacity=".08" stroke-width="4"/>
 
-  <g opacity=".75" stroke="{RED}" fill="none">
-    <circle cx="512" cy="500" r="346" stroke-width="4" stroke-dasharray="26 18"/>
-    <circle cx="512" cy="500" r="394" stroke-width="2" stroke-dasharray="2 14"/>
-    <path d="M512 82v76 M512 842v76 M94 500h76 M854 500h76" stroke-width="7"/>
-    <path d="M512 402v196 M414 500h196" stroke-width="3" opacity=".62"/>
-  </g>
+  <!-- A：攻击面入口 -->
+  <path d="M300 760 L512 264 L724 760" fill="none" stroke="#15181D" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <g opacity=".9">
-    <path d="M174 866 L792 246" stroke="#05070B" stroke-width="38" stroke-linecap="round"/>
-    <path d="M174 866 L792 246" stroke="url(#beam)" stroke-width="22" stroke-linecap="round"/>
-    <path d="M754 206 L878 196 L850 318 Z" fill="{AMBER}" stroke="#05070B" stroke-width="8" stroke-linejoin="round"/>
-    <path d="M174 866 l-28 28" stroke="{AMBER}" stroke-width="18" stroke-linecap="round"/>
-  </g>
-
-  <g filter="url(#soft)" opacity=".55">
-    <path d="M512 178 L748 792 L612 792 L512 520 L412 792 L276 792 Z" fill="{RED}"/>
-  </g>
-  <path d="M512 178 L748 792 L612 792 L512 520 L412 792 L276 792 Z" fill="url(#blade)"/>
-  <path d="M512 178 L748 792 L612 792 L512 520 L412 792 L276 792 Z" fill="none" stroke="#FFE7B8" stroke-width="3" opacity=".85"/>
-  <path d="M512 392 L574 558 L450 558 Z" fill="#080C12"/>
-
-  <text x="86" y="72" fill="{MUTED}" font-family="{FONT}" font-size="18" font-weight="700" letter-spacing="5">RED TEAM</text>
-  <text x="938" y="72" fill="{MUTED}" font-family="{FONT}" font-size="18" font-weight="700" letter-spacing="5" text-anchor="end">PENTEST</text>
-
-  <rect x="252" y="848" width="520" height="126" rx="24" fill="#05070B" opacity=".88"/>
-  <text x="512" y="906" fill="{TEXT}" font-family="{FONT}" font-size="60" font-weight="800" letter-spacing="12" text-anchor="middle">ARTEX</text>
-  <text x="512" y="950" fill="{ORANGE}" font-family="{MONO}" font-size="21" font-weight="700" letter-spacing="7" text-anchor="middle">OFFENSIVE ARMAMENT</text>
+  <!-- 攻击链：三个节点，中间为命中点 -->
+  <line x1="380" y1="600" x2="644" y2="600" stroke="#15181D" stroke-opacity=".22" stroke-width="24" stroke-linecap="round"/>
+  <circle cx="440" cy="600" r="30" fill="#15181D"/>
+  <circle cx="584" cy="600" r="30" fill="#15181D"/>
+  <rect x="474" y="562" width="76" height="76" rx="10" transform="rotate(45 512 600)" fill="#E4572E"/>
 </svg>
 '''
 
@@ -353,7 +304,8 @@ def write_svg(path: pathlib.Path, content: str) -> None:
     path.write_text(content, encoding="utf-8", newline="\n")
 
 
-def render_png(svg_path: pathlib.Path, png_path: pathlib.Path, size: int) -> bool:
+def render_png(svg_path: pathlib.Path, png_path: pathlib.Path, size: int,
+               bg: str = "#06090F", transparent: bool = False) -> bool:
     chrome = shutil.which("chrome") or shutil.which("chrome.exe")
     if not chrome:
         candidates = [
@@ -369,8 +321,8 @@ def render_png(svg_path: pathlib.Path, png_path: pathlib.Path, size: int) -> boo
     svg = svg_path.read_text(encoding="utf-8")
     body = (
         "<!doctype html><meta charset='utf-8'>"
-        "<style>html,body{margin:0;padding:0;width:%dpx;height:%dpx;overflow:hidden;background:#06090F}"
-        "svg{display:block;width:%dpx;height:%dpx}</style>%s" % (size, size, size, size, svg)
+        "<style>html,body{margin:0;padding:0;width:%dpx;height:%dpx;overflow:hidden;background:%s}"
+        "svg{display:block;width:%dpx;height:%dpx}</style>%s" % (size, size, bg, size, size, svg)
     )
     with tempfile.TemporaryDirectory() as tmp:
         page = pathlib.Path(tmp) / "page.html"
@@ -381,6 +333,8 @@ def render_png(svg_path: pathlib.Path, png_path: pathlib.Path, size: int) -> boo
             "--force-device-scale-factor=1", f"--window-size={size},{size}",
             f"--screenshot={target}", page.as_uri(),
         ]
+        if transparent:
+            cmd.insert(1, "--default-background-color=00000000")
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         if result.returncode != 0 or not target.exists():
             print(f"png render failed: {png_path.name}: {result.stderr[-300:]}")
@@ -397,7 +351,7 @@ def main() -> None:
     png_arch = ASSETS / "artex-offensive-armament-architecture.png"
     write_svg(svg_icon, icon_svg())
     write_svg(svg_arch, architecture_svg())
-    render_png(svg_icon, png_icon, 1024)
+    render_png(svg_icon, png_icon, 1024, bg="transparent", transparent=True)
     render_png(svg_arch, png_arch, 1600)
     for path in (svg_icon, png_icon, svg_arch, png_arch):
         if path.exists():

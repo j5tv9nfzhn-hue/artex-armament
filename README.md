@@ -12,6 +12,19 @@
 
 攻击型武装分三层：**SKILLS / 攻击技能**（试什么、怎么证明）× **MCP / 攻击执行**（看得见浏览器与协议）× **提示词 / 攻击编排**（谁来规划、谁来收尾）。缺任何一层，另外两层都会空转。
 
+**与原版的区别**：原版 ARTEX 是「会渗透的模型」；本仓库补的是「攻击技能 × 攻击执行 × 攻击编排」三层，把一次渗透从覆盖清单变成可复现攻击链。
+
+| | 原版 ARTEX | 攻击型武装 |
+| --- | --- | --- |
+| 定位 | 会渗透的模型 | 攻击型作业系统：可测时间里打出可复现攻击链 |
+| 浏览器 | 内置 headless，Turnstile / CF 挑战易卡死 | 真实 Chrome + 扩展桥 + 零依赖 CDP + patchright，Turnstile 三场景 3/3 |
+| 收口 | 覆盖清单式结案 | 槽位 / 交接 / 父链 + finding-gate / proof-first / weaponize，每条 finding 可重放 |
+| 目标 | 覆盖资产、找漏洞 | 服务端模型调用凭据，必须实测调通一次模型接口才算达成 |
+
+逐项对比与红队核心要素见 [docs/differentiation.md](docs/differentiation.md)。
+
+**核心要素**：攻击链（槽位 / 交接 / 父链）× 证据优先（proof-first / finding-gate / weaponize）× 真实浏览器过盾（Turnstile 三场景 3/3）× 服务端凭据口径（必须实测调通一次模型接口）× 派单纪律（主路优先 / 最多 4 条）× 范围纪律（scope-check）× Windows 执行层（win-exec）。
+
 ---
 
 ## 今日核心更新（2026-12-20 ~ 12-21）：扩展桥接管真实 Chrome 过 Cloudflare
@@ -20,12 +33,12 @@ Cloudflare 不再靠「换外部浏览器」绕过——控制面直接切到本
 
 | 改动 | 内容 |
 | --- | --- |
-| **扩展桥** | `extension/`（MV3 扩展）+ `ws_bridge.py`（纯标准库 WebSocket 服务）+ `engines/extension.py`，`config.json` 里 `"engine": "extension"` 即接管真实 Chrome，持完整 Cookie 与登录态；不引入任何第三方依赖，不启 Playwright/Selenium/无头内核 |
+| **扩展桥** | `skills/recon/browser-ctl/extension/`（MV3 扩展）+ `skills/recon/browser-ctl/cmd/extension_bridge.py`（纯标准库 WebSocket 服务）+ `skills/recon/browser-ctl/engines/extension.py`，`config.json` 里 `"engine": "extension"` 即接管真实 Chrome，持完整 Cookie 与登录态；不引入任何第三方依赖，不启 Playwright/Selenium/无头内核 |
 | **工具 45 → 47** | 新增 `browser_live_view`（`http://127.0.0.1:<port>/live.mjpg` 实时画面，走 HTTP 取帧，不建第二个 CDP 会话）与 `browser_click_at`（按画面像素坐标点击，控制台点哪儿就点哪儿） |
 | **不切标签页** | 挑战流程不新建、不切换标签页；实测后台 tab `visibility=hidden` 时点击 / 截图 / token 全部有效，ARTEX 控制台正在看的 tab 不受影响 |
 | **实测结论** | Turnstile 三场景各 3/3：`interactive` 3/3、`visible` 3/3、`invisible` 3/3（`clicked=0`）；OS 原生点击 3/3 且光标自动还原；CDP 点击默认不移动鼠标 |
-| **验证** | `pytest` 149 passed；`artex_arm.py verify` 11 技能 · listing 1,603 / 8,000 |
-| **数据库** | 已同步本机 PostgreSQL：planner v19 / worker v19 提示词、`mcp_tools_cache` 清空待重发现 47 工具、`gitbash-env` 全量关闭、四套满血模板就位 |
+| **验证** | `pytest` 182 passed；`artex_arm.py verify` 12 技能 · listing 1,772 / 8,000 |
+| **数据库** | 已同步本机 PostgreSQL：planner / worker 当前提示词（以 `db/apply.sql` 为准）、`mcp_tools_cache` 清空待重发现 47 工具、`gitbash-env` 全量关闭、四套满血模板就位 |
 | **故障修复** | 扩展引擎上线后连不上的四条根因已修：①`extension_ports` 与扩展硬编码端口错位 → 默认端口永远监听、config 只作追加；②长驻进程不重读 config → 每个请求前热加载并切引擎；③`extension_auto_launch` 默认 `true` 会悄悄另起浏览器 → 默认 `false` 并显式回报；④`browser_navigate.engine` 枚举吞掉 `extension` → 补齐且单次覆盖真的切引擎。线上验收 selgpt.app：`grade=none`、正文 7,890 字、未新建浏览器；另加本地 `/rpc`（token 公告文件）让多个 `mcp_server` 子进程共用同一条扩展桥，`browser_status` 报 `mode: owner/shared` |
 | **路线纪律** | 提示词与技能都改成「协议优先，浏览器只做人机验证」：前端逆向/接口抓取走 `browser_http_request`，浏览器只在 JS 渲染细节与挑战时开；`engine=extension` 下 `browser_navigate` 传 `engine=chrome` 会被强制改回 extension（空 profile 过盾必败），挑战结果带 `engine_switch_required` 标记，`browser_status.routing` 报 `self_launch: forbidden` |
 | **后台标签也能过盾（不抢前台）** | 首次操控某标签页时补 `Emulation.setFocusEmulationEnabled` + `Page.setWebLifecycleState(active)`，再开一个 16px 的保活 screencast（逐帧 ack）让渲染器持续出帧：实测后台标签 rAF 从 `1 帧/3 秒` 恢复到 `≈52 Hz`，而用户首页标签始终 `active=true`、URL 不变。`browser_tabs new` 默认后台建页（`activate=true` 才切前台），只有 `browser_show` / `tabs switch` / 滑块类自动还原 / `click_native` 会动前台窗口 |
@@ -33,9 +46,10 @@ Cloudflare 不再靠「换外部浏览器」绕过——控制面直接切到本
 | **攻击提速（实质）** | `browser_http_batch` 改为**线程池并发 + 连接复用**，**并发不设自带上限**（默认按请求条数开满，显式 `concurrency` 给多少就多少，节奏交给 ARTEX 的 worker 并发与 planner 派单；实测 16 条 8.6s → 1.1s，7.7×；`stop_on_error` 时退回串行）；`browser_network_requests` / `browser_network_request` / `browser_cookies` / `browser_http_request` 的 `curl` 增加 `reveal=true`：**默认仍脱敏**（结论里不泄露 token），显式要求时给原文，让「偷到凭据 → 直接复放」这条链不再断在脱敏上 |
 | **engine=patchright（推荐）** | 新增 `engines/patchright.py`：Patchright（打过补丁的 Playwright）驱动本机 Chrome，`channel=chrome` 不下载内核、自带 node、`launch_persistent_context` 一 profile 一实例；协议层修掉 `Runtime.enable` 泄漏等自动化痕迹。**实测**：`/register` 填表 + Enter 提交，12s 到 `verify-email-address`，挑战直接过。配置项 `patchright_profile_dir` / `patchright_proxy` / `patchright_channel` / `patchright_headless` |
 | **engine=cdp（新增）** | `cdp_native` 已接成 MCP 引擎：`config.json` 的 `engine` 可设 `cdp`（或 `ARTEX_BROWSER_ENGINE=cdp`），47 个 `browser_*` 工具全部走零依赖 CDP（标准库 WebSocket + CDP，只发 `Runtime.evaluate`）；支持 navigate/snapshot/click/type/cookies/tabs/challenge/turnstile/storage，抓包与 console 明确报不支持；`cdp_proxy` / `cdp_profile_dir` / `cdp_headless` 三个配置项 |
-| **口径修正（实质）** | planner 派单上限从 v1 的「最多 4 个」改为**按空槽派满（上限 8，worker 池 5）**，并在合并时直接替换掉 v1 旧句；goal 口径改为**服务端模型调用凭据**（AWS Bedrock `AKIA`/`ASIA`/`ABSK`、GCP Vertex service account JSON、Azure OpenAI key+endpoint、OpenAI/Anthropic/xAI/Google 的 `sk-`/`sk-ant-`/`xai-`/`AIza`、one-api/new-api 中转站 `sk-`+`base_url`、LiteLLM/vLLM master key），**必须实测调通一次模型接口才算达成**，用户侧登录凭证只作线索；worker 提示词统一优先级（操作约束 > 红线 > 播报 > 其余），浏览器操作优先 `browser_snapshot`+`browser_click`，禁止 JS 点 Turnstile；`extension_wait_s` 30→8，避免 Chrome 没开时把工具调用拖到超时 |
-| **零依赖过盾（新增）** | `cmd/cdp_native.py`：**只用标准库**（socket/base64/struct/json）手写 WebSocket + CDP，接管本机真实 Chrome 过 Turnstile，**不装扩展、不装 Playwright**；全程只发 `Runtime.evaluate`、从不 `Runtime.enable`（避开 console 序列化泄漏）。实测：注入 widget → 5 次点击 → 14.2s 出 773 字符 token，服务端接受（伪造 token 则返回 `[WKE=anti-abuse:token-invalid]`） |
+| **口径修正（实质）** | planner 派单维持 v1 的「最多 4 个最高价值的」（`db/apply.sql` 硬断言保证，不按空槽凑数），worker 池 5 由 `settings.workers` 决定；路线质量优先，主路未出 fact 前不增派侧路，理想 2–3 条、最多 4 条；goal 口径改为**服务端模型调用凭据**（AWS Bedrock `AKIA`/`ASIA`/`ABSK`、GCP Vertex service account JSON、Azure OpenAI key+endpoint、OpenAI/Anthropic/xAI/Google 的 `sk-`/`sk-ant-`/`xai-`/`AIza`、one-api/new-api 中转站 `sk-`+`base_url`、LiteLLM/vLLM master key），**必须实测调通一次模型接口才算达成**，用户侧登录凭证只作线索；worker 提示词统一优先级（操作约束 > 红线 > 播报 > 其余），浏览器操作优先 `browser_snapshot`+`browser_click`，禁止 JS 点 Turnstile；`extension_wait_s` 30→8，避免 Chrome 没开时把工具调用拖到超时 |
+| **零依赖过盾（新增）** | `skills/recon/browser-ctl/cmd/cdp_native.py`：**只用标准库**（socket/base64/struct/json）手写 WebSocket + CDP，接管本机真实 Chrome 过 Turnstile，**不装扩展、不装 Playwright**；全程只发 `Runtime.evaluate`、从不 `Runtime.enable`（避开 console 序列化泄漏）。实测：注入 widget → 5 次点击 → 14.2s 出 773 字符 token，服务端接受（伪造 token 则返回 `[WKE=anti-abuse:token-invalid]`） |
 | **文档** | 新增 [`docs/browser-bridge.md`](docs/browser-bridge.md)（扩展桥怎么开、怎么调）、[`docs/cdp-ownership.md`](docs/cdp-ownership.md)（一个浏览器只能有一个调试器，实时可见与过盾不再互斥） |
+| **Windows 执行层（新增）** | `skills/discipline/win-exec` + [`docs/windows-execution.md`](docs/windows-execution.md) + `scripts/win_exec.py`：Linux→PowerShell/Git Bash/Python 命令映射、引号/UTF-8/路径规则、原版 62 次 Bash 报错的逐条修复；`win_exec.py run` 统一 UTF-8 + 超时 + JSON 输出 |
 
 > 启用：Chrome 打开 `chrome://extensions` → 加载已解压的扩展程序 → 选 `skills/recon/browser-ctl/extension`，再把 `config.json` 的 `"engine"` 改成 `extension`；保持 `chrome` 则沿用原 CDP 路径，两条路互不干扰。
 
@@ -84,7 +98,7 @@ ARTEX 攻击型武装的内核是一个以「攻击链」为单位的闭环，�
 
 两者的定义、口径与测量 SQL 见 [docs/armament-model.md](docs/armament-model.md)。
 
-## 四、为什么是 11 个技能，不是 87 个
+## 四、为什么是 12 个技能，不是 87 个
 
 ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingChars = 8000`、`maxSkillDescChars = 500`。所有可见技能的「名字 + 描述」常驻在 `Skill` 工具提示里，超预算后**后续技能会降级成只有名字**，模型反而选不准。
 
@@ -94,7 +108,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里，本机没有
 - 技能正文是最高优先级指令，第三方内容能改写 agent 行为（绕过 guard、诱导越界）
 
-所以本仓库只保留 11 个**ARTEX 原生**技能：用 ARTEX 的工具名与图谱语义重写，全部 11 个可见时 listing 占 **1,603 / 8,000 字符（20%）**，留 4 倍余量。
+所以本仓库只保留 12 个**ARTEX 原生**技能：用 ARTEX 的工具名与图谱语义重写，全部 12 个可见时 listing 占 **1,772 / 8,000 字符（22%）**，留 4 倍余量。
 
 ## 五、技能一览
 
@@ -109,6 +123,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 | 纪律 | `finding-gate` | 四问 + PASS / CHAIN-REQUIRED / DOWNGRADE / KILL，无证据不许报 |
 | 纪律 | `proof-first` | 先命名成功条件、跟完 3xx、终态断言、三次法则 |
 | 纪律 | `scope-check` | 发前查范围、破坏性红绿灯、限量退避、证据脱敏 |
+| 纪律 | `win-exec` | Windows 执行层：Linux→PowerShell/Git Bash/Python 映射、引号/UTF-8/路径、常见报错修复 |
 | 合成 | `chain-synth` | 槽位模型、缺口意图、交接段、攻击路径输出 |
 | 合成 | `weaponize` | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复 |
 
@@ -147,7 +162,7 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 ## 七、目录结构
 
 ```
-artex-skills/
+artex-armament/
 ├── assets/
 │   ├── artex-offensive-armament-icon.svg        # 1:1 攻击型武装图标（矢量）
 │   ├── artex-offensive-armament-icon.png        # 1:1 图标（1024×1024）

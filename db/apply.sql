@@ -582,6 +582,11 @@ SELECT a.id, v.skill, true
         ('scope-check', 'worker'),
         ('scope-check', 'auto'),
         ('scope-check', 'pentest'),
+        ('win-exec', 'planner'),
+        ('win-exec', 'mainagent'),
+        ('win-exec', 'worker'),
+        ('win-exec', 'auto'),
+        ('win-exec', 'pentest'),
         ('chain-synth', 'planner'),
         ('chain-synth', 'worker'),
         ('chain-synth', 'mainagent'),
@@ -610,7 +615,7 @@ UPDATE agent_skill_visibility v
   FROM agents a
  WHERE v.agent_id = a.id
    AND a.key = 'worker'
-   AND v.skill_name NOT IN ('api-recon', 'browser-ctl', 'idor-hunt', 'hidden-surface', 'auth-bypass', 'business-logic', 'cred-hunt', 'finding-gate', 'proof-first', 'scope-check', 'chain-synth', 'weaponize', 'playwright-cli', 'scopesentry');
+   AND v.skill_name NOT IN ('api-recon', 'browser-ctl', 'idor-hunt', 'hidden-surface', 'auth-bypass', 'business-logic', 'cred-hunt', 'finding-gate', 'proof-first', 'scope-check', 'win-exec', 'chain-synth', 'weaponize', 'playwright-cli', 'scopesentry');
 
 -- 清理误加的非原版技能（原版 v0.3.15 的 skills/ 只有 api-recon / playwright-cli / scopesentry）
 DELETE FROM agent_skill_visibility

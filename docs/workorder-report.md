@@ -18,8 +18,8 @@
 
 ## 三、静态校验（当前）
 
-- `python scripts/artex_arm.py verify` → 通过，11 个技能，listing 1,603 / 8,000（20%）
-- `PYTHONDONTWRITEBYTECODE=1 python -m pytest skills/recon/browser-ctl/tests -q -p no:cacheprovider` → 80 passed
+- `python scripts/artex_arm.py verify` → 通过，12 个技能，listing 1,772 / 8,000（22%）
+- `PYTHONDONTWRITEBYTECODE=1 python -m pytest skills/recon/browser-ctl/tests -q -p no:cacheprovider` → 182 passed
 - `prompts/planner-v2.md` 注入正文 2,211 字符，摘要 `[ded80d9b]`；`prompts/worker-v2.md` 注入正文 2,724 字符，摘要 `[0267f8a3]`；`db/apply.sql` 与摘要一致
 - `scripts/gen_task_templates.py` ↔ `db/task-templates.sql` 逐字节一致；四套模板长度 3943 / 3459 / 3468 / 3443
 - 已回写本机 ARTEX 数据库：planner v12（合并 6,556 字符）、worker v13（合并 3,881 字符）；`mcp_tools_cache` 已清空（0），ARTEX 重启/重连后应重新发现 44 个工具

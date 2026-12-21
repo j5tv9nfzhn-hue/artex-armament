@@ -1,6 +1,6 @@
 # ARTEX 攻击型武装 · 技能目录
 
-11 个技能，按「面 / 清单 / 纪律 / 合成」分组。仓库内按目录分组只为可读性；安装时全部**摊平**到 `<ARTEX>/skills/<name>/`，因为 ARTEX 只扫描一层子目录，且用目录名匹配可见性。
+12 个技能，按「面 / 清单 / 纪律 / 合成」分组。仓库内按目录分组只为可读性；安装时全部**摊平**到 `<ARTEX>/skills/<name>/`，因为 ARTEX 只扫描一层子目录，且用目录名匹配可见性。
 
 ## 一、技能清单
 
@@ -14,11 +14,12 @@
 | discipline | `finding-gate` | 3,562 | 163 | 裁决 | 四问 + PASS/CHAIN-REQUIRED/DOWNGRADE/KILL，无证据不许报 |
 | discipline | `proof-first` | 2,812 | 114 | TTV→TTP | 先命名成功条件、跟完 3xx、终态断言、三次法则 |
 | discipline | `scope-check` | 2,860 | 125 | 边界 | 发前查范围、破坏性红绿灯、限量退避、脱敏 |
+| discipline | `win-exec` | 3,917 | 156 | 执行 | Windows 执行层：Linux→PowerShell/Git Bash/Python 命令映射、引号/UTF-8/路径规则、常见报错修复 |
 | hunt | `cred-hunt` | 3,239 | 99 | 高风险 | 服务端密钥与凭证泄露：sk-/AKIA/base_url、云凭证，含最小成本验证与计费影响证明 |
 | synthesis | `chain-synth` | 3,132 | 117 | ACD | 槽位模型、缺口意图、交接段、攻击路径输出 |
 | synthesis | `weaponize` | 3,154 | 99 | TTP | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复 |
 
-正文 2.1–13.3 KB，描述全部 ≤ 223 字符（上限 500）。**11 个全部可见时 listing 1,603 / 8,000 字符（20%）**，留 4 倍余量。
+正文 2.1–13.3 KB，描述全部 ≤ 223 字符（上限 500）。**12 个全部可见时 listing 1,772 / 8,000 字符（22%）**，留 4 倍余量。
 
 ## 二、可见性矩阵（`agent_skill_visibility`）
 
@@ -34,13 +35,14 @@
 | finding-gate | | ✓ | ✓ | ✓ | ✓ | | ✓ |
 | proof-first | | | ✓ | ✓ | ✓ | | ✓ |
 | scope-check | ✓ | ✓ | ✓ | ✓ | ✓ | | |
+| win-exec | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | chain-synth | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | weaponize | | | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 设计依据：
 
-- **planner** 只拿 `scope-check` 与 `chain-synth`——它要判收尾，不需要漏洞清单
-- **worker** 满血全开：官方 `api-recon` + `browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize`；攻击面技能负责找面，四个闭环技能负责裁决、收口、串链和出重放证明。
+- **planner** 拿 `scope-check`、`win-exec` 与 `chain-synth`——它要判收尾、给 Windows 命令定调，不需要漏洞清单
+- **worker** 满血全开：官方 `api-recon` + `browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`、`win-exec`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize`；攻击面技能负责找面，四个闭环技能负责裁决、收口、串链和出重放证明。
 - **pentest / auto** 拿清单层与执行层
 - **retester** 拿「怎么证明成立/不成立」相关的 `finding-gate` + `proof-first` + `idor-hunt`，以及复核修复需要的 `weaponize`
 - **reporter** 只拿 `weaponize`（它写报告，需要证明包结构）

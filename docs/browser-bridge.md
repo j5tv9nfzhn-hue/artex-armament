@@ -2,6 +2,8 @@
 
 > 目标：让 ARTEX 直接接管**用户日常那个 Chrome**，用真实 cookie 与登录态过 Cloudflare 挑战，
 > 既不依赖特定版本浏览器，也不引入 Node / Playwright / aiohttp 之类额外依赖。
+>
+> 本文中的相对路径（如 `cmd/cdp_native.py`、`cmd/extension_bridge.py`、`extension/`、`engines/`）均相对 `skills/recon/browser-ctl/`。
 
 ## 一、为什么是这条路线
 
@@ -24,7 +26,7 @@
 ```mermaid
 flowchart LR
   A[ARTEX / cmd] -->|stdio 或函数调用| B[extension_client.py<br/>ExtensionChannel]
-  B -->|WebSocket 127.0.0.1:47821+| C[ws_bridge.py<br/>标准库 WS 服务端]
+  B -->|WebSocket 127.0.0.1:47821+| C[cmd/extension_bridge.py<br/>标准库 WS 服务端]
   C <-->|JSON 请求/响应| D[MV3 service worker<br/>service-worker.js]
   D -->|chrome.scripting| E[页面 MAIN world<br/>读文本 / token / 视口几何]
   D -->|chrome.debugger| F[CDP<br/>DOM 穿透 / 截图 / 点击]

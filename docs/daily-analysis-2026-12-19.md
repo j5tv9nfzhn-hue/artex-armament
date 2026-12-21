@@ -1,12 +1,12 @@
 # 2026-12-19 分析与总结
 
-本文汇总当日对 ARTEX 外部攻击型武装（`artex-skills`）与本机 ARTEX 0.3.15 的只读分析、实测问题定位、修复记录、官方版本对比和数据库核对结论。文中不包含数据库口令、API Key 或实测目标域名。
+本文汇总当日对 ARTEX 外部攻击型武装（现仓库 `artex-armament`，当时名 `artex-skills`）与本机 ARTEX 0.3.15 的只读分析、实测问题定位、修复记录、官方版本对比和数据库核对结论。文中不包含数据库口令、API Key 或实测目标域名。
 
-> 快照说明：本文保留当日分析过程；仓库后续已移除 `auto-task-dispatch`、统一为 Windows PowerShell 执行环境，当前技能数、listing、提示词字符数与模板长度以 README、`docs/catalog.md` 和 `db/` 生成物为准。
+> 快照说明：本文保留当日分析过程；仓库后续已移除 `auto-task-dispatch`、统一为 Windows PowerShell 执行环境，2026-12-21 新增 `win-exec` 后技能数为 12。当前技能数、listing、提示词字符数与模板长度以 README、`docs/catalog.md` 和 `db/` 生成物为准。
 
 ## 一、项目定位与结构
 
-- **外部攻击型武装**分三层：SKILLS（11 个仓库技能，安装时摊平）× browser-ctl MCP（44 个工具）× planner/worker v2 提示词与四套任务模板。
+- **外部攻击型武装**分三层：SKILLS（当时 11 个仓库技能，安装时摊平；2026-12-21 新增 `win-exec` 后为 12 个）× browser-ctl MCP（44 个工具，现为 47 个）× planner/worker v2 提示词与四套任务模板。
 - **度量模型**：速度 TTW（默认目标改为 TTW-C：操作者可见的控制权证据；原 TTW 保留为交付模式指标），深度 ACD（跨身份 / 跨面 / 跨资产 + 合成率）。
 - **安装与校验**：`scripts/artex_arm.py` 的 `install / db / verify`；生成物 `db/apply.sql`、`db/task-templates.sql` 必须由脚本重新生成，禁止手改。
 
@@ -89,8 +89,8 @@
 
 ## 四、验证与提交记录
 
-- `python scripts/artex_arm.py verify` 通过：11 个技能，listing 1,603 / 8,000（20%）。
-- `PYTHONDONTWRITEBYTECODE=1 python -m pytest skills/recon/browser-ctl/tests -q -p no:cacheprovider`：80 passed。
+- `python scripts/artex_arm.py verify` 通过：当时 11 个技能，listing 1,603 / 8,000（20%）；2026-12-21 新增 `win-exec` 后为 12 个技能、listing 1,772 / 8,000（22%）。
+- `PYTHONDONTWRITEBYTECODE=1 python -m pytest skills/recon/browser-ctl/tests -q -p no:cacheprovider`：当时 80 passed；2026-12-21 为 182 passed。
 - 生成物摘要与 `db/apply.sql` 一致；`gen_task_templates.py` 与 `db/task-templates.sql` 逐字节一致。
 - 当日提交 5 个（`git log --oneline` 可查）；本次后续改动尚未提交。
 

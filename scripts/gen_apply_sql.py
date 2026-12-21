@@ -44,6 +44,7 @@ VISIBILITY = [
     ("finding-gate", ["worker", "mainagent", "auto", "pentest", "retester"]),
     ("proof-first", ["worker", "auto", "pentest", "retester"]),
     ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
+    ("win-exec", ["planner", "mainagent", "worker", "auto", "pentest"]),
     ("chain-synth", ["planner", "worker", "mainagent", "auto", "pentest"]),
     ("weaponize", ["worker", "auto", "pentest", "reporter", "retester"]),
     # 原版 v0.3.15 自带、武装版替换掉的两个技能（恢复，避免负优化）

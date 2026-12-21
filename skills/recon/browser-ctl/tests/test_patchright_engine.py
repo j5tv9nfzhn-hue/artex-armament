@@ -94,6 +94,9 @@ class FakePage:
     def wait_for_load_state(self, state, timeout=0):
         pass
 
+    def wait_for_timeout(self, ms):
+        pass
+
     def wait_for_function(self, expr, arg=None, timeout=0):
         pass
 
