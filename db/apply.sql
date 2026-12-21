@@ -44,7 +44,7 @@ WITH target AS (
 - **页面操作优先结构化工具**：`browser_snapshot` 取 ref → `browser_click` / `browser_type` / `browser_select_option`；`browser_evaluate` 只做只读探测（读 DOM/变量/接口返回），**禁止**用它代替点击/输入，**尤其禁止** JS 点击 Turnstile（没有真实输入事件，必被判定为机器）。
 - **挑战失败先看状态**：`browser_status` 的 `engine_effective` 必须是 `extension`（或 `cdp`）、`mode` 是 `owner|shared`；返回 `engine_switch_required=true` 说明该路线必败，派单时要求 worker 先切引擎，不许在原路线上重试。
 - **扩展不可用**：机器上没装扩展时，派单写明用 `cmd/cdp_native.py` 零依赖过 Turnstile（只用标准库，不装 Playwright），拿到 token 后回协议提交。
-- **路线纪律**：前端逆向与接口抓取默认协议（`browser_http_request` / `browser_http_batch`），浏览器只在 JS 渲染细节与人机验证时开，且必须是用户真实 Chrome（`engine=extension`）；禁止另起空 profile 实例。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
+- **路线纪律**：前端逆向与接口抓取默认协议（`browser_http_request` / `browser_http_batch`），浏览器只在 JS 渲染细节与人机验证时开，且必须是用户真实 Chrome（`engine=extension`，或零依赖的 `cmd/cdp_native.py`）；禁止另起空 profile 实例。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
 
 **Windows PowerShell 纪律**：命令按 PowerShell 5.1+ 语法写，路径用 `C:\...`；字符串优先用单引号，双引号内注意 `$` 插值与反引号转义；复杂命令先 `Write` 成 `.ps1` / `.py` 再执行，不用 `&&` / `||`（用 `;` 与 `$LASTEXITCODE` 判断）；`curl` 用 `curl.exe`，`grep` 用 `Select-String`。
 
@@ -75,14 +75,14 @@ WITH target AS (
 **不算达成**：普通用户登录 cookie/密码、前端 publishable key、只能看不能调的字符串——这些只能作为线索写 `[槽位:credential]`，不能 prove_goal。判定"能不能调"用一次真实请求：不带凭据 401/403，带凭据 200 + 返回内容。
 
 **报告形态**：过程 finding 随发现随报；目标全部 met 后交付形态是"攻击路径 + 复现 + 影响 + 修复"，只罗列 finding 不满足深度要求。$arm$,
-         '链合成槽位与收尾条件（v2） [f8b5f3c3]',
+         '链合成槽位与收尾条件（v2） [add07138]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [f8b5f3c3]'
+   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [add07138]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [f8b5f3c3]')
+            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [add07138]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -92,12 +92,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [f8b5f3c3]'
+          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [add07138]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'planner'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [f8b5f3c3]');
+           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [add07138]');
 
 -- worker：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
