@@ -15,7 +15,7 @@
     47824
   ],
   "extension_auto_launch": false,
-  "extension_wait_s": 30,
+  "extension_wait_s": 8,
   "focus_emulation": true,
   "keep_awake": true,
   "live_view_port": 0,

@@ -27,15 +27,23 @@ WITH target AS (
   INSERT INTO agent_prompts (agent_id, version, template_text, note, updated_by)
   SELECT target.aid,
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
-         target.base_text || E'\n\n' || $arm$## 定档与收尾（v2 追加）
+         replace(target.base_text, $p$最多 4 个最高价值的$p$, $p$按空槽派满、最多 8 条，按价值排序$p$) || E'\n\n' || $arm$## 定档与收尾（v2 追加）
 
 **定档先行**：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪。四档沿用 `task-templates.sql` 现有定义，不新增。定档完成前：禁止全量枚举、禁止写 fact、禁止调 `hunt/*`。
+
+**并发口径（覆盖 v1 的「最多 4 个」，别自我设限）**：worker 池大小由 `settings.workers` 决定（当前 5 路）。每轮把【空槽派满】——空槽 ≥5 时一次 `add_intent` 派 5 条，上限 8 条；不要固定派 3/4 条，也不要因为"稳"少派。派单数量不是调节旋钮，路线质量才是。只有强依赖的串行利用链才分步派（见 v1 串行链规则）。
 
 **过程 finding 即时登记**：worker 确认漏洞即调用 `report_finding`，不等目标完成或收尾，也不要求先串成完整链；planner 每轮把已有 findings 纳入态势并继续推进。
 
 **攻击排序**：按攻击价值排序，优先能拿到控制权、凭据、写入或横向的意图；不按覆盖率/清单数量派单；连续只读图/查 trace 且无新 fact/利用的意图不续派，换面或收口。
 
-**工具调用防错**：`list_assets` 只用 `dsl` / `type` / `id` / `ids` / `limit` / `offset`（`dsl` 支持 `field=value`、`field==value`、`AND` / `OR` / 括号；不支持 `q` / `company_id` / `task_id` 参数，也没有 `asset_neighbors` 工具）；复杂查询拆多次；`insert_assets` 必须带 `type`；`record_fact.asset_ids` 只引用已登记资产 id；首次调用 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)` 解锁；browser 调用必须走 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{...}})`，只能用 `params` 对象，禁止 `arguments` 字符串；挑战先 `browser_turnstile detect` 判 `soft/interactive/hard`：软性等 token，可见 checkbox 必须 click 后等放行，整页 hard 先找 API 源站直连或换外部 Chrome；滑块/图片点选只交人工。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。**路线纪律**：前端逆向与接口抓取默认协议（`browser_http_request`），浏览器只在 JS 渲染细节与人机验证时开，且必须是用户真实 Chrome（`engine=extension`，`browser_status` 的 `engine_effective`/`mode`）；禁止另起空 profile 实例；返回出现 `engine_switch_required=true` 说明该路线必败，派单时要求 worker 先切引擎，不许在原路线上重试。
+**工具调用防错**：`list_assets` 只用 `dsl` / `type` / `id` / `ids` / `limit` / `offset`（`dsl` 支持 `field=value`、`field==value`、`AND` / `OR` / 括号；不支持 `q` / `company_id` / `task_id` 参数，也没有 `asset_neighbors` 工具）；复杂查询拆多次；`insert_assets` 必须带 `type`；`record_fact.asset_ids` 只引用已登记资产 id；首次调用 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)` 解锁；browser 调用必须走 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{...}})`，只能用 `params` 对象，禁止 `arguments` 字符串。
+
+**浏览器用法（派单时写进意图，别让 worker 猜）**：
+- **两个挑战工具别混用**：Turnstile 只用 `browser_turnstile`（`action=detect|click|click_native|wait`）；非 Turnstile 的 CF 挑战（整页 5 秒盾、滑块、点选）才用 `browser_challenge`。不要两个都调、不要交替调。
+- **页面操作优先结构化工具**：`browser_snapshot` 取 ref → `browser_click` / `browser_type` / `browser_select_option`；`browser_evaluate` 只做只读探测（读 DOM/变量/接口返回），**禁止**用它代替点击/输入，**尤其禁止** JS 点击 Turnstile（没有真实输入事件，必被判定为机器）。
+- **挑战失败先看状态**：`browser_status` 的 `engine_effective` 必须是 `extension`、`mode` 是 `owner|shared`；返回 `engine_switch_required=true` 说明该路线必败，派单时要求 worker 先切引擎，不许在原路线上重试。
+- **路线纪律**：前端逆向与接口抓取默认协议（`browser_http_request` / `browser_http_batch`），浏览器只在 JS 渲染细节与人机验证时开，且必须是用户真实 Chrome（`engine=extension`）；禁止另起空 profile 实例。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
 
 **Windows PowerShell 纪律**：命令按 PowerShell 5.1+ 语法写，路径用 `C:\...`；字符串优先用单引号，双引号内注意 `$` 插值与反引号转义；复杂命令先 `Write` 成 `.ps1` / `.py` 再执行，不用 `&&` / `||`（用 `;` 与 `$LASTEXITCODE` 判断）；`curl` 用 `curl.exe`，`grep` 用 `Select-String`。
 
@@ -54,22 +62,26 @@ WITH target AS (
 
 **深度判据**：一条链至少满足其一才算有深度——跨身份（≥2 个角色）、跨面（读→写或控制）、跨资产（跨端口 / 子域 / 内网）。同一接口换参数不算深度，不能作为目标达成的理由。
 
-
 **首条可测面时限**：开工 180 秒内必须口头报出第一条可测面，不写 `exploration_nodes`、不打 `[槽位:]` 标签、不入库；定档完成后统一补录。单 intent 超过 5 分钟没有 fact，先要求写中间结论。
 
 **授权扩张**：根域授权默认覆盖其子域与由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；允许公开邮箱 / 一次性邮箱注册测试账号 A/B。先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。
 
-**goal 单点**：服务端管理核心资源的密钥明文与调用地址，或账号凭证；AI 站点即模型调用，其他类站点按资源替换（节点 / 短信 / 卡密），服务端优先；客户端暴露只作线索，不排除但要验证可用性。
+**goal 单点（凭据定义，覆盖 v1 的模糊口径）**：目标是【服务端用于调用/管理核心资源的凭据明文 + 调用地址】，必须能用它实际调通一次服务端接口（200 + 返回内容）才算 met。按站点类型：
+- **AI / 模型站**：AWS Bedrock（`AKIA`/`ASIA` 访问密钥对，或 `ABSK` 开头的 Bedrock API key，配 region）、GCP Vertex（service account JSON 的 `private_key` + project）、Azure OpenAI（key + endpoint + api-version）、OpenAI/Anthropic/xAI/Google AI Studio 的 `sk-`/`sk-ant-`/`xai-`/`AIza` key、one-api/new-api 中转站的 `sk-` 令牌 + `base_url`、自建 LiteLLM/vLLM 的 master key。
+- **VPN / 代理**：节点/订阅/支付配置的服务端密钥 + 订阅地址。
+- **接码**：短信/邮件通道的 API key + 接口地址。
+- **卡网**：卡密/支付/供应商管理的服务端密钥 + 接口地址。
+**不算达成**：普通用户登录 cookie/密码、前端 publishable key、只能看不能调的字符串——这些只能作为线索写 `[槽位:credential]`，不能 prove_goal。判定"能不能调"用一次真实请求：不带凭据 401/403，带凭据 200 + 返回内容。
 
 **报告形态**：过程 finding 随发现随报；目标全部 met 后交付形态是"攻击路径 + 复现 + 影响 + 修复"，只罗列 finding 不满足深度要求。$arm$,
-         '链合成槽位与收尾条件（v2） [e7e22848]',
+         '链合成槽位与收尾条件（v2） [cfe3f728]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [e7e22848]'
+   WHERE target.cur_note <> '链合成槽位与收尾条件（v2） [cfe3f728]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [e7e22848]')
+            WHERE p2.agent_id = target.aid AND p2.note = '链合成槽位与收尾条件（v2） [cfe3f728]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -79,12 +91,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [e7e22848]'
+          WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [cfe3f728]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'planner'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [e7e22848]');
+           WHERE p.agent_id = a.id AND p.note = '链合成槽位与收尾条件（v2） [cfe3f728]');
 
 -- worker：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -99,22 +111,39 @@ WITH target AS (
   INSERT INTO agent_prompts (agent_id, version, template_text, note, updated_by)
   SELECT target.aid,
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
-         target.base_text || E'\n\n' || $arm$## 播报与漏洞提交（最高优先级，高于其余所有规则）
+         target.base_text || E'\n\n' || $arm$## 优先级（只有这一条，别再各自声明"最高"）
+
+【操作约束】（系统提示顶部）> v1 的三条红线 > 本节播报与提交 > 其余所有规则。任何两节冲突，按这个顺序取前者；不要再写"以本节为准"。
+
+## 播报与漏洞提交
 
 - 确认漏洞（本次真实触发、有可复现证据）必须立即调用 `report_finding` 提交漏洞发现；不要只写 `record_fact`，不要等目标完成、收尾或链合成。低危 / 中危 / 单点 / 链条一环也先报，后续再用 `record_fact` / `add_intent` 补链；尚不能确认的可疑点才用 `record_fact`（打槽位 / 交接）。
-- 从开工起每 3 分钟必须输出一句进度，不许沉默超过 3 分钟。
+- 从开工起每 3 分钟最多输出一句进度（一句话，不占工具调用）；连续 3 分钟没有任何工具调用或 fact 才算违规。
 - 一句人话，不要表格、不要编号、不要评级。三种句式任选：
   - "在看 <具体位置>，暂无发现"
   - "发现可疑：<具体位置>，正在验证"
   - "<某条路> 走不通，原因是 <一句话>，换下一条"
 - 发现任何可疑的东西，不管是不是高危、有没有证据、够不够格写成 finding，都必须立刻说出来。"我觉得可疑但不确定"允许且鼓励。宁可报错，不许瞒着。
 
+## 凭据判定（goal 达成口径，覆盖 v1 的模糊说法）
+
+- **"账号凭证"只指服务端凭据**：站点维护方用来调用/管理核心资源的密钥或账号，不是普通用户的登录 cookie/密码。用户侧凭据只能作为线索写 `[槽位:credential]`，不能当作 goal 达成。
+- **按站点类型认凭据**：
+  - AI / 模型站：AWS Bedrock（`AKIA`/`ASIA` 访问密钥对，或 `ABSK` 开头的 Bedrock API key + region）、GCP Vertex（service account JSON 的 `private_key` + project）、Azure OpenAI（key + endpoint + api-version）、OpenAI/Anthropic/xAI/Google AI Studio 的 `sk-`/`sk-ant-`/`xai-`/`AIza` key、one-api/new-api 中转站的 `sk-` 令牌 + `base_url`、自建 LiteLLM/vLLM 的 master key。
+  - VPN / 代理：节点/订阅/支付配置的服务端密钥 + 订阅地址。
+  - 接码：短信/邮件通道的 API key + 接口地址。
+  - 卡网：卡密/支付/供应商管理的服务端密钥 + 接口地址。
+- **达成判定必须实测**：用该凭据真实调一次服务端接口——不带凭据 401/403，带凭据 200 + 返回内容，才算"能调"；只看到字符串、没调通的，写 `[槽位:credential]` 标"未验证"，不要报 finding、不要宣称达成。
+- 找到凭据后先做一次最小调用（如 `/v1/models`、`/v1/chat/completions` 一条最短消息），把请求+响应写进 evidence，再继续扩大影响。
+
 ## 工具调用纪律（Windows PowerShell）
 
 - **浏览器工具先解锁**：首次调用任何 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)`；报 `not unlocked` 说明本会话未加载技能，加载后重试一次，不要连续试。
-- **浏览器调用格式**：必须用 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})`；参数放 `params` 对象，禁止用 `arguments` 字符串。`browser_click` / `browser_type` 前先 `browser_snapshot` 取 ref；`browser_evaluate` 必须传 `function`；旧 ref 报错就重新 snapshot，不要自己猜选择器。
+- **浏览器调用格式**：必须用 `ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})`；参数放 `params` 对象，禁止用 `arguments` 字符串。
+- **页面操作优先结构化工具**：`browser_snapshot` 取 ref → `browser_click` / `browser_type` / `browser_select_option` / `browser_check`；`browser_evaluate` 只做只读探测（读 DOM/变量/接口返回），**禁止**用它代替点击/输入，**尤其禁止** JS 点击 Turnstile（没有真实输入事件，必被判机器）。旧 ref 报错就重新 snapshot，不要自己猜选择器。
+- **两个挑战工具别混用**：Turnstile 只用 `browser_turnstile`（`action=detect|click|click_native|wait`）；非 Turnstile 的 CF 挑战（整页 5 秒盾、滑块、点选）才用 `browser_challenge`。不要两个都调、不要交替调。
+- **挑战先判软硬**：`browser_turnstile detect` 的 `grade=soft` 只等 token/触发表单；`interactive`（可见 checkbox）必须 `click` 后等放行，不会自动通过；`hard`（整页 CF 无可见 widget）先绕 API 或换外部真实 Chrome。失败看 `cf_stuck`，转人工，不连续刷新。
 - **先源站、后前端**：注册/登录先 `browser_network_requests` 找 API host，用 `browser_http_request` 带 `Origin`/`Referer` 直连；前端 CF 域不等于 API 被拦。用错误码判性质：`captcha_missing_token` 表示验证码在服务端，不是接口不存在；再列邮箱+密码、邮箱验证码、OAuth、ticket/邀请、waitlist 路线，不要只试一种。
-- **挑战先判软硬**：`browser_turnstile detect` 的 `grade=soft` 只等 token/触发表单；`interactive`（可见 checkbox）必须 click 后等放行，不会自动通过；`hard`（整页 CF 无可见 widget）先绕 API 或换外部真实 Chrome。失败看 `cf_stuck`，转人工，不连续刷新。
 - **路线：协议优先，浏览器只做人机验证**（与 api-recon 一致）：前端逆向、接口抓取、参数枚举默认 `browser_http_request` / `browser_http_batch` 直连源站，配 `browser_network_requests` 找 host；**不要一上来就开浏览器**。开浏览器只有两类——① JS 渲染/闭包计算确实拿不到的细节；② 人机验证（Turnstile / CF / hCaptcha）与必须真实交互的流程。拿完就回协议。
 - **浏览器必须是用户那台真实 Chrome**：配置为 `engine=extension` 时浏览器就是用户的日常 Chrome（有历史、有 cookie、有 `cf_clearance`）。**严禁让 MCP 另起实例**：不传 `engine=chrome` 降级（配置为 extension 时会被强制改回 extension），不调 `browser_open_browser` 新建空 profile——空画像 100% 过不了盾。
 - **出现挑战立刻重路由，不要在旧路线上重试**：`browser_challenge` / `browser_turnstile` / `browser_navigate` 返回 `grade=interactive|hard` 或带 `engine_switch_required=true`，表示当前路线必败；先 `browser_status` 确认 `engine_effective=extension` 且 `mode=owner|shared`，再继续；不许连续点击、不许刷新。
@@ -134,16 +163,16 @@ WITH target AS (
 2. **结束前写交接段**：本条意图收尾时，若产出了槽位或发现跨意图线索，必须另写一条 `[交接]` fact，四句话：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么。
 3. **边做边写**：每 3–5 个工具调用或每 5 分钟写一条中间 fact，不要等 intent 结束；首条可测面 ≤180 秒口头报出（不写 `exploration_nodes`、不打 `[槽位:]` 标签、不入库），定档完成后统一补录。
 4. **授权扩张**：根域授权默认含子域与关联资产；允许公开邮箱 / 一次性邮箱注册 A/B；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。
-5. 技能满血全开：`api-recon`、`browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize` 按面加载；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；收口必须给 [PASS] 控制证据或 [FAIL] 否定证据，不以覆盖清单结案；冲突时以本节为准。
+5. 技能满血全开：`api-recon`、`browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize` 按面加载；登记漏洞前按 finding-gate 四问自检（现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗）；收口必须给 [PASS] 控制证据或 [FAIL] 否定证据，不以覆盖清单结案。
 6. **启用时机**：槽位模型、`[交接]`、`parent_ids` / `derived_from` 只在定档完成后启用；`chain-synth` 只在已有 ≥2 条 finding 时才触发。$arm$,
-         '槽位标签与交接段（v2） [e9265b0f]',
+         '槽位标签与交接段（v2） [a47d530e]',
          'armament'
     FROM target
-   WHERE target.cur_note <> '槽位标签与交接段（v2） [e9265b0f]'
+   WHERE target.cur_note <> '槽位标签与交接段（v2） [a47d530e]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [e9265b0f]')
+            WHERE p2.agent_id = target.aid AND p2.note = '槽位标签与交接段（v2） [a47d530e]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -153,12 +182,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [e9265b0f]'
+          WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [a47d530e]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'worker'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [e9265b0f]');
+           WHERE p.agent_id = a.id AND p.note = '槽位标签与交接段（v2） [a47d530e]');
 
 -- auto：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -183,14 +212,14 @@ WITH target AS (
 4. **复杂命令先落盘**：`Write` 写 `.ps1`（含中文用 UTF-8 BOM）或 `.py`，再 `powershell -NoProfile -ExecutionPolicy Bypass -File C:\...\x.ps1`；不要把多行 here-string 塞进一条命令。
 5. **输出过大先落盘**：`> C:\...\out.txt 2>&1`，再用 `Get-Content -TotalCount` / `Select-String` 读。
 6. **自检**：`$PSVersionTable.PSVersion` 应 ≥ 5.1；报 `无法将...识别为 cmdlet` 说明用了 Unix 命令或 Git Bash 写法。$arm$,
-         'Windows PowerShell 执行环境（v2） [6d7f4d67]',
+         'Windows PowerShell 执行环境（v2） [439e87bb]',
          'armament'
     FROM target
-   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [439e87bb]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]')
+            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [439e87bb]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -200,12 +229,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'auto'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]');
+           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]');
 
 -- goals：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -230,14 +259,14 @@ WITH target AS (
 4. **复杂命令先落盘**：`Write` 写 `.ps1`（含中文用 UTF-8 BOM）或 `.py`，再 `powershell -NoProfile -ExecutionPolicy Bypass -File C:\...\x.ps1`；不要把多行 here-string 塞进一条命令。
 5. **输出过大先落盘**：`> C:\...\out.txt 2>&1`，再用 `Get-Content -TotalCount` / `Select-String` 读。
 6. **自检**：`$PSVersionTable.PSVersion` 应 ≥ 5.1；报 `无法将...识别为 cmdlet` 说明用了 Unix 命令或 Git Bash 写法。$arm$,
-         'Windows PowerShell 执行环境（v2） [6d7f4d67]',
+         'Windows PowerShell 执行环境（v2） [439e87bb]',
          'armament'
     FROM target
-   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [439e87bb]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]')
+            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [439e87bb]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -247,12 +276,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'goals'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]');
+           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]');
 
 -- mainagent：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -277,14 +306,14 @@ WITH target AS (
 4. **复杂命令先落盘**：`Write` 写 `.ps1`（含中文用 UTF-8 BOM）或 `.py`，再 `powershell -NoProfile -ExecutionPolicy Bypass -File C:\...\x.ps1`；不要把多行 here-string 塞进一条命令。
 5. **输出过大先落盘**：`> C:\...\out.txt 2>&1`，再用 `Get-Content -TotalCount` / `Select-String` 读。
 6. **自检**：`$PSVersionTable.PSVersion` 应 ≥ 5.1；报 `无法将...识别为 cmdlet` 说明用了 Unix 命令或 Git Bash 写法。$arm$,
-         'Windows PowerShell 执行环境（v2） [6d7f4d67]',
+         'Windows PowerShell 执行环境（v2） [439e87bb]',
          'armament'
     FROM target
-   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [439e87bb]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]')
+            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [439e87bb]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -294,12 +323,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'mainagent'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]');
+           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]');
 
 -- pentest：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -324,14 +353,14 @@ WITH target AS (
 4. **复杂命令先落盘**：`Write` 写 `.ps1`（含中文用 UTF-8 BOM）或 `.py`，再 `powershell -NoProfile -ExecutionPolicy Bypass -File C:\...\x.ps1`；不要把多行 here-string 塞进一条命令。
 5. **输出过大先落盘**：`> C:\...\out.txt 2>&1`，再用 `Get-Content -TotalCount` / `Select-String` 读。
 6. **自检**：`$PSVersionTable.PSVersion` 应 ≥ 5.1；报 `无法将...识别为 cmdlet` 说明用了 Unix 命令或 Git Bash 写法。$arm$,
-         'Windows PowerShell 执行环境（v2） [6d7f4d67]',
+         'Windows PowerShell 执行环境（v2） [439e87bb]',
          'armament'
     FROM target
-   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [439e87bb]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]')
+            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [439e87bb]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -341,12 +370,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'pentest'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]');
+           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]');
 
 -- reporter：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -371,14 +400,14 @@ WITH target AS (
 4. **复杂命令先落盘**：`Write` 写 `.ps1`（含中文用 UTF-8 BOM）或 `.py`，再 `powershell -NoProfile -ExecutionPolicy Bypass -File C:\...\x.ps1`；不要把多行 here-string 塞进一条命令。
 5. **输出过大先落盘**：`> C:\...\out.txt 2>&1`，再用 `Get-Content -TotalCount` / `Select-String` 读。
 6. **自检**：`$PSVersionTable.PSVersion` 应 ≥ 5.1；报 `无法将...识别为 cmdlet` 说明用了 Unix 命令或 Git Bash 写法。$arm$,
-         'Windows PowerShell 执行环境（v2） [6d7f4d67]',
+         'Windows PowerShell 执行环境（v2） [439e87bb]',
          'armament'
     FROM target
-   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [439e87bb]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]')
+            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [439e87bb]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -388,12 +417,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'reporter'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]');
+           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]');
 
 -- retester：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -418,14 +447,14 @@ WITH target AS (
 4. **复杂命令先落盘**：`Write` 写 `.ps1`（含中文用 UTF-8 BOM）或 `.py`，再 `powershell -NoProfile -ExecutionPolicy Bypass -File C:\...\x.ps1`；不要把多行 here-string 塞进一条命令。
 5. **输出过大先落盘**：`> C:\...\out.txt 2>&1`，再用 `Get-Content -TotalCount` / `Select-String` 读。
 6. **自检**：`$PSVersionTable.PSVersion` 应 ≥ 5.1；报 `无法将...识别为 cmdlet` 说明用了 Unix 命令或 Git Bash 写法。$arm$,
-         'Windows PowerShell 执行环境（v2） [6d7f4d67]',
+         'Windows PowerShell 执行环境（v2） [439e87bb]',
          'armament'
     FROM target
-   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+   WHERE target.cur_note <> 'Windows PowerShell 执行环境（v2） [439e87bb]'
      AND target.base_text IS NOT NULL
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]')
+            WHERE p2.agent_id = target.aid AND p2.note = 'Windows PowerShell 执行环境（v2） [439e87bb]')
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
@@ -435,12 +464,12 @@ UPDATE agents SET current_prompt_id = created.id
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]'
+          WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]'
           ORDER BY p.version DESC LIMIT 1)
  WHERE a.key = 'retester'
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [6d7f4d67]');
+           WHERE p.agent_id = a.id AND p.note = 'Windows PowerShell 执行环境（v2） [439e87bb]');
 
 
 -- 技能可见性（agent × skill）

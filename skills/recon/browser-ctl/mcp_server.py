@@ -576,7 +576,7 @@ TOOLS: List[Dict] = [
                              "ref": _p("string", "同 source，兼容旧参数名"),
                              "target": _p("string", "落点元素"),
                              "tab_id": _p("string", "标签页 id")}, ["target"])},
-    {"name": "browser_evaluate", "description": "跑 JS 并回序列化结果（超限落 evidence/）。",
+    {"name": "browser_evaluate", "description": "跑 JS 并回序列化结果（超限落 evidence/）。只做只读探测（读 DOM/变量/接口返回）；不要用它代替点击/输入——点按钮用 browser_click、填表用 browser_type，尤其不要用 JS 点 Turnstile（没有真实输入事件，必被判机器）。",
      "inputSchema": _schema({"function": _p("string", "JS 体，需 return"),
                              "args": {"type": "array", "description": "传给 JS 的参数", "items": {}},
                              "as_expr": _p("boolean", "按表达式执行", default=False),

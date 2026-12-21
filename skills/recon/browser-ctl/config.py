@@ -26,7 +26,7 @@ DEFAULTS: Dict[str, Any] = {
     # 扩展桥永远先监听这 4 个默认端口（扩展硬编码），配置里的端口只作追加。
     # 自动拉起 Chrome 默认关：桥不通时应该明确报「扩展未连接」，而不是悄悄新开一个浏览器。
     "extension_auto_launch": False,
-    "extension_wait_s": 30,
+    "extension_wait_s": 8,
     # 后台标签页也按「可见且聚焦」跑（rAF 不停、输入不被节流），但不抢用户前台。
     "focus_emulation": True,
     "keep_awake": True,

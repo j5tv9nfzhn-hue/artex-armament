@@ -74,6 +74,24 @@ DELETE FROM tools WHERE key = 'git-bash' AND system = false;
 """
 
 
+# 内置 v1 里与新口径冲突的原文，在合并时直接替换掉（避免"追加段覆盖"被旧句子带偏）
+BASE_PATCHES = {
+    "planner": [
+        ("最多 4 个最高价值的", "按空槽派满、最多 8 条，按价值排序"),
+    ],
+}
+
+
+def sql_literal(text: str) -> str:
+    return "$p$" + text + "$p$"
+
+
+def base_patch_sql(key: str, expr: str) -> str:
+    for old, new in BASE_PATCHES.get(key, []):
+        expr = f"replace({expr}, {sql_literal(old)}, {sql_literal(new)})"
+    return expr
+
+
 def prompt_body(rel: str) -> str:
     text = (ROOT / rel).read_text(encoding="utf-8")
     marker = "\n---\n\n"
@@ -85,8 +103,11 @@ def prompt_body(rel: str) -> str:
 
 def prompt_block(entry: dict) -> str:
     body = prompt_body(entry["file"])
-    digest = hashlib.sha1(body.encode("utf-8")).hexdigest()[:8]
+    # 摘要要含 base 补丁：只改 v1 替换规则时也必须生成新版本
+    stamp = body + repr(BASE_PATCHES.get(entry["key"], []))
+    digest = hashlib.sha1(stamp.encode("utf-8")).hexdigest()[:8]
     key, note = entry["key"], f"{entry['note']} [{digest}]"
+    base_expr = base_patch_sql(key, "target.base_text")
     return f"""
 -- {key}：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
 WITH target AS (
@@ -101,7 +122,7 @@ WITH target AS (
   INSERT INTO agent_prompts (agent_id, version, template_text, note, updated_by)
   SELECT target.aid,
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
-         target.base_text || E'\\n\\n' || $arm${body}$arm$,
+         {base_expr} || E'\\n\\n' || $arm${body}$arm$,
          '{note}',
          'armament'
     FROM target
