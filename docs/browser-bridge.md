@@ -414,6 +414,12 @@ python cmd/cdp_native.py --url ... --site-key 0x4AAAAAAA...   # 页面没渲染 
 | 提交伪造 token | `[invalid_argument] Invalid Cloudflare turnstile token. [WKE=anti-abuse:token-invalid]` |
 | 提交 cdp_native 的 token | HTTP 200，**无 anti-abuse 报错** → 被接受 |
 
+**推荐引擎：`engine=patchright`**（`engines/patchright.py`）。Patchright 是打过补丁的 Playwright，
+协议层修掉了 `Runtime.enable` 序列化泄漏、`navigator.webdriver` 等痕迹；`channel="chrome"` 直接用系统 Chrome，
+不下载内核，`launch_persistent_context` 一个 profile 一个实例。实测：`/register` 填表 + Enter 提交，
+**12 秒到 `verify-email-address`**，挑战直接过。注册表单建议用 `browser_type submit=true`（Enter）提交，
+比点按钮稳（按钮在密码校验通过前可能是 disabled）。
+
 **已接成 MCP 引擎**：`config.json` 的 `"engine": "cdp"`（或 `ARTEX_BROWSER_ENGINE=cdp`）后，
 47 个 `browser_*` 工具全部走这条零依赖通道，不再是 CLI 旁路。支持
 `navigate / snapshot / click / click_at / type / press / select / cookies / tabs / challenge / turnstile / storage`；

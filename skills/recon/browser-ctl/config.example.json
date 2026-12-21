@@ -77,5 +77,6 @@
   "storage_state_dir": "",
   "log_level": "info",
   "cdp_profile_dir": "",
-  "cdp_headless": false
+  "cdp_headless": false,
+  "challenge_auto_pass_s": 25
 }

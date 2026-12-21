@@ -652,6 +652,10 @@ def turnstile(action: str = "detect", wait_s: int = 0, tab_id: str = "") -> Dict
         return out
     if act in ("click", "tap", "click_native", "native"):
         state = ch.settle(tab, timeout_s=float(_limit("challenge_settle_s", 8) or 8))
+        if state.get("needs_trigger"):
+            # Clerk 占位：表单刚提交，widget 还在挂载，等一拍再判。
+            time.sleep(4)
+            state = ch.settle(tab, timeout_s=float(_limit("challenge_settle_s", 8) or 8))
         # 不切标签页、不抢焦点：后台 tab 上 CDP 点击同样有效（实测 visibility=hidden 也能出 token）。
         clicked: Dict[str, Any] = {}
         for attempt in range(4):

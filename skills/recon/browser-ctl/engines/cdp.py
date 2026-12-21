@@ -127,6 +127,14 @@ def _attach(target_id: str) -> str:
     session = _cdp().call("Target.attachToTarget",
                           {"targetId": target_id, "flatten": True})["sessionId"]
     _cdp().call("Page.enable", session=session)
+    # 新建的 target 默认在后台（visibility=hidden，rAF 被节流）：拉到前台并开焦点仿真。
+    # 这是自己的专用 Chrome 窗口，不会打扰用户的日常浏览器。
+    try:
+        _cdp().call("Page.bringToFront", session=session)
+        _cdp().call("Emulation.setFocusEmulationEnabled", {"enabled": True}, session=session)
+        _cdp().call("Page.setWebLifecycleState", {"state": "active"}, session=session)
+    except Exception:  # noqa: BLE001
+        pass
     sessions[target_id] = session
     return session
 
@@ -140,10 +148,24 @@ def _tab(tab_id: str = "") -> Tab:
                 return Tab(tab_id, _attach(tab_id))
         raise ValueError(f"找不到标签页 {tab_id}")
     if not pages:
+        for _ in range(20):  # 等 Chrome 把初始 tab 报上来，别急着新建
+            time.sleep(0.15)
+            pages = _targets()
+            if pages:
+                break
+    if not pages:
         created = _cdp().call("Target.createTarget", {"url": "about:blank"})
         target_id = created["targetId"]
+        _STATE["current"] = target_id
         return Tab(target_id, _attach(target_id))
+    # 没有显式 tab_id 时沿用上一次操作的标签页：Target.getTargets 的顺序不保证稳定，
+    # 直接取 pages[0] 会在多标签时把 click 打到 about:blank 上（ref 找不到）。
+    current = _STATE.get("current")
+    for page in pages:
+        if page.get("targetId") == current:
+            return Tab(current, _attach(current))
     page = pages[0]
+    _STATE["current"] = page["targetId"]
     return Tab(page["targetId"], _attach(page["targetId"]))
 
 
@@ -257,9 +279,34 @@ def restart() -> Dict[str, Any]:
     return open_browser()
 
 
+def _auto_pass(tab: Tab, state: Dict[str, Any]) -> Dict[str, Any]:
+    """导航后自动处理挑战：可见就点，soft 就等 token，最多 challenge_auto_pass_s 秒。"""
+    budget = float(_cfg().get("challenge_auto_pass_s", 25) or 25)
+    deadline = time.time() + budget
+    clicked = False
+    while time.time() < deadline:
+        if not state.get("detected") or state.get("token_present"):
+            break
+        if state.get("grade") == "interactive" or state.get("cf_visible"):
+            try:
+                clicked = bool(ch.click_turnstile(tab).get("ok")) or clicked
+            except Exception:  # noqa: BLE001
+                pass
+        time.sleep(1.2)
+        try:
+            state = ch.detect(tab)
+        except Exception:  # noqa: BLE001
+            break
+    state = dict(state)
+    state["auto_passed"] = (not state.get("detected")) or bool(state.get("token_present"))
+    state["auto_clicked"] = clicked
+    return state
+
+
 def navigate(url: str, tab_id: str = "", snapshot: bool = True, capture: bool = True,
              wait_idle: bool = True) -> Dict[str, Any]:
     tab = _tab(tab_id)
+    _STATE["current"] = tab.target_id
     target = normalize_url(url)
     tab.run_cdp("Page.navigate", url=target)
     deadline = time.time() + float(_cfg().get("timeout_page_load", 30) or 30)
@@ -272,6 +319,8 @@ def navigate(url: str, tab_id: str = "", snapshot: bool = True, capture: bool = 
             pass
     tab.refresh()
     state = ch.settle(tab, timeout_s=float(_cfg().get("challenge_settle_s", 8) or 8))
+    if state.get("detected"):
+        state = _auto_pass(tab, state)   # 导航即自动过挑战，不用 agent 再手动 click
     out: Dict[str, Any] = {"url": tab.url, "title": tab.title, "tab_id": tab.tab_id,
                            "challenge": state, "render": ch.render_health(tab)}
     if snapshot:
@@ -314,8 +363,12 @@ def snapshot(tab_id: str = "", max_nodes: int = 0, include_hidden: bool = False)
 def page_text(tab_id: str = "") -> Dict[str, Any]:
     tab = _tab(tab_id)
     text = tab.run_js("document.body ? document.body.innerText : ''", as_expr=True) or ""
+    if not isinstance(text, str):
+        text = json.dumps(text, ensure_ascii=False, default=str)
     limit = int(_cfg().get("capture_body_limit", 1000000) or 1000000)
-    return {"url": tab.url, "title": tab.title, "chars": len(text), "text": clip(text, limit)}
+    body, truncated = clip(text, limit)
+    return {"url": tab.url, "title": tab.title, "chars": len(text), "text": body,
+            "truncated": truncated}
 
 
 def html(tab_id: str = "", selector: str = "", as_text: bool = False) -> Dict[str, Any]:
@@ -323,8 +376,11 @@ def html(tab_id: str = "", selector: str = "", as_text: bool = False) -> Dict[st
     expr = (f"(document.querySelector({json.dumps(selector)}) || {{}}).outerHTML || ''"
             if selector else "document.documentElement.outerHTML")
     value = tab.run_js(expr, as_expr=True) or ""
+    if not isinstance(value, str):
+        value = json.dumps(value, ensure_ascii=False, default=str)
     limit = int(_cfg().get("capture_body_limit", 1000000) or 1000000)
-    return {"url": tab.url, "chars": len(value), "html": clip(value, limit)}
+    body, truncated = clip(value, limit)
+    return {"url": tab.url, "chars": len(value), "html": body, "truncated": truncated}
 
 
 def evaluate(function: str = "", tab_id: str = "", args: Optional[List[Any]] = None,
@@ -521,6 +577,7 @@ def tabs(action: str = "list", tab_id: str = "", url: str = "", index: Optional[
                                                       "background": not activate})
         target_id = created["targetId"]
         _attach(target_id)
+        _STATE["current"] = target_id
         return {"created": target_id, "url": url, "activated": bool(activate)}
     if act in ("close", "switch", "activate"):
         pages = _targets()
@@ -622,6 +679,10 @@ def turnstile(action: str = "detect", wait_s: int = 0, tab_id: str = "") -> Dict
         return out
     if act in ("click", "tap", "click_native", "native"):
         state = ch.settle(tab, timeout_s=float(_cfg().get("challenge_settle_s", 8) or 8))
+        if state.get("needs_trigger"):
+            # Clerk 占位：表单刚提交，widget 还在挂载，等一拍再判。
+            time.sleep(4)
+            state = ch.settle(tab, timeout_s=float(_cfg().get("challenge_settle_s", 8) or 8))
         clicked: Dict[str, Any] = {}
         for attempt in range(4):
             # widget 从 soft 变 interactive 有延迟（实测 8–12s）：等它可见再点，别让 agent 自己重试。
@@ -684,6 +745,8 @@ def emulate_media(media: str = "screen", features: Optional[List[str]] = None,
 
 
 def add_init_js(script: str = "", tab_id: str = "", remove: bool = False) -> Dict[str, Any]:
+    if not str(script or "").strip() and not remove:
+        raise ValueError("script 不能为空（remove=true 时除外）")
     tab = _tab(tab_id)
     if remove:
         return {"removed": True, "note": "cdp 引擎不跟踪 scriptId，重开标签页即失效"}

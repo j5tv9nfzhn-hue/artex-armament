@@ -190,9 +190,9 @@ def _navigate(args: Dict) -> Dict:
     if configured == "extension" and engine == "chrome":
         # 自启的 chrome 是空 profile（无历史/无 cookie），过盾必败；配置为 extension 时不许降级。
         engine, downgraded = "extension", "config.engine=extension 时禁止降级到自启 profile"
-    if requested == "cdp":
-        # 显式要求零依赖 CDP 时尊重调用方（不是静默降级）。
-        engine, downgraded = "cdp", ""
+    if requested in ("cdp", "patchright"):
+        # 显式要求某个引擎时尊重调用方（不是静默降级）。
+        engine, downgraded = requested, ""
     url = _s(args, "url")
 
     if engine in ("protocol", "hybrid"):
@@ -240,7 +240,7 @@ def _challenge_guard(out: Dict, state: Dict) -> Dict:
     if grade not in ("interactive", "hard"):
         return out
     engine_now = E.__name__.rsplit(".", 1)[-1]
-    if engine_now in ("extension", "cdp"):
+    if engine_now in ("extension", "cdp", "patchright"):
         # cdp 也是真实 Chrome（专用 profile），能过软性挑战；只是画像不如日常 Chrome 厚。
         return out
     out["engine_switch_required"] = True
