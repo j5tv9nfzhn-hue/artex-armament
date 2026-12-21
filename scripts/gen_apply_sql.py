@@ -14,8 +14,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PROMPTS = [
     {
         "key": "planner",
-        "file": "prompts/planner-v2.md",
-        "note": "链合成槽位与收尾条件（v2）",
+        "file": "prompts/planner.md",
+        "note": "完整规划者提示词（v3）",
+        "full": True,
     },
     {
         "key": "worker",
@@ -45,6 +46,9 @@ VISIBILITY = [
     ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
     ("chain-synth", ["planner", "worker", "mainagent", "auto", "pentest"]),
     ("weaponize", ["worker", "auto", "pentest", "reporter", "retester"]),
+    # 原版 v0.3.15 自带、武装版替换掉的两个技能（恢复，避免负优化）
+    ("playwright-cli", ["worker", "auto", "pentest"]),
+    ("scopesentry", ["planner", "mainagent", "worker", "auto", "pentest"]),
 ]
 
 
@@ -74,12 +78,9 @@ DELETE FROM tools WHERE key = 'git-bash' AND system = false;
 """
 
 
-# 内置 v1 里与新口径冲突的原文，在合并时直接替换掉（避免"追加段覆盖"被旧句子带偏）
-BASE_PATCHES = {
-    "planner": [
-        ("最多 4 个最高价值的", "按空槽派满、最多 8 条，按价值排序"),
-    ],
-}
+# planner 已改为完整提示词（prompts/planner.md），不再拼接内置 v1，也不再需要字符串补丁。
+# 其余 agent 仍走 "v1 + 追加段"；如果以后要给它们打补丁，在这里加 (old, new)。
+BASE_PATCHES: dict[str, list[tuple[str, str]]] = {}
 
 
 def sql_literal(text: str) -> str:
@@ -102,14 +103,28 @@ def prompt_body(rel: str) -> str:
 
 
 def prompt_block(entry: dict) -> str:
-    body = prompt_body(entry["file"])
-    # 摘要要含 base 补丁：只改 v1 替换规则时也必须生成新版本
-    stamp = body + repr(BASE_PATCHES.get(entry["key"], []))
+    if entry.get("full"):
+        body = (ROOT / entry["file"]).read_text(encoding="utf-8").rstrip("\n")
+        stamp = body
+        template_expr = "$arm$" + body + "$arm$"
+        base_guard = ""
+        comment = "完整提示词（不拼接内置 v1）"
+    else:
+        body = prompt_body(entry["file"])
+        # 摘要要含 base 补丁：只改 v1 替换规则时也必须生成新版本
+        stamp = body + repr(BASE_PATCHES.get(entry["key"], []))
+        template_expr = (
+            base_patch_sql(entry["key"], "target.base_text")
+            + " || E'\\n\\n' || $arm$"
+            + body
+            + "$arm$"
+        )
+        base_guard = "\n     AND target.base_text IS NOT NULL"
+        comment = "基于内置 v1 重建干净版本（避免在旧版本上重复追加）"
     digest = hashlib.sha1(stamp.encode("utf-8")).hexdigest()[:8]
     key, note = entry["key"], f"{entry['note']} [{digest}]"
-    base_expr = base_patch_sql(key, "target.base_text")
     return f"""
--- {key}：基于内置 v1 重建干净版本（避免在旧版本上重复追加），仅在本版本尚不存在时插入
+-- {key}：{comment}，仅在本版本尚不存在时插入
 WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
@@ -122,12 +137,11 @@ WITH target AS (
   INSERT INTO agent_prompts (agent_id, version, template_text, note, updated_by)
   SELECT target.aid,
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
-         {base_expr} || E'\\n\\n' || $arm${body}$arm$,
+         {template_expr},
          '{note}',
          'armament'
     FROM target
-   WHERE target.cur_note <> '{note}'
-     AND target.base_text IS NOT NULL
+   WHERE target.cur_note <> '{note}'{base_guard}
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
             WHERE p2.agent_id = target.aid AND p2.note = '{note}')
@@ -149,12 +163,94 @@ UPDATE agents a
 """
 
 
+VERIFY_SQL = """
+-- 硬断言：planner/worker 提示词里不允许再出现这些旧句子；替换失败/追加段回潮都会在这里炸掉
+DO $$
+DECLARE
+  p text;
+  w text;
+BEGIN
+  SELECT template_text INTO p
+    FROM agent_prompts
+   WHERE agent_id = (SELECT id FROM agents WHERE key = 'planner')
+   ORDER BY version DESC LIMIT 1;
+  SELECT template_text INTO w
+    FROM agent_prompts
+   WHERE agent_id = (SELECT id FROM agents WHERE key = 'worker')
+   ORDER BY version DESC LIMIT 1;
+
+  IF position('按空槽派满' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still contains "按空槽派满"';
+  END IF;
+  IF position('每轮把【空槽派满】' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still contains "每轮把【空槽派满】"';
+  END IF;
+  IF position('最多 8 条' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still contains "最多 8 条"';
+  END IF;
+  IF position('最多 4 个最高价值的' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt lost the v1 "最多 4 个最高价值的"';
+  END IF;
+  IF position('q 搜索、type/company_id/task_id 过滤' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still contains the old list_assets signature';
+  END IF;
+  IF position('不支持 q / company_id / task_id' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the corrected list_assets signature';
+  END IF;
+  IF position('、asset_neighbors。' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still contains the old asset_neighbors sentence';
+  END IF;
+  IF position('必须是用户真实 Chrome' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still requires the user''s real Chrome';
+  END IF;
+  IF position('engine_effective 是 patchright' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the patchright engine language';
+  END IF;
+  IF position('四档沿用' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still references the missing four-tier definition';
+  END IF;
+  IF position('第一档' in p) = 0 OR position('第二档' in p) = 0
+     OR position('第三档' in p) = 0 OR position('第四档' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the self-contained four-tier definition';
+  END IF;
+  IF position('主路未出 fact 前不增派侧路' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the main-route-first rule';
+  END IF;
+  IF position('理想是 2–3 条' in p) = 0 OR position('最多 4 条' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the merged route-count rule';
+  END IF;
+  IF position('无进展检测' in p) = 0 OR position('重试纪律' in p) = 0
+     OR position('预算纪律' in p) = 0 OR position('证据纪律' in p) = 0
+     OR position('范围纪律' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the resilience rules';
+  END IF;
+  IF position('非第四档、目标未 met、预算耗尽' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the non-fourth-tier unmet delivery form';
+  END IF;
+  IF position('浏览器必须是用户那台真实 Chrome' in w) > 0 THEN
+    RAISE EXCEPTION 'worker prompt still requires the user''s real Chrome';
+  END IF;
+  IF position('engine=patchright` 能过' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the patchright engine language';
+  END IF;
+  IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
+       WHERE a.key = 'worker' AND v.enabled
+         AND v.skill_name IN ('playwright-cli', 'scopesentry')) < 2 THEN
+    RAISE EXCEPTION 'worker is missing original v0.3.15 skills';
+  END IF;
+END $$;
+"""
+
+
 def main() -> None:
     rows = []
     for skill, agents in VISIBILITY:
         for agent in agents:
             rows.append(f"        ('{skill}', '{agent}')")
     values_sql = ",\n".join(rows)
+    worker_keep = ", ".join(
+        f"'{skill}'" for skill, agents in VISIBILITY if "worker" in agents
+    )
 
     sql = f"""-- ARTEX 攻击型武装 · 数据库侧安装（幂等，可重复执行）
 --
@@ -182,15 +278,18 @@ SELECT a.id, v.skill, true
   JOIN agents a ON a.key = v.agent_key
 ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;
 
--- worker 满血全开：保留 12 个攻击技能（含官方 api-recon），其余旧绑定禁用
+-- worker 满血全开：保留武装技能 + 原版 v0.3.15 技能，其余旧绑定禁用
 UPDATE agent_skill_visibility v
    SET enabled = false
   FROM agents a
  WHERE v.agent_id = a.id
    AND a.key = 'worker'
-   AND v.skill_name NOT IN ('api-recon', 'browser-ctl', 'idor-hunt', 'hidden-surface',
-                            'auth-bypass', 'business-logic', 'cred-hunt', 'scope-check',
-                            'finding-gate', 'proof-first', 'chain-synth', 'weaponize');
+   AND v.skill_name NOT IN ({worker_keep});
+
+-- 清理误加的非原版技能（原版 v0.3.15 的 skills/ 只有 api-recon / playwright-cli / scopesentry）
+DELETE FROM agent_skill_visibility
+ WHERE skill_name IN ('api-security', 'bbot-recon', 'codeaudit', 'edr-bypass-re',
+                      'patch-diff', 'php2shell', 'rea');
 
 -- auto-task-dispatch 已下线：清理历史可见性行（技能目录需手工删除）
 DELETE FROM agent_skill_visibility WHERE skill_name = 'auto-task-dispatch';
@@ -199,6 +298,8 @@ DELETE FROM agent_skill_visibility WHERE skill_name = 'auto-task-dispatch';
 UPDATE agent_skill_visibility SET enabled = false WHERE skill_name = 'gitbash-env';
 
 {TOOL_SQL}
+
+{VERIFY_SQL}
 
 COMMIT;
 """
