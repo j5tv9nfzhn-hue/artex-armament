@@ -86,6 +86,23 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 1 if bad else 0
 
 
+RUNTIME_DIRS = {"profiles", "evidence", "screenshots", "storage_state",
+                "__pycache__", ".pytest_cache", ".git"}
+RUNTIME_FILES = {"config.json", "rpc.token", "lock", "daemon.log", "profile_state.json",
+                 ".DS_Store", "Thumbs.db"}
+RUNTIME_SUFFIXES = (".pyc", ".pyo", ".log", ".tmp", ".storage_state.json")
+
+
+def _is_runtime_artifact(rel: pathlib.Path) -> bool:
+    """本地配置、profile、证据、缓存等运行产物不随安装器复制。"""
+    if any(part in RUNTIME_DIRS for part in rel.parts):
+        return True
+    name = rel.name
+    if name in RUNTIME_FILES:
+        return True
+    return name.endswith(RUNTIME_SUFFIXES)
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     artex = pathlib.Path(args.artex_dir)
     if not (artex / "artex.exe").exists() and not (artex / "artex").exists():
@@ -99,11 +116,14 @@ def cmd_install(args: argparse.Namespace) -> int:
     if args.exclude:
         unwanted = {x.strip() for x in args.exclude.split(",") if x.strip()}
         skills = [s for s in skills if s["dir"] not in unwanted]
-    copied = skipped = 0
+    copied = skipped = ignored = 0
     for s in skills:
         dst = target / s["dir"]
         for src_file in sorted(p for p in s["path"].rglob("*") if p.is_file()):
             rel = src_file.relative_to(s["path"])
+            if _is_runtime_artifact(rel):
+                ignored += 1
+                continue
             out = dst / rel
             if out.exists() and not args.force:
                 skipped += 1
@@ -116,7 +136,7 @@ def cmd_install(args: argparse.Namespace) -> int:
             shutil.copy2(src_file, out)
             copied += 1
         print(f"[ok] {s['category']}/{s['dir']}")
-    print(f"\n复制 {copied} 个文件，跳过已有 {skipped} 个"
+    print(f"\n复制 {copied} 个文件，跳过已有 {skipped} 个，忽略运行产物 {ignored} 个"
           + ("（dry-run，未落盘）" if args.dry_run else ""))
     if skipped:
         print("保留既有文件（如 browser-ctl/config.json）；需要覆盖请加 --force")
@@ -191,7 +211,9 @@ DELETE FROM mcp_tools_cache
 """
     psql = args.psql or ("psql" if args.dry_run else _find_psql(args.psql))
     env = dict(os.environ, PGCLIENTENCODING="UTF8")
-    tmp = pathlib.Path(tempfile.mkstemp(suffix=".sql")[1])
+    fd, tmp_name = tempfile.mkstemp(suffix=".sql")
+    os.close(fd)
+    tmp = pathlib.Path(tmp_name)
     tmp.write_text(mcp_sql, encoding="utf-8")
     try:
         for sql_file in (ROOT / "db" / "apply.sql", tmp):

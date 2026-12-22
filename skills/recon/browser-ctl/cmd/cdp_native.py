@@ -8,7 +8,7 @@
     python cmd/cdp_native.py --url ... --proxy http://127.0.0.1:7897 --profile D:\\chrome-cdp
     python cmd/cdp_native.py --url ... --site-key 0x4AAAAAAA...   # 页面没渲染 widget 时自己注入
 
-输出一行 JSON：token 长度、耗时、点击次数、是否拿到 token。
+输出一行 JSON：完整 token、token 长度、耗时、点击次数、是否拿到 token。
 """
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ def main() -> int:
         title = cdp.eval("document.title", session) or ""
         out = {
             "ok": result["ok"],
+            "token": result["token"],
             "token_len": len(result["token"]),
             "token_head": result["token"][:16],
             "clicks": result["clicks"],

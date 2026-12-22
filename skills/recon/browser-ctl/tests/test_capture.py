@@ -117,6 +117,17 @@ def test_rows_filters_and_detail_roundtrip():
     assert nc.count_for(tab.tab_id) == 0
 
 
+def test_cache_is_bounded_by_capture_limit(monkeypatch):
+    monkeypatch.setattr(nc, "cache_limit", lambda: 2)
+    tab = FakeTab([FakePacket(), FakePacket(), FakePacket()], tab_id="CAP2")
+    nc.ensure_listening(tab)
+    nc.drain(tab)
+    assert nc.count_for(tab.tab_id) == 2
+    rows = nc.rows(tab, limit=10)
+    assert [row["n"] for row in rows] == [1, 2]
+    nc.clear(tab)
+
+
 def test_detail_keeps_full_body_and_writes_evidence(tmp_path):
     """留痕不能只留 400 字预览；detail 要回可读 body，evidence 要落全量。"""
     class BigReq:

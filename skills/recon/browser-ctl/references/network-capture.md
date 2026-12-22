@@ -2,12 +2,14 @@
 
 ## 抓包是怎么跑起来的
 
-DrissionPage 的 `tab.listen` 只在 `wait()` 时才吐包、**没有历史查询接口**。所以本技能按标签页维护一个缓存：
+三个浏览器引擎都按**标签页分桶**维护缓存：
 
 ```
-browser_navigate / browser_click / browser_type  →  ensure_listening + drain()
+patchright：context 的 request / response / requestfailed 事件 → 按 request.frame.page 分桶
+cdp：       Network.requestWillBeSent / responseReceived / loadingFailed → 按 sessionId 反查标签页分桶
+chrome：    DrissionPage tab.listen，在工具调用时 drain() 抽干 → 按 tab_id 分桶
                                                      ↓
-                                   _CACHE[tab_id] = [row, row, …]
+                                   bucket[tab_id] = {rows, order, meta, filters}
                                                      ↓
                     browser_network_requests（清单） / browser_network_request（全量）
 ```
@@ -15,8 +17,8 @@ browser_navigate / browser_click / browser_type  →  ensure_listening + drain()
 含义：
 
 - 留痕**按标签页**分桶，换 tab 不会串，也不会自动带过来
-- 只有在下一次工具调用「抽干」时才会把包收进缓存；刚点完立刻查清单可能少最后几条
-  抓包条件由 `config.capture_types` 过滤，默认含 `document/xhr/fetch/websocket`（**必须留 document**，否则刚导航完查清单是空的）；想收 script/image 或改 URL 目标用 `browser_capture_start`
+- patchright / cdp 是事件驱动，请求到达即入桶；chrome 的 DrissionPage `tab.listen` 只在 `wait()` 时吐包、没有历史查询接口，所以只有在下一次工具调用「抽干」时才把包收进缓存，刚点完立刻查清单可能少最后几条
+- 抓包条件由 `config.capture_types` 过滤，默认含 `document/xhr/fetch/websocket`（**必须留 document**，否则刚导航完查清单是空的）；想收 script/image 或改 URL 目标用 `browser_capture_start`
 
 ## 清单
 
@@ -41,7 +43,7 @@ browser_navigate / browser_click / browser_type  →  ensure_listening + drain()
 {"name": "browser_network_request", "arguments": {"index": 2}}
 ```
 
-给 `method` `url` `status` `resourceType` `req_headers` `resp_headers` `post_preview` `post_len` `body_preview` `body_len` `failed` `fail_info`。
+给 `method` `url` `status` `type` `req_headers` `resp_headers` `post_preview` `post_len` `body_preview` `body_len` `failed` `fail_info`。默认 `reveal=true` 给原文头；`reveal=false` 才脱敏。
 
 脱敏规则（`engines/common.SENSITIVE_HEADERS`）：`Authorization` / `Cookie` / `Set-Cookie` / `Proxy-Authorization` / `X-API-Key` / `api-key` / `token` / `X-Auth-Token` / OpenAI·Anthropic·Google key 等，只留前后 4 字符 + `（已脱敏，原文见留痕文件）`。
 
@@ -75,4 +77,4 @@ ARTEX 的 `intercept_pending` / `traffic_evidence_snapshots` 走的是它内置 
 {"proxy": "http://127.0.0.1:7897"}
 ```
 
-（ARTEX 11-28～11-29 的 `server_logs` 里那句「browser MCP 已挂捕获代理 http://127.0.0.1:7897」就是上一代实现做的同样的事——那时它靠改写上游 npm 包的启动参数注入，现在变成一个配置项，且协议引擎共用同一出口。）
+配置项 `proxy` 同时作用于浏览器引擎与协议引擎，浏览器流量与协议流量共用同一出口。

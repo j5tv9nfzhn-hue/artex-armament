@@ -17,7 +17,7 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 | 多行、引号复杂、要跨平台 | Python（`python -X utf8`） | 最稳；先 `Write` 成 `.py` 再跑 |
 | 需要 WSL | `wsl -e bash -lc` | 仅当 WSL 已装且目标在 WSL 内 |
 
-**不要混写**：PowerShell 里不要用 `&&`、`/c/...`、`grep`；Git Bash 里不要用 `Get-ChildItem`。
+**不要混写**：PowerShell 里不要用 `&&` / `||` / `;` 串联、`/c/...`、`grep`；Git Bash 里不要用 `Get-ChildItem`。
 
 ## 2. 命令映射
 
@@ -37,7 +37,7 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 | `nmap` | `nmap.exe`（若装了） | 先 `Get-Command nmap` |
 | `python3` | `python` / `py -3` | |
 | `export X=1` | `$env:X = '1'` | 仅当前进程 |
-| `cmd1 && cmd2` | `cmd1; if ($LASTEXITCODE -eq 0) { cmd2 }` | 不要 `&&` |
+| `cmd1 && cmd2` | 拆成两条命令，或落 `.ps1` / `.py` 用 `if ($LASTEXITCODE -eq 0)` 判断 | 禁用 `&&` / `||` / `;` 串联 |
 | `chmod +x` | 不需要 | Windows 无执行位 |
 | `sed -i` | 用 Python 或 `(Get-Content) -replace` | 复杂替换用 Python |
 | `xargs` | `ForEach-Object` | |
@@ -100,7 +100,7 @@ python scripts/win_exec.py check rg curl.exe python
 ## 8. 自检清单
 
 - [ ] 用的是 PowerShell 语法（不是 Bash）？
-- [ ] 没有 `&&` / `/c/...` / `grep` / `sed`？
+- [ ] 没有 `&&` / `||` / `;` 串联 / `/c/...` / `grep` / `sed`？
 - [ ] 中文输出前设了 UTF-8？
 - [ ] 复杂命令先落盘成 `.ps1` / `.py`？
 - [ ] `Set-Location` 前 `Test-Path`？

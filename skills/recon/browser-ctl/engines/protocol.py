@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 from typing import Dict, List, Optional
@@ -12,9 +13,19 @@ from typing import Dict, List, Optional
 import protocol_http as ph
 import session_store as ss
 from config import load_config, resolve_dir
-from engines.common import normalize_url
+from engines import capabilities
+from engines.common import evidence_name, is_blocked, normalize_url
 
 NAME = "protocol"
+CAPABILITIES = capabilities.PROTOCOL
+IMPERSONATE_CHAIN = ph.IMPERSONATE_CHAIN
+
+#: curl 命令里内联 body 的上限；超过就落盘，用 --data-binary '@<path>' 引用
+CURL_BODY_INLINE_LIMIT = 4000
+
+
+def supports(cap: str) -> bool:
+    return capabilities.supports(CAPABILITIES, cap)
 
 
 def _cfg() -> Dict:
@@ -53,6 +64,25 @@ def status() -> Dict:
             "state_dir": _state_dir(), "latest_states": states}
 
 
+def _write_body_file(evidence_dir: str, url: str, body: str) -> str:
+    os.makedirs(evidence_dir, exist_ok=True)
+    path = os.path.join(evidence_dir, evidence_name("body", url))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(body)
+    return path
+
+
+def _curl_body(data, payload, evidence_dir: str, url: str):
+    """返回 (body, body_file)：大 body 落盘，curl 用 --data-binary '@path'，不截断。"""
+    body = data if data is not None else payload
+    if body is None:
+        return None, ""
+    text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+    if len(text) > CURL_BODY_INLINE_LIMIT:
+        return body, _write_body_file(evidence_dir, url, text)
+    return body, ""
+
+
 def http_request(method: str = "GET", url: str = "", headers: Optional[Dict] = None,
                  params: Optional[Dict] = None, data=None, payload=None,
                  cookies: Optional[Dict] = None, state_path: str = "",
@@ -60,11 +90,18 @@ def http_request(method: str = "GET", url: str = "", headers: Optional[Dict] = N
                  impersonate: str = "", allow_redirects: bool = True,
                  as_curl_only: bool = False, reveal: bool = False) -> Dict:
     target = normalize_url(url)
-    if as_curl_only:
-        return {"engine": NAME, "curl": ph.as_curl(method, target, headers, data, cookies,
-                                                   reveal=reveal)}
-
     cfg = _cfg()
+    if is_blocked(target, cfg.get("block_hosts")):
+        raise RuntimeError(f"{target} 命中 block_hosts，已拒绝访问")
+    evidence_dir = _evidence_dir()
+    body, body_file = _curl_body(data, payload, evidence_dir, target)
+    if as_curl_only:
+        out = {"engine": NAME, "curl": ph.as_curl(method, target, headers, body, cookies,
+                                                  reveal=reveal, body_file=body_file)}
+        if body_file:
+            out["body_file"] = body_file
+        return out
+
     state = _pick_state(state_path, target, use_state)
     client = ph.ProtocolClient(cfg)
     result = client.request(
@@ -77,18 +114,35 @@ def http_request(method: str = "GET", url: str = "", headers: Optional[Dict] = N
         timeout=float(timeout) if timeout else None,
         impersonate=impersonate or None,
         allow_redirects=bool(allow_redirects),
-        evidence_dir=_evidence_dir(), reveal=reveal)
+        evidence_dir=evidence_dir, reveal=reveal)
     if state:
         result["state_source"] = state_path or "按主机名匹配的最近导出"
-    result["curl"] = ph.as_curl(method, target, headers, data, cookies, reveal=reveal)
+    result["curl"] = ph.as_curl(method, target, headers, body, cookies, reveal=reveal,
+                                body_file=body_file)
+    if body_file:
+        result["body_file"] = body_file
     return result
+
+
+def _normalize_spec(spec: Dict) -> Dict:
+    """把 browser_http_request 的参数名归一成 http_request 的签名。"""
+    out = dict(spec)
+    if "json" in out:
+        if "payload" not in out:
+            out["payload"] = out["json"]
+        out.pop("json", None)
+    if "follow_redirects" in out:
+        if "allow_redirects" not in out:
+            out["allow_redirects"] = out["follow_redirects"]
+        out.pop("follow_redirects", None)
+    return out
 
 
 def _one_row(i: int, spec: Dict, body_limit: int = 200) -> Dict:
     if not isinstance(spec, dict):
         return {"i": i, "error": "元素必须是对象"}
     try:
-        one = http_request(**spec)
+        one = http_request(**_normalize_spec(spec))
         return {"i": i, "status": one["status"], "url": one["url"],
                 "body_len": one["body_len"], "impersonate": one["impersonate"],
                 "body_head": str(one["body"])[:max(0, int(body_limit or 200))]}

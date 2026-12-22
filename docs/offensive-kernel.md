@@ -128,7 +128,7 @@ worker 的目标是“拿到可复现的控制权证据”，不是“把清单�
 
 - **浏览器**：`browser-ctl` 跑在本机 Chrome 上，CDP 接管；需要真实渲染、登录态、人机盾时优先用它。
 - **协议**：`curl_cffi` 指纹链（chrome142 → chrome → chrome136 → chrome133a → safari18_0 → edge101），复用 `storage_state`，适合批量 API 复放。
-- **Shell**：Windows PowerShell 5.1+；复杂命令落 `.ps1` / `.py`；`curl.exe`、`Select-String`，不用 `&&` / `||`。
+- **Shell**：Windows PowerShell 5.1+；复杂命令落 `.ps1` / `.py`；`curl.exe`、`Select-String`，禁用 `&&` / `||` / `;` 串联。
 - **流量**：XHR / WS / 请求响应留痕；finding 必须绑定 baseline 与 proof 两条流量，或可复现的命令输出。
 - **证据仓**：截图、HTML、JSON、脚本、日志；证据脱敏，凭据不抄进上下文。
 
@@ -164,15 +164,15 @@ worker 的目标是“拿到可复现的控制权证据”，不是“把清单�
 
 ---
 
-## 10. 失效模式与 OPSEC
+## 10. 作业风险与 OPSEC
 
-| 失效模式 | 表现 | 内核对策 |
+| 风险 | 表现 | 内核对策 |
 | --- | --- | --- |
 | 扫描器化 | 只跑清单，不形成攻击链 | 按攻击价值排序；ACD / 合成率考核 |
 | 证据缺失 | “可能存在”直接报 finding | Finding Gate 四问；baseline + proof |
 | 脚本冲突 | 多 worker 共用一个脚本 / 端口 | 独立脚本、独立临时目录、端口分配 |
 | 提前收尾 | 有未消费槽位却结束 | 未消费槽位不得收尾；第四档例外 |
-| 环境漂移 | 提示词说 PowerShell，工具描述说 Git Bash | 统一 shell 描述；技能与提示词同源 |
+| 环境漂移 | 提示词与工具描述的 shell 口径不一致 | 统一 shell 描述；技能与提示词同源 |
 | 越界 | 打到未授权资产 | scope-check + allow/deny；证据脱敏 |
 
 红队攻击与渗透测试只在**已获授权**的目标上进行。发现凭据、PII、令牌时先脱敏，再写证据；不把真实密钥抄进对话或报告正文。

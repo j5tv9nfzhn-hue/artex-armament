@@ -15,18 +15,25 @@ CONFIG_FILE = os.path.join(APP_DIR, "config.json")
 EXAMPLE_FILE = os.path.join(APP_DIR, "config.example.json")
 
 DEFAULTS: Dict[str, Any] = {
-    "engine": "chrome",
+    "engine": "patchright",
     # connect_mode: launch = 自己起 Chrome（每次独立临时 profile）；attach = 连到外部已启动的
     # 真实 Chrome（--remote-debugging-port），profile 里有人工登录态与 cf_clearance。
     "connect_mode": "auto",
     "debug_addr": "127.0.0.1:9222",
     "challenge_wait_s": 20,
     "challenge_settle_s": 8,
-    "extension_ports": [47821, 47822, 47823, 47824],
-    # 扩展桥永远先监听这 4 个默认端口（扩展硬编码），配置里的端口只作追加。
-    # 自动拉起 Chrome 默认关：桥不通时应该明确报「扩展未连接」，而不是悄悄新开一个浏览器。
-    "extension_auto_launch": False,
-    "extension_wait_s": 8,
+    # 槽位：一槽位 = 一浏览器进程 = 一 profile = 一 IP。
+    # 槽位键 = (task, identity)；profile 默认按 identity 跨任务复用（profiles/_shared/<identity>/chrome-profile/），
+    # slot_profile_reuse=false 时退回 profiles/<task>/<identity>/chrome-profile/。
+    "slot_task": "",
+    "slot_identity": "",
+    "slot_idle_s": 900,
+    "slot_start_s": 25,
+    "slot_call_timeout_s": 180,
+    # 同 identity 的 profile 跨任务复用；启动时可用 slot_health_url 做一次只读登录态检查。
+    "slot_profile_reuse": True,
+    "slot_health_url": "",
+    "slot_health_timeout_s": 10,
     # 后台标签页也按「可见且聚焦」跑（rAF 不停、输入不被节流），但不抢用户前台。
     "focus_emulation": True,
     "keep_awake": True,
@@ -131,9 +138,21 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
     if cfg["connect_mode"] not in ("launch", "attach", "auto"):
         cfg["connect_mode"] = "launch"
     cfg["debug_addr"] = str(cfg.get("debug_addr") or "127.0.0.1:9222").strip()
-    cfg["engine"] = str(cfg.get("engine") or "chrome").strip().lower()
-    if cfg["engine"] not in ("chrome", "protocol", "hybrid", "extension", "cdp", "patchright"):
-        cfg["engine"] = "chrome"
+    cfg["engine"] = str(cfg.get("engine") or "patchright").strip().lower()
+    if cfg["engine"] not in ("chrome", "protocol", "hybrid", "cdp", "patchright"):
+        cfg["engine"] = "patchright"
+    cfg["slot_task"] = str(cfg.get("slot_task") or "").strip()
+    cfg["slot_identity"] = str(cfg.get("slot_identity") or "").strip()
+    cfg["slot_idle_s"] = _as_int(cfg.get("slot_idle_s"), 900)
+    cfg["slot_start_s"] = _as_int(cfg.get("slot_start_s"), 25)
+    cfg["slot_call_timeout_s"] = _as_int(cfg.get("slot_call_timeout_s"), 180)
+    reuse = cfg.get("slot_profile_reuse", True)
+    if isinstance(reuse, str):
+        cfg["slot_profile_reuse"] = reuse.strip().lower() not in ("0", "false", "no", "off", "")
+    else:
+        cfg["slot_profile_reuse"] = bool(reuse)
+    cfg["slot_health_url"] = str(cfg.get("slot_health_url") or "").strip()
+    cfg["slot_health_timeout_s"] = _as_int(cfg.get("slot_health_timeout_s"), 10)
     return cfg
 
 

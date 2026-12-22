@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+import uuid
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
@@ -94,9 +95,12 @@ def slug(text: str, maxlen: int = 48) -> str:
     return (cleaned[:maxlen] or "x").rstrip("._-") or "x"
 
 
-def evidence_name(prefix: str, url: str = "") -> str:
+def evidence_name(prefix: str, url: str = "", suffix: str = ".json") -> str:
     host = host_of(url) or "local"
-    return f"{time.strftime('%Y%m%d-%H%M%S')}_{slug(prefix)}_{host}_{sha16(prefix + host)}.json"
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    digest = sha16(f"{prefix}|{url or ''}")
+    unique = uuid.uuid4().hex[:8]
+    return f"{stamp}_{slug(prefix)}_{host}_{digest}_{unique}{suffix}"
 
 
 def write_json(dirpath: str, filename: str, payload: Any) -> str:
@@ -126,6 +130,29 @@ def coerce_locator(ref: Any) -> str:
     if re.match(r"^[#.\[]", raw):
         return "css:" + raw
     return raw
+
+
+def find_matches(snapshot_text: str, text: str = "", regex: str = "",
+                 flags: str = "i") -> Dict[str, Any]:
+    """在快照行里按文本/正则过滤，并把每行开头的 ref 单独提出来。"""
+    lines = str(snapshot_text or "").splitlines()
+    hits: List[str] = []
+    if regex:
+        pattern = re.compile(regex, re.I if "i" in str(flags).lower() else 0)
+        hits = [line for line in lines if pattern.search(line)]
+    elif text:
+        needle = str(text).lower()
+        hits = [line for line in lines if needle in line.lower()]
+    else:
+        raise ValueError("text 与 regex 至少给一个")
+    refs: List[str] = []
+    matches: List[Dict[str, str]] = []
+    for line in hits[:60]:
+        matched = re.match(r"^\[([^\]]+)\]", line)
+        ref = matched.group(1) if matched else ""
+        refs.append(ref)
+        matches.append({"ref": ref, "line": line})
+    return {"matched": len(hits), "refs": refs, "matches": matches, "lines": hits[:60]}
 
 
 def parse_kv_pairs(items: Any, keys: Tuple[str, str] = ("name", "value")) -> Dict[str, str]:

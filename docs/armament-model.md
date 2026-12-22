@@ -93,7 +93,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里
 - 技能正文是最高优先级指令，第三方内容会改写 agent 行为（绕过 guard、诱导越界）
 
-本包的取舍：**只保留 12 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，正文 2.1–13.3 KB，描述 ≤ 223 字符。
+本包的取舍：**只保留 12 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，正文 2.3–15.8 KB，描述 ≤ 232 字符。
 
 ## 五、三层结构
 
@@ -103,3 +103,18 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 合成层（串成什么） synthesis/*       → 拉 ACD
 配套              prompts/ + db/    → 让"槽位"真的被写下来、被用来决定收尾
 ```
+
+## 六、盲打增补约定（N1–N10）
+
+- **分类先行（N1）**：首条 fact 为 `[分类:<类别>]` + 依据；分类落库后再派后续 intent；模板按类别分支。
+- **证据双轨（N2）**：fact detail 前缀 `[C级]`（可复现命令 / 请求 / 响应 / 截图）/ `[W级]`（仅观测推断）；`report_finding` 至少一条 C 级证据，否则标「待复现」。
+- **压缩前落库（N3）**：收到 compaction 信号或单环工具调用超过 12 次，先 `record_fact` + `[交接]` 再继续；compaction 前 60 秒内必须有 fact。
+- **假设登记（N4）**：`[假设:<内容>]` 必带依据 / 最便宜验证方法 / 若成立影响；验证后回填 `→已证实` / `→已排除`。
+- **面优先级（N5）**：`[面:<url>|score=<n>]`（认证暴露面 / 数据敏感度 / 可利用性 / 观测成本，0–10）。
+- **发现类激活（N6）**：hidden-surface 激活条件覆盖 `/graphql`、`*.js.map`、`/swagger`、`/openapi.json`、`/v3/api-docs`、robots/sitemap 差集、`.git`、`.env`。
+- **凭据可用性判定（N7）**：只读存活 + 权限范围；回填 `[凭据:<类型>|存活=<是/否>|权限=<范围>]`。
+- **报告排序去重（N8）**：按 TTW-C 排序、同根因去重、每条附 evidence 路径与最小复现步骤；W 级单独成节标「待复现」。
+- **静态门禁（N9）**：`python scripts/check_all.py` 一条命令跑完 pytest / verify / 关键词 / audit SQL / 生成物哈希 / 冲突预检；全绿才算静态完工。
+- **profile 复用（N10）**：同 identity 跨任务复用 `profiles/_shared/<identity>/chrome-profile/`；启动只读登录态健康检查；`browser_status` 回显登录态复用 / 重新登录 + 原因。
+
+对应测量查询见 `db/audit-queries.sql`（注释标「对应 Nx / Gx / Px」）。

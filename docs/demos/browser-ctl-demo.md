@@ -1,6 +1,6 @@
 # browser-ctl 详细说明与示例
 
-本文说明 `browser-ctl` 的架构、安装、三引擎与常用调用，并用虚构目标 `target.test` 给出可复制的示例。
+本文说明 `browser-ctl` 的架构、安装、槽位与五引擎、常用调用，并用虚构目标 `target.test` 给出可复制的示例。
 
 > 示例域名为保留测试域，不对应任何真实资产。
 
@@ -8,12 +8,13 @@
 
 ## 1. 设计目标
 
-| 旧版问题 | browser-ctl 的做法 |
+| 目标 | browser-ctl 的做法 |
 |---|---|
-| 需要下载 chromium，本机缓存空壳 → `context canceled` | DrissionPage 驱动**本机已装 Chrome/Edge**，零下载 |
-| 依赖 `npx` / 全局 npm 包，模块缺失 → `MODULE_NOT_FOUND` | 自研 `mcp_server.py`（stdio JSON-RPC），**不依赖 Node** |
-| 抓包依赖宿主注入 `--proxy-server` | 引擎内建 CDP 网络留痕，另可配捕获代理 |
-| 无协议复放，每条请求都开浏览器 | curl_cffi TLS 指纹降级 + storage_state 复用 |
+| 不下载 Chromium | patchright / DrissionPage 驱动**本机已装 Chrome/Edge**，零下载 |
+| 不依赖 Node | 自研 `mcp_server.py`（stdio JSON-RPC），**不依赖 Node** |
+| 抓包不依赖宿主注入代理 | 引擎内建网络留痕（CDP / Playwright 事件），另可配捕获代理 |
+| 多进程共用浏览器 | 槽位守护进程：一槽位 = 一进程 = 一 profile = 一 IP，多进程共用 |
+| 协议复放 | curl_cffi TLS 指纹降级 + storage_state 复用 |
 
 ---
 
@@ -23,8 +24,15 @@
 config.example.json → config.json（已 .gitignore）
         ↓
 mcp_server.py（stdio JSON-RPC）
+        ├── slot_client.py       ← 槽位客户端：懒启动 + HTTP JSON-RPC + token 公告文件
+        ├── slot_daemon.py       ← 槽位守护进程：一槽位一浏览器进程，空闲 TTL 回收
+        ├── slot.py              ← 槽位键 / profile 目录 / 端口段 / 锁
+        ├── engines/patchright.py← 默认引擎（Playwright 事件抓包 + console + live_view）
+        ├── engines/cdp.py       ← 零依赖 CDP 引擎（Network 抓包 + live_view）
         ├── engines/chrome.py    ← DrissionPage 动作实现体
         ├── engines/protocol.py  ← curl_cffi 协议复放
+        ├── engines/capabilities.py ← 能力声明（每个引擎支持哪些工具）
+        ├── live_view.py         ← screencast → 本地 MJPEG HTTP
         ├── browser_session.py   ← Chrome 启停 / 线程本地 / 屏外守护 / 失败熔断
         ├── page_snapshot.py     ← DOM 快照 + ref 表
         ├── net_capture.py       ← 留痕缓存 + evidence 落盘
@@ -41,7 +49,7 @@ mcp_server.py（stdio JSON-RPC）
 cd browser-ctl
 python -m pip install -r requirements.txt
 Copy-Item config.example.json config.json
-python -m pytest tests -q               # 80 个纯逻辑单测，不触浏览器不触网
+python -m pytest tests -q               # 246 个纯逻辑单测，不触浏览器不触网
 python cmd/probe.py                     # 9 步端到端自检，离线
 ```
 
@@ -61,15 +69,24 @@ python cmd/probe.py                     # 9 步端到端自检，离线
 
 ---
 
-## 4. 三引擎
+## 4. 槽位与五引擎
+
+**槽位**：一槽位 = 一浏览器进程 = 一 profile = 一 IP。槽位键 `(task, identity)`，profile 默认落 `profiles/_shared/<identity>/chrome-profile/`（同 identity 跨任务复用；`slot_profile_reuse=false` 时退回 `profiles/<task>/<identity>/chrome-profile/`）；同槽位内多个 `mcp_server` 经本地 HTTP JSON-RPC（端口段 `47830 + 200`）共用同一浏览器，同槽位只允许一个守护进程，首次调用才懒启动，空闲 `slot_idle_s` 自动回收。
+
+```json
+{"name": "browser_slot", "arguments": {"action": "list"}}
+{"name": "browser_slot", "arguments": {"action": "use", "task": "signup", "identity": "A"}}
+```
 
 | 引擎 | 使用场景 | 说明 |
 |---|---|---|
-| `chrome` | JS 渲染、SPA、Cloudflare、真实交互 | 有 DOM 快照与 ref 表 |
+| `patchright`（默认） | JS 渲染、SPA、Cloudflare、真实交互 | 打过补丁的 Playwright，`channel=chrome` 复用系统 Chrome；抓包 / console / live_view 全支持 |
+| `cdp` | 零依赖兜底 | 标准库手写 WebSocket + CDP，只发 `Runtime.evaluate`；刻意不支持 console |
+| `chrome` | attach 外部调试端口 | DrissionPage 驱动本机 Chrome，有 DOM 快照与 ref 表 |
 | `protocol` | 纯 API 探测、越权矩阵、参数枚举 | curl_cffi，**不执行 JS，无快照** |
-| `hybrid` | 不确定是否受控 | 先协议，命中 403/429/503 或 CF 标记自动切 chrome，返回 `fallback_reason` |
+| `hybrid` | 不确定是否受控 | 先协议，命中 403/429/503 或 CF 标记自动切浏览器，返回 `fallback_reason` |
 
-单次调用可覆盖：`{"engine": "protocol"}` / `{"engine": "chrome"}`。
+单次调用可覆盖：`{"engine": "protocol"}` / `{"engine": "patchright"}`。每个引擎在 `browser_status.capabilities` 里声明能力，缺能力时工具直接回 `capability` 错误。
 
 TLS 指纹降级链（`protocol_http.IMPERSONATE_CHAIN`）：
 
@@ -89,18 +106,18 @@ chrome142 → chrome → chrome136 → chrome133a → safari18_0 → edge101
 {"name": "browser_navigate", "arguments": {"url": "https://target.test/login"}}
 ```
 
-返回带 `[N]` 序号的 DOM 快照。随后：
+返回带 `[rN]` 序号（chrome 引擎为 `[N]`）的 DOM 快照。随后：
 
 ```json
-{"name": "browser_type", "arguments": {"ref": "3", "text": "user@example.test"}}
-{"name": "browser_type", "arguments": {"ref": "4", "text": "P@ssw0rd", "submit": false}}
-{"name": "browser_click", "arguments": {"ref": "6"}}
+{"name": "browser_type", "arguments": {"ref": "r2", "text": "user@example.test"}}
+{"name": "browser_type", "arguments": {"ref": "r3", "text": "P@ssw0rd", "submit": false}}
+{"name": "browser_click", "arguments": {"ref": "r5"}}
 ```
 
 被遮挡/自绘控件点不动时：
 
 ```json
-{"name": "browser_click", "arguments": {"ref": "6", "element_is_tricky": true}}
+{"name": "browser_click", "arguments": {"ref": "r5", "element_is_tricky": true}}
 ```
 
 ### 5.2 看页面真实接口
@@ -142,7 +159,7 @@ chrome142 → chrome → chrome136 → chrome133a → safari18_0 → edge101
 ### 5.5 截图 / 控制台 / HTML
 
 ```json
-{"name": "browser_take_screenshot", "arguments": {"name": "panel"}}
+{"name": "browser_take_screenshot", "arguments": {"filename": "panel"}}
 {"name": "browser_console_messages", "arguments": {}}
 {"name": "browser_html", "arguments": {"as_text": true}}
 ```
@@ -172,7 +189,7 @@ chrome142 → chrome → chrome136 → chrome133a → safari18_0 → edge101
 - 屏外窗口 + `--disable-backgrounding-occluded-windows` 等反节流 flag，截图不卡；
 - `unique_profile=true` 每次独立临时 profile，不碰日常 Chrome 数据；
 - `browser_close` / 进程退出时 `atexit` 关闭并删除临时 profile；
-- `browser_status` / `browser_connectivity` 自检，不再是 `context canceled`。
+- `browser_status` / `browser_connectivity` 自检，启动前先确认 Chrome / 依赖 / 代理状态。
 
 ---
 
@@ -183,8 +200,10 @@ chrome142 → chrome → chrome136 → chrome133a → safari18_0 → edge101
 | `找不到元素 ref=N` | 页面已跳转/重渲染，重新 `browser_snapshot` |
 | 截图超时 `Page.captureScreenshot` | 窗口被最小化/隐藏，确认 `offscreen_minimize` / `offscreen_hide` 为 `false` |
 | `浏览器已连续启动失败 N 次，熔断中` | 先 `browser_connectivity`，查 chrome/deps/proxy |
-| 协议模式没有快照 | `protocol/hybrid` 不执行 JS，需要渲染传 `{"engine":"chrome"}` |
+| 协议模式没有快照 | `protocol/hybrid` 不执行 JS，需要渲染传 `{"engine":"patchright"}` |
 | 留痕为 0 | 抓包按标签页；换 tab 后先 `browser_capture_start` |
+| `browser_console_messages` 报 `capability` | 当前引擎是 `cdp`（刻意不发 `Runtime.enable`），换 `patchright` |
+| `槽位启动超时` | 看 `profiles/<task>/<identity>/` 残留锁；`browser_slot list` 查端口占用 |
 | 上传文件没反应 | `browser_file_upload {paths:[...], ref:"<按钮>"}`，先声明路径再点触发元素 |
 | storage 没写进去 | localStorage 仅同源可写，看返回 `notes` |
 

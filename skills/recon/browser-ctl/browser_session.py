@@ -20,8 +20,16 @@ import time
 import uuid
 from typing import Callable, Dict, List, Optional, Tuple
 
-import psutil
-from DrissionPage import Chromium, ChromiumOptions
+try:
+    import psutil
+except ImportError:  # 只装 patchright 的机器没有 psutil 也能启动 MCP
+    psutil = None
+
+
+def _drission():
+    from DrissionPage import Chromium, ChromiumOptions
+
+    return Chromium, ChromiumOptions
 
 if os.name == "nt":
     import ctypes
@@ -228,11 +236,23 @@ def _free_local_port() -> int:
 
 
 def _profile_dir(unique: bool = True) -> str:
-    """独立 profile：优先配置项，其次临时目录（pid-线程-随机）。
+    """独立 profile：槽位注入 > 配置项 > 临时目录（pid-线程-随机）。
 
+    槽位守护进程通过 engines.profile_override() 注入 profiles/_shared/<identity>/chrome-profile/
+    （或 slot_profile_reuse=false 时的 profiles/<task>/<identity>/chrome-profile/），
+    此时不再按 pid/线程分目录，保证同槽位复用、不同槽位隔离。
     unique=False 时使用稳定的 profile 目录，让 cookie / cf_clearance / 登录态
     能跨启动复用；这更接近桌面内置浏览器的真实访客状态。
     """
+    try:
+        import engines
+
+        override = engines.profile_override()
+    except Exception:  # noqa: BLE001
+        override = ""
+    if override:
+        os.makedirs(override, exist_ok=True)
+        return override
     base = str(cfg().get("profile_dir") or "").strip()
     if unique:
         if base:
@@ -285,6 +305,7 @@ def attach_browser(addr: Optional[str] = None) -> Tuple[object, object]:
             f"python cmd/open_debug_chrome.py 启动有头 Chrome（Chrome 136+ 必须带 --user-data-dir）"
         ) from exc
 
+    Chromium, _ = _drission()
     browser_obj = Chromium(target)
     tabs = browser_obj.get_tabs()
     page_obj = tabs[-1] if tabs else browser_obj.new_tab()
@@ -343,6 +364,7 @@ def create_browser_options(unique_profile: Optional[bool] = None) -> ChromiumOpt
     """
     if unique_profile is None:
         unique_profile = bool(cfg().get("unique_profile", True))
+    _, ChromiumOptions = _drission()
     options = ChromiumOptions()
     options.set_timeouts(base=int(cfg().get("timeout_base", 10) or 10),
                          page_load=int(cfg().get("timeout_page_load", 30) or 30),
@@ -415,8 +437,8 @@ def create_browser_options(unique_profile: Optional[bool] = None) -> ChromiumOpt
 
 
 def _process_tree(root_pid: int) -> set:
-    if root_pid <= 0:
-        return set()
+    if root_pid <= 0 or psutil is None:
+        return {root_pid} if root_pid > 0 else set()
     try:
         root = psutil.Process(root_pid)
         return {root_pid, *(c.pid for c in root.children(recursive=True))}
@@ -425,6 +447,8 @@ def _process_tree(root_pid: int) -> set:
 
 
 def _set_idle_priority(pids: set) -> int:
+    if psutil is None:
+        return 0
     changed = 0
     for pid in pids:
         try:
@@ -518,11 +542,12 @@ def _start_guard(browser_obj) -> None:
 
     def _guard():
         while not stop_event.wait(2.0):
-            try:
-                if not psutil.Process(root_pid).is_running():
+            if psutil is not None:
+                try:
+                    if not psutil.Process(root_pid).is_running():
+                        break
+                except (psutil.Error, OSError):
                     break
-            except (psutil.Error, OSError):
-                break
             try:
                 _apply()
             except Exception:  # noqa: BLE001
@@ -553,6 +578,7 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
     for attempt in range(1, attempts + 1):
         browser_obj = None
         try:
+            Chromium, _ = _drission()
             browser_obj = Chromium(create_browser_options())
             tabs = browser_obj.get_tabs()
             page_obj = tabs[-1] if tabs else browser_obj.new_tab()
@@ -574,7 +600,8 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
             try:
                 cur = active_browser() or browser_obj
                 if cur is not None:
-                    cur.quit(del_data=bool(cfg().get("unique_profile", True)))
+                    cur.quit(del_data=False if _slot_profile_active()
+                             else bool(cfg().get("unique_profile", True)))
             except Exception:  # noqa: BLE001
                 pass
             set_browser_session(None, None)
@@ -584,10 +611,20 @@ def start_browser(attempts: int = 4) -> Tuple[object, object]:
     raise RuntimeError(f"浏览器启动失败（已试 {attempts} 次）：{last_exc}")
 
 
+def _slot_profile_active() -> bool:
+    """槽位守护进程注入的 profile 是跨任务复用的持久目录，任何路径都不能删。"""
+    try:
+        import engines
+
+        return bool(engines.profile_override())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def stop_browser(del_data: Optional[bool] = None) -> None:
     if del_data is None:
-        # 持久 profile 默认保留；临时 profile 才随进程删除。
-        del_data = bool(cfg().get("unique_profile", True))
+        # 持久 profile 默认保留；临时 profile 才随进程删除；槽位 profile 永不删除。
+        del_data = False if _slot_profile_active() else bool(cfg().get("unique_profile", True))
     _stop_guard()
     attached = bool(getattr(_tls, "attached", False) or _SESSION.get("attached"))
     current = active_browser()
@@ -684,7 +721,7 @@ def runtime_info() -> Dict:
         "profile_dir": getattr(_tls, "profile_dir", ""),
         "debug_port": getattr(_tls, "debug_port", 0),
         "start_fail_streak": get_start_fail_streak(),
-        "engine": cfg().get("engine", "chrome"),
+        "engine": cfg().get("engine", "patchright"),
         "idle_close_s": idle_close_s(),
         "idle_for_s": round(idle_for(), 1),
         "headless": bool(cfg().get("headless")),

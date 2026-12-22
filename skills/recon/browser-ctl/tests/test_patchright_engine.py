@@ -165,6 +165,7 @@ class FakeContext:
 @pytest.fixture()
 def fake(monkeypatch):
     ctx = FakeContext()
+    pr._FOCUS_APPLIED.clear()
     pr._STATE.update({"ctx": ctx, "pw": None, "profile": "C:/tmp/pr", "pages": {},
                       "cdp": {}, "current": ""})
     monkeypatch.setattr(pr, "_cfg", lambda: {"challenge_settle_s": 0, "timeout_page_load": 1,
@@ -184,6 +185,72 @@ def test_navigate_uses_goto_and_settles(fake):
     out = pr.navigate("https://example.com/login", snapshot=False)
     assert out["url"] == "https://example.com/login"
     assert out["challenge"]["grade"] == "none"
+
+
+def test_navigate_blocks_block_hosts(fake, monkeypatch):
+    monkeypatch.setattr(pr, "_cfg", lambda: {"block_hosts": ["blocked.test"],
+                                             "challenge_settle_s": 0,
+                                             "timeout_page_load": 1})
+    with pytest.raises(RuntimeError, match="block_hosts"):
+        pr.navigate("https://blocked.test/", snapshot=False)
+
+
+def test_ensure_attaches_external_chrome(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    class FakeBrowser:
+        def __init__(self, ctx):
+            self.contexts = [ctx]
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeChromium:
+        def __init__(self, browser):
+            self.browser = browser
+
+        def connect_over_cdp(self, url, timeout=0):
+            return self.browser
+
+    class FakePW:
+        def __init__(self, browser):
+            self.chromium = FakeChromium(browser)
+            self.stopped = False
+
+        def start(self):
+            return self
+
+        def stop(self):
+            self.stopped = True
+
+    ctx = FakeContext()
+    browser = FakeBrowser(ctx)
+    pw = FakePW(browser)
+    fake_mod = types.ModuleType("patchright.sync_api")
+    fake_mod.sync_playwright = lambda: pw
+    monkeypatch.setitem(sys.modules, "patchright.sync_api", fake_mod)
+    monkeypatch.setattr(pr, "_cfg", lambda: {"connect_mode": "attach",
+                                             "debug_addr": "127.0.0.1:9222"})
+    monkeypatch.setattr(pr, "_profile", lambda: str(tmp_path))
+    pr._STATE.update({"pw": None, "browser": None, "ctx": None, "attached": False})
+    try:
+        out = pr._ensure()
+        assert out is ctx
+        assert pr._STATE["attached"] is True
+        assert pr._STATE["browser"] is browser
+    finally:
+        pr._STATE.update({"pw": None, "browser": None, "ctx": None, "attached": False})
+
+
+def test_focus_emulation_applies_cdp(fake):
+    page = fake.pages[0]
+    pr._page()
+    session = pr._STATE["cdp"][str(id(page))]
+    methods = [call[0] for call in session.calls]
+    assert "Emulation.setFocusEmulationEnabled" in methods
+    assert "Page.setWebLifecycleState" in methods
 
 
 def test_snapshot_returns_refs(fake):
@@ -223,6 +290,16 @@ def test_tabs_list_and_new(fake):
     assert out["created"] and out["url"] == "https://example.com/x"
 
 
-def test_unsupported_returns_error():
-    assert "error" in pr.live_view("start")
-    assert "note" in pr.requests_list()
+def test_capture_and_console_are_available(fake):
+    """抓包/console/live_view 已迁移到 patchright，不再是空返回。"""
+    listed = pr.requests_list()
+    assert listed["count"] == 0 and "table" in listed
+    assert pr.console_messages()["count"] == 0
+    assert pr.live_view("status")["live"]["running"] is False
+
+
+def test_capabilities_cover_browser_surface():
+    from engines import capabilities
+
+    assert pr.CAPABILITIES == capabilities.BROWSER_ALL
+    assert pr.supports("network") and pr.supports("console") and pr.supports("live_view")

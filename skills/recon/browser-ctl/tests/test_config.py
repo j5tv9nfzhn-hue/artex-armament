@@ -27,7 +27,7 @@ def test_int_coercion_survives_string_and_junk():
         cfg = original(path)
         assert cfg["local_port"] == 9455
         assert cfg["body_limit"] == 20000  # 脏值回落默认
-        assert cfg["engine"] == "chrome"    # 非法引擎回落
+        assert cfg["engine"] == "patchright"  # 非法引擎回落默认
     finally:
         os.remove(path)
 
@@ -49,6 +49,41 @@ def test_resolve_dir_creates_and_honours_absolute(tmp_path, monkeypatch):
     fallback = config.resolve_dir({}, "evidence_dir", "evidence_fallback")
     assert fallback == str(tmp_path / "evidence_fallback")
     assert os.path.isdir(fallback)
+
+
+def test_slot_defaults_are_present():
+    """槽位是这一版的核心：默认值必须在，且 identity 留空（由环境变量/工具决定）。"""
+    cfg = config.load_config(os.devnull)
+    assert cfg["slot_idle_s"] == 900
+    assert cfg["slot_start_s"] == 25
+    assert cfg["slot_call_timeout_s"] == 180
+    assert cfg["slot_task"] == "" and cfg["slot_identity"] == ""
+    assert cfg["slot_profile_reuse"] is True
+    assert cfg["slot_health_url"] == ""
+    assert cfg["slot_health_timeout_s"] == 10
+    assert cfg["engine"] == "patchright"
+
+
+def test_extension_keys_are_gone():
+    """扩展路线已下线：配置里不该再有 extension_* 键。"""
+    cfg = config.load_config(os.devnull)
+    assert not [key for key in cfg if str(key).startswith("extension_")]
+
+
+def test_connectivity_checks_patchright(monkeypatch):
+    import connectivity
+
+    real_import = __import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "patchright":
+            raise ImportError("missing patchright")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(connectivity, "__import__", fake_import, raising=False)
+    name, ok, detail = connectivity.check_deps({})
+    assert name == "deps" and ok is False
+    assert "patchright" in detail
 
 
 def test_capture_types_include_document_by_default():

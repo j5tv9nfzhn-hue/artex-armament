@@ -86,6 +86,13 @@ def test_evidence_name_is_filename_safe():
     assert name.endswith(".json")
 
 
+def test_evidence_name_does_not_collide_within_same_second():
+    first = common.evidence_name("http", "https://a.test/api")
+    second = common.evidence_name("http", "https://a.test/api")
+    assert first != second
+    assert first.endswith(".json") and second.endswith(".json")
+
+
 def test_sha16_is_stable_and_short():
     assert common.sha16({"a": 1, "b": 2}) == common.sha16({"b": 2, "a": 1})
     assert len(common.sha16("abc")) == 16

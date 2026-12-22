@@ -87,6 +87,66 @@ def test_navigate_uses_page_navigate_and_settles(fake):
     assert out["challenge"]["grade"] == "none"
 
 
+def test_navigate_capture_enables_network_before_navigation(fake):
+    cdp.navigate("https://example.com/", snapshot=False, capture=True)
+    methods = [c[0] for c in fake.calls]
+    assert "Network.enable" in methods
+    assert methods.index("Network.enable") < methods.index("Page.navigate")
+
+
+def test_navigate_blocks_block_hosts(fake, monkeypatch):
+    monkeypatch.setattr(cdp, "_cfg", lambda: {"block_hosts": ["blocked.test"],
+                                              "challenge_settle_s": 0,
+                                              "timeout_page_load": 1})
+    with pytest.raises(RuntimeError, match="block_hosts"):
+        cdp.navigate("https://blocked.test/", snapshot=False)
+
+
+def test_ensure_attaches_external_chrome(tmp_path, monkeypatch):
+    monkeypatch.setattr(cdp, "_cfg", lambda: {"connect_mode": "attach",
+                                              "debug_addr": "127.0.0.1:9222"})
+    monkeypatch.setattr(cdp, "_profile", lambda: str(tmp_path))
+    monkeypatch.setattr(cdp.C, "debug_ws",
+                        lambda addr: ("127.0.0.1", 9222, "/devtools/browser/x"))
+
+    class FakeWS:
+        def close(self):
+            pass
+
+    class FakeCDP:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cdp.C, "WS", lambda *a, **k: FakeWS())
+    monkeypatch.setattr(cdp.C, "CDP", lambda ws: FakeCDP())
+    cdp._STATE.update({"cdp": None, "proc": None, "attached": False})
+    try:
+        out = cdp._ensure()
+        assert out is cdp._STATE["cdp"]
+        assert cdp._STATE["attached"] is True and cdp._STATE["proc"] is None
+    finally:
+        cdp._STATE.update({"cdp": None, "proc": None, "attached": False})
+
+
+def test_ensure_attach_failure_is_readable(tmp_path, monkeypatch):
+    monkeypatch.setattr(cdp, "_cfg", lambda: {"connect_mode": "attach",
+                                              "debug_addr": "127.0.0.1:9222"})
+    monkeypatch.setattr(cdp, "_profile", lambda: str(tmp_path))
+    monkeypatch.setattr(cdp.C, "debug_ws",
+                        lambda addr: (_ for _ in ()).throw(OSError("connection refused")))
+    with pytest.raises(RuntimeError, match="attach 失败"):
+        cdp._ensure()
+
+
+def test_attach_applies_block_hosts_and_focus_config(fake, monkeypatch):
+    monkeypatch.setattr(cdp, "_cfg", lambda: {"block_hosts": ["blocked.test"],
+                                              "focus_emulation": False})
+    cdp._attach("t1")
+    methods = [c[0] for c in fake.calls]
+    assert "Network.setBlockedURLs" in methods
+    assert "Emulation.setFocusEmulationEnabled" not in methods
+
+
 def test_click_dispatches_real_mouse_events(fake):
     out = cdp.click("r0", snapshot_after=False)
     methods = [c[0] for c in fake.calls]
@@ -128,7 +188,22 @@ def test_tabs_new_and_list(fake):
     assert out["created"] and out["activated"] is False
 
 
-def test_unsupported_method_returns_error_not_attributeerror():
-    out = cdp.live_view("start")
-    assert "error" in out and "live_view" in out["error"]
-    assert "error" in cdp.upload(["a.txt"])
+def test_console_stays_unsupported_by_design():
+    """cdp 刻意不发 Runtime.enable：console 明确不支持，而不是空返回。"""
+    out = cdp.console_messages()
+    assert out["capability"] == "console" and out["supported"] is False
+    assert "patchright" in out["hint"]
+
+
+def test_unknown_method_returns_error_not_attributeerror():
+    out = cdp.__getattr__("no_such_method")()
+    assert "error" in out and "no_such_method" in out["error"]
+
+
+def test_capabilities_declare_no_console():
+    from engines import capabilities
+
+    assert capabilities.CONSOLE not in cdp.CAPABILITIES
+    assert capabilities.NETWORK in cdp.CAPABILITIES
+    assert capabilities.LIVE_VIEW in cdp.CAPABILITIES
+    assert cdp.supports("network") and not cdp.supports("console")

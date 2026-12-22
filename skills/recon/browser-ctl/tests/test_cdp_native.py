@@ -70,3 +70,41 @@ def test_find_chrome_prefers_existing_path(monkeypatch):
     m = _load()
     monkeypatch.setenv("CHROME_PATH", os.path.abspath(__file__))
     assert m.find_chrome() == os.path.abspath(__file__)
+
+
+def test_cdp_native_outputs_full_token(monkeypatch, capsys):
+    import importlib.util
+    import pathlib
+    import sys
+
+    path = pathlib.Path(__file__).resolve().parents[1] / "cmd" / "cdp_native.py"
+    spec = importlib.util.spec_from_file_location("artex_cdp_native", path)
+    cdp_native = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cdp_native)
+
+    class FakeProc:
+        def terminate(self):
+            pass
+
+    class FakeWS:
+        def close(self):
+            pass
+
+    class FakeCDP:
+        def eval(self, expression, session):
+            return "Example"
+
+    monkeypatch.setattr(cdp_native.C, "launch_chrome",
+                        lambda *a, **k: (FakeProc(), 9333, "/devtools/browser/x"))
+    monkeypatch.setattr(cdp_native.C, "WS", lambda *a, **k: FakeWS())
+    monkeypatch.setattr(cdp_native.C, "CDP", lambda ws: FakeCDP())
+    monkeypatch.setattr(cdp_native.C, "attach", lambda cdp: "s1")
+    monkeypatch.setattr(cdp_native.C, "navigate", lambda *a, **k: None)
+    monkeypatch.setattr(cdp_native.C, "pass_turnstile",
+                        lambda *a, **k: {"ok": True, "token": "full-token-123",
+                                         "clicks": 1, "elapsed_s": 0.1})
+    monkeypatch.setattr(sys, "argv", ["cdp_native.py", "--url", "https://a.test"])
+    assert cdp_native.main() == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["token"] == "full-token-123"
+    assert out["token_len"] == len("full-token-123")

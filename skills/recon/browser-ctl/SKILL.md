@@ -1,10 +1,10 @@
 ---
 name: browser-ctl
-description: 浏览器操作与流量留痕技能（本机 Chrome + DrissionPage 驱动，协议复放走 curl_cffi）。需要在真实浏览器里点页面、过 Cloudflare/JS 渲染、抓 XHR/WebSocket、导出并复用登录态跑批量请求时使用。涉及 browser_navigate / browser_snapshot / browser_network_requests / browser_http_batch 等工具时按本技能流程操作。
+description: 浏览器操作与流量留痕技能（本机 Chrome + patchright/cdp/chrome 引擎，协议复放走 curl_cffi）。需要在真实浏览器里点页面、过 Cloudflare/JS 渲染、抓 XHR/WebSocket、导出并复用登录态跑批量请求时使用。涉及 browser_navigate / browser_snapshot / browser_network_requests / browser_http_batch 等工具时按本技能流程操作。
 mcps: browser-ctl
 ---
 
-# 浏览器（本机 Chrome / DrissionPage + curl_cffi 协议复放）
+# 浏览器（本机 Chrome / patchright + cdp + curl_cffi 协议复放）
 
 本技能只描述**怎么用**。引擎实现、配置项、故障排查见同目录 [README.md](README.md)。
 
@@ -15,8 +15,8 @@ mcps: browser-ctl
 ## 边界（先读，违反即越界）
 
 - 只在**已授权**目标上用。`block_hosts` 只是防止 Google 遥测污染留痕，**不是**授权范围控制——范围由任务的 `task_scope` / `company_scope` 决定。
-- 每次会话结束调 `browser_close`：它会关掉 Chrome 并**删除临时 profile**，凭据不落盘（除你显式 `browser_storage_export`）。
-- 返回给你的 cookie / Authorization / Set-Cookie 值都是**缩略或脱敏**的。需要原值时用 `browser_network_request index=N`，全量体落 `evidence/`，把**文件路径**写进 fact，不要把密钥抄进上下文。
+- 每次会话结束调 `browser_close`：它会关掉 Chrome 并**删除临时 profile**；槽位 profile 保留不删除（槽位 profile 等同凭据，除你显式 `browser_storage_export` 外不要外传）。
+- 返回口径：detail 类（`browser_network_request` / `browser_http_request`）默认给原文并落 `evidence/`（复放要用），list 类（`browser_network_requests`）与 `browser_cookies` 默认脱敏；需要原文时显式 `reveal=true`。写进 fact / 报告正文时仍按 `scope-check` 脱敏，把**文件路径**写进 fact，不要把密钥抄进上下文。
 - 截图/HTML/JS 结果超过 `body_limit` 会自动落盘并回预览 + 路径，不要反复重取同一份大响应。
 
 ---
@@ -26,7 +26,7 @@ mcps: browser-ctl
 ```
 1. browser_status / browser_connectivity      ← 出问题时第一步，别盲目重试
 2. browser_navigate {url}                     ← 自动返回 DOM 快照（带 ref）+ 开始留痕
-3. 读快照里的 [N] 序号 → browser_click / browser_type / browser_select_option
+3. 读快照里的 [rN]（chrome 引擎是 [N]）→ browser_click / browser_type / browser_select_option
 4. browser_network_requests                   ← 看页面真打了哪些接口
 5. browser_network_request {index}            ← 取某条全量（超限自动落 evidence/）
 6. browser_storage_export                     ← 登录成功后导出会话
@@ -34,7 +34,7 @@ mcps: browser-ctl
 8. browser_close
 ```
 
-**ref 是一切交互的入口。** 每次导航、点击、提交后 ref 表都会重建；旧 ref 报「找不到元素」就重新 `browser_snapshot`，不要自己猜 CSS 选择器。
+**ref 是一切交互的入口。** 默认 patchright/cdp 快照给 `[r0]`、`[r1]`…，chrome 给 `[1]`、`[2]`…；数字写法在 patchright/cdp 上映射到 `r{N-1}`。每次导航、点击、提交后 ref 表都会重建；旧 ref 报「找不到元素」就重新 `browser_snapshot`，不要自己猜 CSS 选择器。
 
 ### 调用格式（ARTEX 特有，先看）
 
@@ -100,23 +100,24 @@ Turnstile 的硬约束：token **5 分钟有效、单次使用、IP/会话绑定
 | 场景 | 用什么 | 为什么 |
 |---|---|---|
 | 前端逆向、接口抓取、参数枚举、越权矩阵 | `browser_http_request` / `browser_http_batch` | curl_cffi 带 TLS 指纹降级（chrome142→chrome→chrome136→chrome133a→safari18_0→edge101），复用导出的 storage_state，快且不占浏览器 |
-| 页面有 JS 渲染 / SPA，协议拿不到 | `browser_navigate`（`engine=extension`） | 需要真实渲染与执行；走用户那台真实 Chrome，不另起实例 |
-| 有 Cloudflare 盾 / 人机挑战 / 登录态要复用 | **`engine=extension`（用户真实 Chrome + 扩展桥）** | 空 profile 无历史无 cookie，盾必拦；真实画像下 Turnstile 常直接不出现（实测 `grade=none`） |
-| 不确定 | 先把 `config.json` 的 `engine` 设 `extension` | 浏览器永远用真实那台；纯协议调用不受影响，随时可回 `browser_http_request` |
+| 页面有 JS 渲染 / SPA，协议拿不到 | `browser_navigate`（`engine=patchright` 或 `engine=cdp`） | 需要真实渲染与执行；patchright 过盾最稳，cdp 零依赖 |
+| 有 Cloudflare 盾 / 人机挑战 / 登录态要复用 | **`engine=patchright`（默认）** | 打过补丁的 Playwright：协议层修掉 `Runtime.enable` 泄漏与 `navigator.webdriver`；persistent profile 保留 cookie 与 `cf_clearance` |
+| 硬指纹判官 / patchright 连续失败 | 换槽位重来（新 profile + 新出口 IP） | 过盾靠「不变」：同 IP、同指纹、同会话；IP 脏了换引擎也没用 |
+| 不确定 | 保持默认 `patchright` | 浏览器引擎跑在槽位守护进程里，纯协议调用不受影响，随时可回 `browser_http_request` |
 
-**路线纪律（与 api-recon 一致）**：前端逆向与接口抓取默认走协议，浏览器只在「JS 渲染细节」与「人机验证」两类场景开。`config.engine=extension` 时：
+**路线纪律（与 api-recon 一致）**：前端逆向与接口抓取默认走协议，浏览器只在「JS 渲染细节」与「人机验证」两类场景开。
 
-- 浏览器就是用户日常 Chrome，**MCP 不会另起实例**（`extension_auto_launch=false`，`browser_open_browser` 只报告状态不新建）；
-- `browser_navigate` 传 `{"engine":"chrome"}` 会被**强制改回 extension** 并在返回里带 `engine_forced`——空 profile 过盾必败，不给这条路；
+- **槽位**：一槽位 = 一浏览器进程 = 一 profile = 一 IP。`browser_slot {action:"use", task, identity:"A"|"B"}` 切槽位；双账号对照必须用不同 identity，不要在同一个槽位里换账号（profile 是浏览器级 cookie jar，混用会让对照失效）。同 identity 的 profile 跨任务复用；`browser_status` 的 `slot.profile.login_state` / `slot.relogin_reason` 回显「登录态复用 / 重新登录 + 原因」，`browser_slot {action:"health"}` 可手动做一次只读登录态健康检查。
+- **能力声明**：`browser_status.capabilities` 列出当前引擎支持的能力。cdp 没有 `console`（刻意不发 `Runtime.enable`），要读 console 就换 patchright；protocol 只支持 HTTP 复放，浏览器工具会直接回 `capability` 错误；缺能力时不要反复重试。
 - 要纯协议就显式传 `{"engine":"protocol"}`；协议模式**不执行 JS、没有 DOM 快照**，返回 `note` 说明，此时要读结构请改用 `browser_http_request` 的 body。
 
-一旦任何返回值带 `engine_switch_required=true`（挑战是 `interactive`/`hard` 但引擎不是 extension），说明当前路线必败：先 `browser_status` 确认 `engine_effective=extension` 且 `mode=owner|shared`，再继续；不许连续点击，不许刷新。
+一旦任何返回值带 `engine_switch_required=true`（挑战是 `interactive`/`hard` 但引擎是自启空 profile 的 chrome），说明当前路线大概率失败：先 `browser_status` 确认 `engine_effective=patchright|cdp`，再继续；不许连续点击，不许刷新。
 
 ---
 
 ## 过 CF 盾 / 人机挑战（先走这条路，别在启动参数上打转）
 
-实测结论：**瓶颈不在 flag，在"浏览器是谁启动的"**。自动化工具自己拉起的内核，即使 headless=false、屏外窗口、UA 覆盖，Turnstile 与 "Just a moment..." 照样过不去；换成"人先启动一个真实有头 Chrome，脚本事后用 CDP 接管"，同一环境常常直接就进了。
+实测结论：**瓶颈不在 flag，在指纹与 IP 信誉**。裸 CDP 自启的内核，即使 headless=false、屏外窗口、UA 覆盖，Turnstile 与 "Just a moment..." 照样过不去；换成 patchright 的 persistent profile（协议层已修掉自动化痕迹）常常直接就进了。patchright 也过不去时，再走下面「人先启动真实有头 Chrome、脚本事后 attach」这条路，或直接换槽位换出口。
 
 ### 1) 启动带调试端口的真实 Chrome（一次）
 
@@ -198,39 +199,35 @@ python cmd/cdp_native.py --url ... --site-key 0x4AAAAAAA...   # 页面没渲染 
 
 **首选 `engine=patchright`**（Patchright，打过补丁的 Playwright，`channel=chrome` 不下载内核）：`config.json` 设 `"engine": "patchright"`，注册表单用 `browser_type submit=true` 提交。
 
-零依赖兜底 `engine=cdp`：`config.json` 设 `"engine": "cdp"`（或 `ARTEX_BROWSER_ENGINE=cdp`），47 个 `browser_*` 工具全部走零依赖 CDP。
+零依赖兜底 `engine=cdp`：`config.json` 设 `"engine": "cdp"`（或 `ARTEX_BROWSER_ENGINE=cdp`），48 个 `browser_*` 工具全部走零依赖 CDP。
 
-输出一行 JSON：`ok / token_len / clicks / elapsed_s / title / port`。拿到 token 后回协议层提交
+输出一行 JSON：`ok / token / token_len / clicks / elapsed_s / title / port`（`token` 是完整 token）。拿到 token 后回协议层提交
 （`browser_http_request`），不要为同一件事再开 Playwright。实测：5 次点击、14.2s 出 773 字符 token，
 服务端接受（伪造 token 返回 `[WKE=anti-abuse:token-invalid]`）。
 
 限制：Chrome 136+ 对默认 profile 禁用调试端口，所以它用专用 `--user-data-dir`；这个 profile 的登录态
-要么自己登一次，要么从扩展桥 `browser_cookies reveal` 导出后 `action=set` 灌进去。
+要么自己登一次，要么从另一个槽位 `browser_cookies reveal` 导出后 `action=set` 灌进去。
 
-### 5) 一直过不去：换「扩展桥」，用真实 profile 打
+### 5) 一直过不去：换槽位 / 换出口，不要在同一个会话里硬刚
 
-自启 Chrome 是干净 profile，盾要现场点；如果同一目标连续 2 次拿不到 token / `cf_clearance`，不要继续
-刷新或换代理，改走扩展桥——扩展装在用户日常 Chrome 里，cookie 与登录态是真的，浏览器不开调试端口。
+过盾的上限由 IP 信誉决定，不由引擎决定：引擎只能保证指纹不自己招供。同一目标连续 2 次拿不到 token /
+`cf_clearance` 时，不要继续刷新、不要换引擎重试，按下面顺序换：
 
-- 判据：`browser_turnstile detect` 返回 `grade=hard` 或 `cf_stuck=true`，或整页挑战反复回 challenge。
-- 前置（只需一次）：`chrome://extensions` → 开发者模式 → 加载已解压的扩展程序 → 选 `extension/` 目录。
-  浏览器没开时桥**不会**自动拉起（`extension_auto_launch=false`，避免 MCP 另起空 profile）：先让用户打开日常 Chrome；确实要自动拉起才把 `extension_auto_launch` 设 true。
-- **不要切标签页**：挑战流程只操作当前活动标签页，不新建、不激活（后台 tab 上 CDP 点击同样有效）。
-  只有 `browser_show`（人工介入）和 `browser_tabs {action:new}`（显式建页）会切。
+- **换槽位**：`browser_slot {action:"use", task:"<task>", identity:"B"}` —— 新 profile、新指纹种子、新会话；
+  如果配了 `patchright_proxy` / `proxy`，新槽位就是新出口 IP。
+- **换出口**：同一槽位不换 IP（IP 一变，之前建立的信任清零）；要换 IP 就换槽位。
+- **判据**：`browser_turnstile detect` 返回 `grade=hard` 或 `cf_stuck=true`，或整页挑战反复回 challenge。
+- **WAF 拦截（Error 1020 / 403 + CF ray、无挑战页）无浏览器解**：只能换 IP/换出口，写 fact 记「面不可达 + 原因」，不要浪费预算重试。
 - **控制台要看画面**：`browser_live_view start` 拿 `http://127.0.0.1:<port>/live.mjpg` 塞进 `<img>`，
-  点击用 `browser_click_at` 发视口坐标。**不要让控制台/Playwright 再 attach 到这个 tab**：
-  它会发 `Runtime.enable`，那是 Cloudflare 判定自动化的主要依据，过盾率会掉。
-- 切换方式：`config.json` 的 `"engine": "extension"`（或 `ARTEX_BROWSER_ENGINE=extension`）；
-  切换后 47 个 `browser_*` 工具全部走扩展通道，`browser_status` 会报 `connected` 与扩展版本。
-  切回自启 Chrome 就把 `engine` 改回 `chrome`。
-- 点击默认走 CDP：不动鼠标、不抢前台，用户能继续用别的程序；`--mode os` / `--os-fallback` 才用
-  真实鼠标，点完还原光标，窗口提不到前台就拒点（不把点击落到别的程序上）。
-- 实测入口：`cmd/cf_bench.py`，三个场景分别对应
+  点击用 `browser_click_at` 发视口坐标。帧走 CDP screencast + 本地 HTTP，控制面走 MCP 工具，
+  浏览器上始终只有一个 CDP 客户端——不要让控制台再 attach 一个调试器。
+- **点击默认走 CDP**：不动鼠标、不抢前台；`browser_turnstile click_native` 才用真实鼠标，点完还原光标，
+  窗口提不到前台就拒点（不把点击落到别的程序上）。
+- **实测入口**：`cmd/cf_bench.py`（走引擎自己的挑战路径，和 agent 实际拿到的是同一套结论），三个场景分别对应
   - `interactive`：官方测试 key `3x00000000000000000000FF`（**强制点盾**）
   - `visible` / `invisible`：`1x00000000000000000000AA` / `1x00000000000000000000BB`
   - `fullpage`：`--url` 给一个真的会出整页挑战的地址（CF 无公开 demo）
 - 口径：`pass` 只认 token 非空或 `cf_clearance` 到位；**不提交表单、不创建账号**。
-- 细节与实测记录：[docs/browser-bridge.md](../../../docs/browser-bridge.md)。
 
 ---
 
@@ -267,9 +264,9 @@ python cmd/cdp_native.py --url ... --site-key 0x4AAAAAAA...   # 页面没渲染 
   {"method": "POST", "url": "https://target.test/api/internal/export", "json": {"scope": "all"}}
 ]}}
 ```
-每条结果附等价 `curl.exe`，可直接交接给 PowerShell 侧工具。
+每条 spec 接受 `browser_http_request` 的参数名（含 `json` / `follow_redirects`）；每条结果附等价 `curl.exe`，可直接交接给 PowerShell 侧工具。
 
-其他：`browser_find {regex}` 在快照里定位；`browser_evaluate` 跑 JS 取值；`browser_html {as_text:true}` 读正文；`browser_set_headers` 加自定义头测 WAF；`browser_tabs {action:"new"}` 多标签并行；`browser_resize` 触发响应式；`browser_console_messages` 捞前端报错与泄露的调试信息。
+其他：`browser_find {regex}` 在快照里定位并返回 refs；`browser_evaluate` 跑 JS 取值；`browser_html {as_text:true}` 读正文；`browser_set_headers` 加自定义头测 WAF；`browser_tabs {action:"new"}` 多标签并行；`browser_resize` 触发响应式；`browser_console_messages` 捞前端报错与泄露的调试信息。
 
 ---
 
@@ -277,28 +274,20 @@ python cmd/cdp_native.py --url ... --site-key 0x4AAAAAAA...   # 页面没渲染 
 
 | 现象 | 原因 / 处置 |
 |---|---|
-| `找不到元素 ref=N` | 页面已跳转或重渲染，ref 表重建 → 重新 `browser_snapshot` |
+| `找不到 ref=…` | 页面已跳转或重渲染，ref 表重建 → 重新 `browser_snapshot` |
 | `截图超时 / Page.captureScreenshot` | 窗口被最小化或隐藏就不出帧。确认 `config.json` 的 `offscreen_minimize` / `offscreen_hide` 为 `false` |
 | 导航回来是 `Just a moment...` / `Checking your browser` | 挑战页，不是站点崩了。先 `browser_turnstile detect` 看 `grade`：`interactive` 要 click，`hard` 先绕 API/真实 Chrome，别默认等 20 秒 |
 | `render.problems` 里有 `document.visibilityState=hidden` | 窗口没出帧，任何挑战与懒加载都不会正常跑——先还原窗口 |
 | 可见 checkbox 却一直等 | `grade=interactive` 不会自动通过；`browser_turnstile click {wait_s:20}`，失败看 `cf_stuck` 转人工 |
 | 想用截图/视觉判断挑战 | ARTEX 模型和接口不能识图；读 `challenge.*`、DOM、HTTP body。截图只写 evidence |
 | `浏览器已连续启动失败 N 次，熔断中` | 达 `start_fail_threshold`。先 `browser_connectivity` 看 chrome/deps/proxy 哪项不合格 |
-| 导航返回 `note: 协议模式未执行 JS` | 当前 `engine` 是 protocol/hybrid。需要渲染就显式传 `{"engine":"chrome"}` |
-| 留痕为 0 条 | 抓包是按标签页的；换 tab 或导航后要 `browser_capture_start`，且留痕只在**下一次调用前**持续抽干 |
+| 导航返回 `note: 协议模式未执行 JS` | 当前 `engine` 是 protocol/hybrid。需要渲染就显式传 `{"engine":"patchright"}` |
+| 留痕为 0 条 | 抓包是按标签页分桶的；patchright/cdp 事件驱动即时入桶，导航默认 `capture=true` 会开 Network 抓包；chrome 的 DrissionPage 监听在**下一次调用前**抽干，换 tab 后先 `browser_capture_start` |
 | 跑 `cmd/probe.py` 报路径/编码错误 | 先 `cd` 到技能目录，用默认 `python cmd/probe.py`；路径含中文时确认解释器与终端编码一致 |
 | 想复用登录态却报错 | `browser_storage_apply` 需要先导航到同源（工具会自动做，但跨源 storage 会整批失败，看返回的 `notes`） |
-| 上传文件没反应 | DrissionPage 的方式是**先声明路径再点触发元素**：`browser_file_upload {paths:[...], ref:"<按钮>"}`，ref 指向那个会弹文件框的按钮 |
+| 上传文件没反应 | `browser_file_upload {paths:[...], ref:"<input type=file 的 ref>"}`，ref 指向文件输入框本身 |
 
 ---
-
-## 与旧版的差异（如果你看到历史结论）
-
-- 上一代那套「全局 npm 可执行文件 + npx 起的 MCP」已废弃，不再依赖任何 Node 包。凡是历史 fact/报告里写旧 CLI 命令的，对应到本技能的 MCP 工具。
-- 工具名（`browser_navigate` / `browser_drag` / `browser_run_code_unsafe` …）保持与上一代一致；但 MCP 服务器已改名 **`browser-ctl`**，完整调用前缀随之变为 `mcp__browser-ctl__`，旧的工具缓存已清空由 ARTEX 重连时重建。
-- 新增 20 个：`browser_status`、`browser_connectivity`、`browser_open_browser`、`browser_restart`、`browser_refresh`、`browser_html`、`browser_page_text`、`browser_check`、`browser_cookies`、`browser_set_headers`、`browser_capture_start`、`browser_capture_clear`、`browser_storage_export`、`browser_storage_apply`、`browser_add_init_js`、`browser_http_request`、`browser_http_batch`、`browser_challenge`、`browser_turnstile`、`browser_show`。
-- `browser_drop` 现在真的支持**向元素拖放本机文件/文本**（`actions.drag_in`）；`browser_drag` 负责元素→元素。
-- `browser_add_init_js` = CDP `Page.addScriptToEvaluateOnNewDocument`，是旧 `preload.js` 的等价注入时机。
 
 按需细看：
 - 工具全表与参数 → [references/tools.md](references/tools.md)

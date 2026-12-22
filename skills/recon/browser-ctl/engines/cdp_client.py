@@ -13,13 +13,15 @@
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 import json
 import os
 import socket
 import struct
 import subprocess
+import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 CHROME_CANDIDATES = (
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -146,15 +148,106 @@ class WS:
 
 
 class CDP:
-    """扁平会话的 CDP 客户端：call 等 id，事件进缓冲。"""
+    """扁平会话的 CDP 客户端：call 等 id，事件进缓冲。
+
+    两种模式：
+    - 默认同步：`call` 自己读 socket，读到别的消息就塞进 `events`（cmd/cdp_native.py 用）；
+    - 事件模式：`start_events()` 起一个读线程，`call` 用 future 等结果，事件实时进
+      `events` 并分发给 `add_listener` 注册的回调（抓包 / screencast 用）。
+
+    事件模式下回调跑在读线程里，**回调里不能调 `call`**（会等自己），要发命令就丢给
+    别的线程——`live_view` 的 ack 线程就是为此存在的。
+    """
 
     def __init__(self, ws: WS):
         self.ws = ws
         self._id = 0
         self.events: List[Dict[str, Any]] = []
+        self._pending: Dict[int, concurrent.futures.Future] = {}
+        self._lock = threading.Lock()
+        self._listeners: List[Callable[[Dict[str, Any]], None]] = []
+        self._reader: Optional[threading.Thread] = None
+        self._closed = False
+
+    # ---------------------------------------------------------------- 事件模式
+
+    def add_listener(self, fn: Callable[[Dict[str, Any]], None]) -> None:
+        self._listeners.append(fn)
+
+    def remove_listener(self, fn: Callable[[Dict[str, Any]], None]) -> None:
+        try:
+            self._listeners.remove(fn)
+        except ValueError:
+            pass
+
+    def start_events(self) -> bool:
+        """起读线程；已经在跑就返回 False。"""
+        with self._lock:
+            if self._reader is not None and self._reader.is_alive():
+                return False
+            self._closed = False
+            self._reader = threading.Thread(target=self._read_loop, name="cdp-events",
+                                            daemon=True)
+            self._reader.start()
+            return True
+
+    @property
+    def event_mode(self) -> bool:
+        return self._reader is not None and self._reader.is_alive()
+
+    def _read_loop(self) -> None:
+        while not self._closed:
+            try:
+                raw = self.ws.recv()
+            except Exception:  # noqa: BLE001
+                break
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                continue
+            rid = data.get("id")
+            if rid is not None:
+                with self._lock:
+                    future = self._pending.pop(int(rid), None)
+                if future is not None and not future.done():
+                    future.set_result(data)
+                continue
+            self.events.append(data)
+            if len(self.events) > 5000:
+                del self.events[:1000]
+            for fn in list(self._listeners):
+                try:
+                    fn(data)
+                except Exception:  # noqa: BLE001
+                    continue
+
+    # ---------------------------------------------------------------- 调用
 
     def call(self, method: str, params: Optional[Dict[str, Any]] = None,
              session: Optional[str] = None, timeout: float = 30.0) -> Dict[str, Any]:
+        if not self.event_mode:
+            return self._call_sync(method, params, session, timeout)
+        with self._lock:
+            self._id += 1
+            rid = self._id
+            future: concurrent.futures.Future = concurrent.futures.Future()
+            self._pending[rid] = future
+        msg: Dict[str, Any] = {"id": rid, "method": method, "params": params or {}}
+        if session:
+            msg["sessionId"] = session
+        self.ws.send(json.dumps(msg))
+        try:
+            data = future.result(timeout)
+        except concurrent.futures.TimeoutError:
+            with self._lock:
+                self._pending.pop(rid, None)
+            raise TimeoutError(f"{method} 超时")
+        if "error" in data:
+            raise RuntimeError(f"{method}: {data['error'].get('message')}")
+        return data.get("result") or {}
+
+    def _call_sync(self, method: str, params: Optional[Dict[str, Any]] = None,
+                   session: Optional[str] = None, timeout: float = 30.0) -> Dict[str, Any]:
         self._id += 1
         msg: Dict[str, Any] = {"id": self._id, "method": method, "params": params or {}}
         if session:
@@ -176,9 +269,38 @@ class CDP:
                            session=session, timeout=timeout)
         return (result.get("result") or {}).get("value")
 
+    def close(self) -> None:
+        self._closed = True
+        try:
+            self.ws.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def debug_ws(addr: str, timeout: float = 2.0) -> Tuple[str, int, str]:
+    """从外部 Chrome 的 /json/version 取 WebSocket 地址，拆成 (host, port, path)。"""
+    import urllib.request
+    from urllib.parse import urlsplit
+
+    target = str(addr or "127.0.0.1:9222").strip()
+    with urllib.request.urlopen(f"http://{target}/json/version", timeout=timeout) as resp:  # noqa: S310
+        info = json.loads(resp.read().decode("utf-8", "replace") or "{}")
+    ws_url = str(info.get("webSocketDebuggerUrl") or "").strip()
+    if not ws_url:
+        raise RuntimeError(f"{target} 没有 webSocketDebuggerUrl")
+    parts = urlsplit(ws_url)
+    host = parts.hostname or "127.0.0.1"
+    port = int(parts.port or (443 if parts.scheme == "wss" else 80))
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    return host, port, path
+
 
 def launch_chrome(chrome: str, profile: str, proxy: str = "", headless: bool = False,
-                  width: int = 900, height: int = 700) -> Tuple[subprocess.Popen, int, str]:
+                  width: int = 900, height: int = 700,
+                  ignore_certificate_errors: bool = True,
+                  keep_awake: bool = True) -> Tuple[subprocess.Popen, int, str]:
     os.makedirs(profile, exist_ok=True)
     args = [
         chrome,
@@ -195,6 +317,12 @@ def launch_chrome(chrome: str, profile: str, proxy: str = "", headless: bool = F
         args.insert(1, "--headless=new")
     if proxy:
         args.insert(1, f"--proxy-server={proxy}")
+    if ignore_certificate_errors:
+        args.insert(1, "--ignore-certificate-errors")
+    if keep_awake:
+        args.insert(1, "--disable-backgrounding-occluded-windows")
+        args.insert(1, "--disable-renderer-backgrounding")
+        args.insert(1, "--disable-background-timer-throttling")
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     port_file = os.path.join(profile, "DevToolsActivePort")
     deadline = time.time() + 30

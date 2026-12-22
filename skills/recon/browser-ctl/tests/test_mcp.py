@@ -161,7 +161,14 @@ def test_tools_call_status_does_not_need_browser():
     assert "engine" in reply["result"]["content"][0]["text"]
 
 
-def test_tools_call_error_is_returned_not_raised():
+def test_tools_call_error_is_returned_not_raised(monkeypatch):
+    class Boom:
+        def navigate(self, **kwargs):
+            raise ValueError("url 不能为空")
+
+    monkeypatch.setattr(m, "E", Boom())
+    monkeypatch.setattr(m, "_engine_for", lambda name: Boom())
+    monkeypatch.setattr(m, "_refresh_engine", lambda: None)
     reply = m.handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
                       "params": {"name": "browser_navigate", "arguments": {"url": ""}}})
     assert reply["result"]["isError"] is True
@@ -197,6 +204,69 @@ def test_curl_helper_redacts_credentials():
     assert "-X POST" in text and "a.test/api" in text
 
 
+def test_reveal_defaults_are_consistent_across_description_schema_and_dispatch(monkeypatch):
+    by_name = {t["name"]: t for t in m.TOOLS}
+    nr = by_name["browser_network_request"]["inputSchema"]["properties"]["reveal"]
+    assert nr["default"] is True and "默认 true" in nr["description"]
+    assert "默认给原文" in by_name["browser_network_request"]["description"]
+    nrs = by_name["browser_network_requests"]["inputSchema"]["properties"]["reveal"]
+    assert nrs["default"] is False and "默认 false" in nrs["description"]
+    hr = by_name["browser_http_request"]["inputSchema"]["properties"]["reveal"]
+    assert hr["default"] is True and "默认 true" in hr["description"]
+    assert "默认给原文" in by_name["browser_http_request"]["description"]
+    imp = by_name["browser_http_request"]["inputSchema"]["properties"]["impersonate"]["description"]
+    for name in m.P.IMPERSONATE_CHAIN:
+        assert name in imp
+
+    captured = {}
+
+    class FakeEngine:
+        engine_name = "patchright"
+
+        def request_detail(self, index, filename="", tab_id="", reveal=True):
+            captured["network_request"] = reveal
+            return {"ok": True}
+
+        def requests_list(self, **kwargs):
+            captured["network_requests"] = kwargs.get("reveal")
+            return {"count": 0}
+
+    monkeypatch.setattr(m, "E", FakeEngine())
+    m.call_tool("browser_network_request", {"index": 1})
+    m.call_tool("browser_network_requests", {})
+    assert captured["network_request"] is True
+    assert captured["network_requests"] is False
+
+    def fake_http_request(**kwargs):
+        captured["http_request"] = kwargs.get("reveal")
+        return {"status": 200}
+
+    monkeypatch.setattr(m.P, "http_request", fake_http_request)
+    out = m.call_tool("browser_http_request", {"url": "https://a.test/"})
+    assert out["isError"] is False
+    assert captured["http_request"] is True
+
+
+def test_as_curl_keeps_large_body_untruncated():
+    from protocol_http import as_curl
+
+    body = "x" * 5000
+    cmd = as_curl("POST", "https://a.test/api", None, body)
+    assert body in cmd
+
+
+def test_protocol_http_request_writes_large_body_file(tmp_path, monkeypatch):
+    import os
+
+    from engines import protocol as P
+
+    monkeypatch.setattr(P, "_evidence_dir", lambda: str(tmp_path))
+    out = P.http_request("POST", url="https://a.test/api", data="y" * 5000, as_curl_only=True)
+    assert out["body_file"] and os.path.isfile(out["body_file"])
+    assert "--data-binary '@" in out["curl"]
+    assert "y" * 5000 not in out["curl"]
+
+
 def test_batch_requests_and_invalid_members():
     batch = m.handle([
         {"jsonrpc": "2.0", "id": 1, "method": "ping"},
@@ -227,74 +297,114 @@ def test_navigate_honors_single_call_engine_override(monkeypatch):
     assert calls[0]["url"] == "https://a.test"
 
 
-def test_navigate_schema_accepts_extension_engine():
-    """RC-5 回归：worker 传 engine=extension 不能被 schema 吃掉。"""
+def test_navigate_schema_accepts_patchright_and_cdp():
+    """引擎枚举与注册表一致：patchright 默认、cdp 零依赖、extension 已下线。"""
     tools = {tool["name"]: tool for tool in m.TOOLS}
     enum = tools["browser_navigate"]["inputSchema"]["properties"]["engine"]["enum"]
-    assert "extension" in enum
-    assert set(enum) == {"chrome", "protocol", "hybrid", "extension"}
+    assert set(enum) == {"patchright", "cdp", "chrome", "protocol", "hybrid"}
+    assert "extension" not in enum
 
 
 def test_status_reports_config_freshness():
     data = m.call_tool("browser_status", {})["structuredContent"]
     assert data["engine_effective"] in m.engines.names()
     for key in ("config_source", "config_files", "config_loaded_at", "config_mtime",
-                "config_changed", "engines"):
+                "config_changed", "engines", "capabilities", "slot"):
         assert key in data, key
 
 
 def test_config_change_hot_swaps_engine(tmp_path, monkeypatch):
     """RC-2 回归：长驻进程里改了 config.engine 必须立刻生效，不用重启 artex。"""
     cfg = tmp_path / "config.json"
-    cfg.write_text('{"engine": "extension"}', encoding="utf-8")
+    cfg.write_text('{"engine": "cdp"}', encoding="utf-8")
     monkeypatch.setattr(m, "_config_files", lambda: [str(cfg)])
-    monkeypatch.setattr(m, "load_config", lambda path=None: {"engine": "extension"})
+    monkeypatch.setattr(m, "load_config", lambda path=None: {"engine": "cdp"})
     monkeypatch.setattr(m.bs, "configure", lambda cfg=None, log_callback=None: cfg or {})
     monkeypatch.setitem(m.CONFIG_STATE, "stamp", ())
     m._refresh_engine()
     try:
-        assert m.CONFIG_STATE["engine"] == "extension"
-        assert m.E.__name__.endswith("extension")
+        assert m.CONFIG_STATE["engine"] == "cdp"
+        assert m._engine_name() == "cdp"
     finally:
-        m._set_engine("chrome")
-    assert m.E.__name__.endswith("chrome")
+        m._set_engine("patchright")
+    assert m._engine_name() == "patchright"
 
 
-def test_navigate_cannot_downgrade_to_self_launched_chrome(monkeypatch):
-    """配置为 extension 时禁止把浏览器降级成自启空 profile（空画像过盾必败）。"""
-    seen = {}
-
-    class Fake:
-        def navigate(self, **kwargs):
-            seen.update(kwargs)
-            return {"url": kwargs.get("url", ""), "title": "stub"}
-
-    monkeypatch.setattr(m.bs, "cfg", lambda: {"engine": "extension"})
-    monkeypatch.setattr(m.engines, "get_engine",
-                        lambda name: (seen.__setitem__("engine", name), Fake())[1])
-    out = m._navigate({"url": "https://x.test/", "engine": "chrome"})
-    assert seen["engine"] == "extension"
-    assert out["engine_forced"] == "extension"
-    assert "engine_forced_reason" in out
-
-
-def test_challenge_guard_flags_non_extension_engine(monkeypatch):
+def test_challenge_guard_flags_empty_profile_engine(monkeypatch):
+    """自启空 profile 的 chrome 过盾大概率失败；patchright / cdp 不拦。"""
     monkeypatch.setattr(m, "E", m.engines.get_engine("chrome"))
     out = m._challenge_guard({"grade": "hard"}, {"grade": "hard"})
     assert out["engine_switch_required"] is True
     assert out["engine_now"] == "chrome"
 
-    monkeypatch.setattr(m, "E", m.engines.get_engine("extension"))
-    out = m._challenge_guard({"grade": "interactive"}, {"grade": "interactive"})
-    assert "engine_switch_required" not in out
+    monkeypatch.setattr(m, "E", m.engines.get_engine("patchright"))
+    assert "engine_switch_required" not in m._challenge_guard(
+        {"grade": "interactive"}, {"grade": "interactive"})
+    monkeypatch.setattr(m, "E", m.engines.get_engine("cdp"))
+    assert "engine_switch_required" not in m._challenge_guard(
+        {"grade": "hard"}, {"grade": "hard"})
     assert "engine_switch_required" not in m._challenge_guard({"grade": "none"}, {"grade": "none"})
 
 
-def test_status_routing_forbids_self_launch_in_extension_mode(monkeypatch):
-    monkeypatch.setitem(m.CONFIG_STATE, "engine", "extension")
+def test_status_reports_slot_and_capabilities(monkeypatch):
+    monkeypatch.setattr(m, "E", m.engines.get_engine("cdp"))
     data = m.call_tool("browser_status", {})["structuredContent"]
-    assert data["routing"]["self_launch"] == "forbidden"
     assert data["routing"]["protocol_first"] is True
+    assert data["slot"]["mode"] in ("slot", "in-process")
+    assert "console" not in data["capabilities"], "cdp 刻意不发 Runtime.enable"
+    assert "network" in data["capabilities"]
+
+
+def test_status_echoes_profile_reuse_and_relogin_reason(monkeypatch, tmp_path):
+    """N10：browser_status 回显登录态复用 / 重新登录 + 原因。"""
+    import slot as slot_mod
+
+    monkeypatch.setattr(slot_mod, "PROFILES_DIR", str(tmp_path))
+    profile = slot_mod.shared_profile_dir("A")
+    slot_mod.write_profile_state(profile, {
+        "login_state": "relogin",
+        "relogin_reason": "健康检查命中登录页",
+        "profile_reused": True,
+    })
+
+    class Client:
+        key = "42/A"
+        directory = str(tmp_path / "42" / "A")
+        port = 47831
+        engine = "cdp"
+        profile_dir = profile
+        profile_reuse = True
+
+        def call(self, *args, **kwargs):
+            return {}
+
+    class FakeEngine:
+        CAPABILITIES = frozenset({"network"})
+        engine_name = "cdp"
+        client = Client()
+
+        def status(self, probe=False):
+            return {"engine": "cdp", "connected": True}
+
+    monkeypatch.setattr(m, "E", FakeEngine())
+    data = m.call_tool("browser_status", {})["structuredContent"]
+    assert data["slot"]["profile"]["login_state"] == "relogin"
+    assert data["slot"]["relogin_reason"] == "健康检查命中登录页"
+    assert data["profile"]["login_state"] == "relogin"
+
+
+def test_capability_gate_blocks_console_on_cdp(monkeypatch):
+    """能力声明即闸门：cdp 没有 console，直接给可读错误，不去调空函数。"""
+    monkeypatch.setattr(m, "E", m.engines.get_engine("cdp"))
+    out = m.call_tool("browser_console_messages", {})["structuredContent"]
+    assert out["capability"] == "console"
+    assert "patchright" in out["supported_by"]
+    assert "error" in out
+
+
+def test_capability_gate_allows_network_on_cdp(monkeypatch):
+    monkeypatch.setattr(m, "E", m.engines.get_engine("cdp"))
+    assert m._capability_error("browser_network_requests") is None
 
 
 def test_shutdown_closes_current_engine(monkeypatch):
@@ -315,6 +425,44 @@ def test_as_curl_reveal_makes_runnable_command():
     assert "topsecretvalue1" not in masked and "sid=***" in masked
     plain = as_curl("GET", "https://a.test/api", headers, None, {"sid": "abc123"}, reveal=True)
     assert "Bearer topsecretvalue1" in plain and "sid=abc123" in plain
+
+
+def test_batch_normalizes_json_and_follow_redirects(monkeypatch):
+    from engines import protocol as P
+
+    captured = {}
+
+    def fake_request(**kwargs):
+        captured.update(kwargs)
+        return {"status": 200, "url": kwargs.get("url", ""), "body_len": 2,
+                "impersonate": "chrome142", "body": "ok"}
+
+    monkeypatch.setattr(P, "http_request", fake_request)
+    out = P.batch([{"method": "POST", "url": "https://a.test/api",
+                    "json": {"scope": "all"}, "follow_redirects": False}],
+                  concurrency=1)
+    assert out["rows"][0]["status"] == 200
+    assert captured["payload"] == {"scope": "all"}
+    assert captured["allow_redirects"] is False
+    assert "json" not in captured and "follow_redirects" not in captured
+
+
+def test_protocol_http_respects_block_hosts(monkeypatch):
+    from engines import protocol as P
+
+    monkeypatch.setattr(P, "_cfg", lambda: {"block_hosts": ["blocked.test"]})
+    with pytest.raises(RuntimeError, match="block_hosts"):
+        P.http_request("GET", url="https://blocked.test/")
+
+
+def test_protocol_capability_gate_blocks_browser_tools(monkeypatch):
+    monkeypatch.setattr(m, "E", m.engines.get_engine("protocol"))
+    blocked = m._capability_error("browser_snapshot")
+    assert blocked and blocked["capability"] == "browser"
+    assert m._capability_error("browser_http_request") is None
+    out = m.call_tool("browser_snapshot", {})
+    assert out["isError"] is True
+    assert out["structuredContent"]["capability"] == "browser"
 
 
 def test_batch_runs_concurrently_and_keeps_order(monkeypatch):
@@ -393,9 +541,67 @@ def test_chrome_cookies_list_redacts_unless_reveal(monkeypatch):
     assert shown == "0123456789abcdef0123456789"
 
 
-def test_extension_cookies_set_points_at_chrome_engine():
-    from engines import extension as ext
+def test_browser_slot_schema_includes_health_and_url():
+    tools = {tool["name"]: tool for tool in m.TOOLS}
+    props = tools["browser_slot"]["inputSchema"]["properties"]
+    assert "health" in props["action"]["enum"]
+    assert "url" in props
 
-    out = ext.cookies(action="set", items=[{"name": "sid", "value": "x"}])
-    assert out["ok"] is False and out["set"] == 0
-    assert "chrome" in out["hint"]
+
+def test_slot_tool_health_calls_check_login(monkeypatch, tmp_path):
+    calls = []
+
+    class Client:
+        key = "42/A"
+        directory = str(tmp_path / "42" / "A")
+        port = 47831
+        engine = "cdp"
+        profile_dir = str(tmp_path / "profile")
+        profile_reuse = True
+
+        def call(self, method, args=(), kwargs=None):
+            calls.append((method, kwargs))
+            return {"login_state": "reused", "relogin_reason": ""}
+
+    class FakeEngine:
+        CAPABILITIES = frozenset({"browser"})
+        engine_name = "cdp"
+        client = Client()
+
+        def status(self, probe=False):
+            return {"engine": "cdp", "connected": True}
+
+    monkeypatch.setattr(m, "E", FakeEngine())
+    out = m.call_tool("browser_slot", {"action": "health"})["structuredContent"]
+    assert out["ok"] is True
+    assert calls == [("check_login", {})]
+
+
+def test_http_batch_tool_accepts_json_spec(monkeypatch):
+    captured = {}
+
+    def fake_request(**kwargs):
+        captured.update(kwargs)
+        return {"status": 200, "url": kwargs.get("url", ""), "body_len": 2,
+                "impersonate": "chrome142", "body": "ok"}
+
+    monkeypatch.setattr(m.P, "http_request", fake_request)
+    out = m.call_tool("browser_http_batch", {"requests": [
+        {"method": "POST", "url": "https://a.test/api", "json": {"scope": "all"}}]})
+    assert out["isError"] is False
+    assert captured["payload"] == {"scope": "all"}
+
+
+def test_slot_tool_lists_and_switches(monkeypatch, tmp_path):
+    """槽位工具：list 不拉起浏览器；use 切槽位后 engine 代理指向新槽位。"""
+    import slot as slot_mod
+    monkeypatch.setattr(slot_mod, "PROFILES_DIR", str(tmp_path))
+    listed = m.call_tool("browser_slot", {"action": "list"})["structuredContent"]
+    assert "slots" in listed and "current" in listed
+    switched = m.call_tool("browser_slot", {"action": "use", "task": "42",
+                                            "identity": "B"})["structuredContent"]
+    assert switched["ok"] is True
+    assert switched["slot"]["key"] == "42/B"
+    assert m.CONFIG_STATE["slot"] == ("42", "B")
+    m.CONFIG_STATE["slot"] = ("", "")
+    m._set_engine("patchright")

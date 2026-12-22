@@ -5,6 +5,13 @@ description: 服务端密钥与凭证泄露面：模型 provider key（sk-/AKIA/
 
 # 密钥与凭证泄露（AI 站点最高价值面之一）
 
+## 激活条件（黑盒信号 → 立即加载，不等阶段推进）
+
+- bundle / 公开端点出现 `sk-` / `AKIA` / `base_url` / 中转站域名 → 立即按本技能定位并做最小成本验证。
+- 错误回显里出现 key 前缀 → 立即追查同源配置、sourcemap 与错误栈。
+- `.env` / `/config.json` / `/env.js` / `/actuator/env` / 公开 `status` / `health` 端点出现 key 或配置 → 立即按本技能定位。
+- `*.js.map` / sourcemap 里出现服务端 key 或 `base_url` → 立即提取并做最小成本验证。
+
 ## 为什么这类漏洞值钱
 
 一个能直接调用付费模型的 provider key，等于**别人的账单 + 别人的额度 + 可能的数据边界**。典型形态：
@@ -60,10 +67,17 @@ description: 服务端密钥与凭证泄露面：模型 provider key（sk-/AKIA/
 
 红线：每步最多试 2 次；不批量生成内容；不下大文件；报告里 key 一律脱敏成 `sk-ant-***abcd`。
 
+## 三·五、凭据可用性判定（只读，发现后必做）
+
+1. **存活判定**：一次只读调用——OpenAI 兼容 `GET <base_url>/models`、Anthropic `GET /v1/models`、AWS `sts get-caller-identity`、GitHub `GET /user`、Google `GET /v1/models`；401/403 = 不存活，200 = 存活。
+2. **权限范围判定**：只读列出可访问的模型 / 项目 / 账号 / 配额；**不做写入 / 删除 / 计费类操作**；记录能读到什么级别。
+3. **回填**：`[槽位:credential]` → `[凭据:<类型>|存活=<是/否>|权限=<范围>]`；不存活也写，标 `存活=否` 与原因。
+
 ## 四、交付形态
 
-- finding：`report_finding` 带 `traffic_refs`（baseline + proof 两条流量），summary 写清"哪个端点、什么 key 的哪几位、能调什么模型、调用成功状态码"；
+- finding：`report_finding` 带 `traffic_refs`（baseline + proof 两条流量），summary 写清"哪个端点、什么 key 的哪几位、能调什么模型、调用成功状态码"；证据按 `[C级]`（可复现命令/请求/响应）/ `[W级]`（仅观测推断）标记，只有 W 级标「待复现」；
 - 影响证明：一次真实调用的响应体 + usage/计费证据 + 归属说明（谁的 key、谁的账单）；
+- 报告排序与去重：同一 key / 同一根因只报一条；按 TTW-C 排序；每条附 evidence 路径与最小复现步骤；
 - 修复建议：key 轮换、从构建产物剥离、走服务端代理、最小权限、按 IP/额度限制。
 
 ## 五、常见误判（这些不算 finding）

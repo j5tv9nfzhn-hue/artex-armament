@@ -14,21 +14,48 @@ BASE_PATCHES 的替换目标可能已经不存在，apply 会静默失败。
 
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-EXE = Path(os.environ.get("ARTEX_EXE", r"C:\Users\Administrator\Desktop\ARTEX程序\artex.exe"))
-PSQL = os.environ.get("PSQL", r"E:\PostgreSQL\bin\psql.exe")
 START = "你是一个网络安全平台授权渗透测试系统的".encode("utf-8")
 END = "简洁、聚焦、高效。".encode("utf-8")
+
+
+def _find_exe() -> Path:
+    explicit = os.environ.get("ARTEX_EXE")
+    if explicit:
+        return Path(explicit)
+    for name in ("artex.exe", "artex"):
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    return Path(r"C:\Users\Administrator\Desktop\ARTEX程序\artex.exe")
+
+
+def _find_psql() -> str:
+    explicit = os.environ.get("PSQL")
+    if explicit:
+        return explicit
+    found = shutil.which("psql")
+    if found:
+        return found
+    for candidate in (r"E:\PostgreSQL\bin\psql.exe",
+                      r"C:\Program Files\PostgreSQL\16\bin\psql.exe",
+                      r"C:\Program Files\PostgreSQL\15\bin\psql.exe"):
+        if Path(candidate).is_file():
+            return candidate
+    return "psql"
 
 
 def main() -> None:
     if "PGPASSWORD" not in os.environ:
         sys.exit("PGPASSWORD is not set")
 
-    data = EXE.read_bytes()
+    exe = _find_exe()
+    psql = _find_psql()
+    data = exe.read_bytes()
     first = data.find(START)
     second = data.find(START, first + 1)
     if second < 0:
@@ -44,7 +71,7 @@ def main() -> None:
         "WHERE agent_id=(SELECT id FROM agents WHERE key='planner') AND version=1"
     )
     db = subprocess.check_output(
-        [PSQL, "-h", "127.0.0.1", "-U", "artex", "-d", "artex", "-At", "-c", sql],
+        [psql, "-h", "127.0.0.1", "-U", "artex", "-d", "artex", "-At", "-c", sql],
         env=env,
     ).decode("utf-8").replace("\r\n", "\n").rstrip("\n")
 

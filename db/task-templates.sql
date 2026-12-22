@@ -20,21 +20,44 @@ INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept
 SELECT $n$AI 多模型对话 / 云构建 · 满血标准$n$, 'ful-ai-cloud', $d$满血攻击运行：攻击技能全开 + 浏览器/MCP 取证 + 控制证据优先；授权面按根域扩张，goal 单点。
 
 【满血门槛（四类通用，不允许简化）】
-定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写除 [分类:<类别>] 以外的 fact、禁止调 hunt/*。第 0 步分类：开工第一条 fact 必须是 [分类:<类别>]（SaaS / 电商 / API 网关 / 内部系统 / 纯静态；四类业务模板另标 AI 云构建 / VPN 代理 / 接码 / 卡网），detail 写依据（首屏 / 指纹 / 路径风格 / 错误页）；分类落库后再派后续 intent；判为四类之外显式输出，不硬套模板；分类 → 模板/面：AI 云构建 → ful-ai-cloud、VPN/代理 → ful-vpn-proxy、接码 → ful-sms-mail、卡网 → ful-cardpool，其余按对应高价值面选择。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+
+## 验证前置（硬规则，优先于枚举完整性）
+1. 首条可测面出现即起短验证 intent，不得等全量枚举。
+   可测面 = 任一 [槽位:endpoint] / [槽位:identity] / [槽位:credential] 落库。
+2. 短验证 intent 必须写死三要素，缺一不派单：
+   - 成功条件：能判真/假的单一断言（例：A 的请求换 B 的 ID 返回 200+数据）
+   - 工具预算：调用上限 + 停止条件
+   - 停止条件：命中即停 / 预算耗尽即停，不外溢
+3. 验证与侦察同时在场、按槽位排队：验证 intent 不阻塞长尾侦察 intent 的派单，二者同时在场；但同一槽位内的浏览器调用按槽位串行排队，不承诺同时执行。
+4. 若已有可测面却只跑枚举、未派验证，视为规程违反，须在 [交接] 里写明原因。
+
+## 攻击性增补（硬规则）
+- 证据双轨：每条 fact 的 detail 开头先写 [C级]（可复现命令/请求/响应/截图）或 [W级]（仅观测推断），再写 [槽位:...] 等标签；report_finding 至少一条 C 级证据，否则标「待复现」；W 级单独成节标「待复现」。
+- 压缩前强制落库：收到 compaction 信号或单环工具调用超过 12 次时，必须先 record_fact + 写 [交接]，再继续；顺序不可颠倒；compaction 前 60 秒内必须有 fact 落库。
+- 假设登记：允许写 [假设:<内容>] fact，必带依据 / 最便宜验证方法 / 若成立的影响；planner 每轮优先挑最便宜的未验证假设派短 intent；验证后回填 →已证实 / →已排除；报告区分已证实/已排除。
+- 面优先级：面落库带 [面:<url>|score=<n>]（认证暴露面 / 数据敏感度 / 可利用性 / 观测成本，0–10）；planner 按分排序派 intent，前 5 个 intent 的目标面平均分 > 全量平均分。
+- 双账号槽位：[槽位:identity] 必须带「可用于双账号对照」标记；注册路线探测结果单独落 fact；需要双账号对照的验证 intent 开工前先读已落地账号槽位。
+- 收敛信号：收尾时输出三个黑盒信号当前值——① 滑动窗口内新增 [槽位:endpoint] 增速低于阈值；② 枚举源交叉一致性（bundle 路由表 / sitemap / 目录探测 / 历史流量，任两路差集为空即该源榨干）；③ 连续 N 次 intent 无新增 fact 且槽位无增长；未达阈值而收尾需显式标注「面未饱和 + 原因」。
+- 链合成：每落一条 fact 即判断能否挂到现有链上，挂不上就起缺口意图；[交接] 用结构化四字段（本环提供 / 下一环应做 / 还缺什么 / 不建议重复）；跨资产优先，凭据槽位落地后再切跨身份；合成率实时可查。
+- 黑盒信号 → 技能触发器：CORS * + 凭据 / 数字 ID → idor-hunt；自定义身份头 / 401 vs 403 / OPTIONS → auth-bypass；bundle 路由表与 sitemap 差集 / 未上线路由 / robots 差集 / .git / .env / /graphql / *.js.map / /swagger / /openapi.json / /v3/api-docs → hidden-surface（发现类）；sk- / AKIA / base_url / 中转站域名 / 错误回显 key 前缀 / 公开 status/health 端点 → cred-hunt；状态机跳步 / 客户端价格数量权限判定 → business-logic。看到信号立即加载对应技能，不等阶段推进。
+- 凭据可用性判定：发现凭据后只做只读探测——存活判定（一次只读调用：list/models、whoami、get-caller-identity 类）、权限范围判定（能读到什么级别，不做写入/删除/计费类操作）；回填 [槽位:credential] → [凭据:<类型>|存活=<是/否>|权限=<范围>]。
+- 报告价值排序与去重：report_finding 前按 TTW-C 排序、按同根因去重、每条附 evidence 路径与最小复现步骤；W 级单独成节标「待复现」；报告无重复条目、每条 finding 有 evidence 路径、C/W 分层清晰。
+
 1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 满血全开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check / finding-gate / proof-first / chain-synth / weaponize；按面加载，不按覆盖度凑单）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行；每个 intent 收口必须给出 [PASS] 控制证据或 [FAIL] 否定证据，攻击价值优先于覆盖清单。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。调用格式：browser_* 必须走 ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})，参数放 params 对象，禁止把参数塞进 arguments 字符串；click/type 前先 browser_snapshot 取 ref，browser_evaluate 必须传 function。注册/登录先 `browser_network_requests` 找 API 源站，用 `browser_http_request` 带 Origin 直连，前端 CF 不等于接口被拦。挑战先 `browser_turnstile detect` 判 soft/interactive/hard：软性等 token/触发表单，可见 checkbox 必须 click 后等放行（不会自动通过），hard 先绕 API 或换外部 Chrome；滑块/图片点选只转人工。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
 5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
-6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，链合成只在已有 ≥2 条 finding 时触发。
-7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
+6. 定档完成后，每条 record_fact 的 detail 以证据级别 + 槽位标签开头（[C级]/[W级] + [槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用（第 0 步分类 fact 例外）；chain-synth 的槽位缺口分析作为常驻子过程每轮都跑，完整出包只在已有 ≥2 条 finding 时触发。
+7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写除 [分类:] 以外的 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续；单环工具调用超过 12 次必须先落 fact + [交接] 再继续。
 8. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
 9. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
 10. 默认先只读确认控制权；确认后允许必要的写入/利用验证，但必须限量、可回滚并留在授权 scope 内；被 intercept 拦下时换等价验证，严禁绕过拦截规则。
 11. goal 只有一个点：服务端管理核心资源的凭据明文与调用地址（AI=模型调用 key，VPN=节点/订阅密钥，接码=短信/邮件通道 key，卡网=卡密/支付密钥），必须能用它实际调通一次服务端接口（不带凭据 401/403、带凭据 200 + 返回内容）才算达成；普通用户登录 cookie/密码、前端 publishable key 只作线索，不算达成。
 12. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
 13. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
-14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
+14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / || / ; 串联命令（一条命令只做一件事；多步逻辑落 .ps1/.py）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
 
 【本类站点（通用，按层级套用）】
 层级判定：单站对话 / 多模型聚合网关 / 云构建（托管应用 + 预览域名）/ 多租户 SaaS 分站；先判定层级与信任边界，再决定打哪一层。
@@ -57,21 +80,44 @@ INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept
 SELECT $n$VPN / 代理 · 满血标准$n$, 'ful-vpn-proxy', $d$满血攻击运行：攻击技能全开 + 浏览器/MCP 取证 + 控制证据优先；授权面按根域扩张，goal 单点。
 
 【满血门槛（四类通用，不允许简化）】
-定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写除 [分类:<类别>] 以外的 fact、禁止调 hunt/*。第 0 步分类：开工第一条 fact 必须是 [分类:<类别>]（SaaS / 电商 / API 网关 / 内部系统 / 纯静态；四类业务模板另标 AI 云构建 / VPN 代理 / 接码 / 卡网），detail 写依据（首屏 / 指纹 / 路径风格 / 错误页）；分类落库后再派后续 intent；判为四类之外显式输出，不硬套模板；分类 → 模板/面：AI 云构建 → ful-ai-cloud、VPN/代理 → ful-vpn-proxy、接码 → ful-sms-mail、卡网 → ful-cardpool，其余按对应高价值面选择。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+
+## 验证前置（硬规则，优先于枚举完整性）
+1. 首条可测面出现即起短验证 intent，不得等全量枚举。
+   可测面 = 任一 [槽位:endpoint] / [槽位:identity] / [槽位:credential] 落库。
+2. 短验证 intent 必须写死三要素，缺一不派单：
+   - 成功条件：能判真/假的单一断言（例：A 的请求换 B 的 ID 返回 200+数据）
+   - 工具预算：调用上限 + 停止条件
+   - 停止条件：命中即停 / 预算耗尽即停，不外溢
+3. 验证与侦察同时在场、按槽位排队：验证 intent 不阻塞长尾侦察 intent 的派单，二者同时在场；但同一槽位内的浏览器调用按槽位串行排队，不承诺同时执行。
+4. 若已有可测面却只跑枚举、未派验证，视为规程违反，须在 [交接] 里写明原因。
+
+## 攻击性增补（硬规则）
+- 证据双轨：每条 fact 的 detail 开头先写 [C级]（可复现命令/请求/响应/截图）或 [W级]（仅观测推断），再写 [槽位:...] 等标签；report_finding 至少一条 C 级证据，否则标「待复现」；W 级单独成节标「待复现」。
+- 压缩前强制落库：收到 compaction 信号或单环工具调用超过 12 次时，必须先 record_fact + 写 [交接]，再继续；顺序不可颠倒；compaction 前 60 秒内必须有 fact 落库。
+- 假设登记：允许写 [假设:<内容>] fact，必带依据 / 最便宜验证方法 / 若成立的影响；planner 每轮优先挑最便宜的未验证假设派短 intent；验证后回填 →已证实 / →已排除；报告区分已证实/已排除。
+- 面优先级：面落库带 [面:<url>|score=<n>]（认证暴露面 / 数据敏感度 / 可利用性 / 观测成本，0–10）；planner 按分排序派 intent，前 5 个 intent 的目标面平均分 > 全量平均分。
+- 双账号槽位：[槽位:identity] 必须带「可用于双账号对照」标记；注册路线探测结果单独落 fact；需要双账号对照的验证 intent 开工前先读已落地账号槽位。
+- 收敛信号：收尾时输出三个黑盒信号当前值——① 滑动窗口内新增 [槽位:endpoint] 增速低于阈值；② 枚举源交叉一致性（bundle 路由表 / sitemap / 目录探测 / 历史流量，任两路差集为空即该源榨干）；③ 连续 N 次 intent 无新增 fact 且槽位无增长；未达阈值而收尾需显式标注「面未饱和 + 原因」。
+- 链合成：每落一条 fact 即判断能否挂到现有链上，挂不上就起缺口意图；[交接] 用结构化四字段（本环提供 / 下一环应做 / 还缺什么 / 不建议重复）；跨资产优先，凭据槽位落地后再切跨身份；合成率实时可查。
+- 黑盒信号 → 技能触发器：CORS * + 凭据 / 数字 ID → idor-hunt；自定义身份头 / 401 vs 403 / OPTIONS → auth-bypass；bundle 路由表与 sitemap 差集 / 未上线路由 / robots 差集 / .git / .env / /graphql / *.js.map / /swagger / /openapi.json / /v3/api-docs → hidden-surface（发现类）；sk- / AKIA / base_url / 中转站域名 / 错误回显 key 前缀 / 公开 status/health 端点 → cred-hunt；状态机跳步 / 客户端价格数量权限判定 → business-logic。看到信号立即加载对应技能，不等阶段推进。
+- 凭据可用性判定：发现凭据后只做只读探测——存活判定（一次只读调用：list/models、whoami、get-caller-identity 类）、权限范围判定（能读到什么级别，不做写入/删除/计费类操作）；回填 [槽位:credential] → [凭据:<类型>|存活=<是/否>|权限=<范围>]。
+- 报告价值排序与去重：report_finding 前按 TTW-C 排序、按同根因去重、每条附 evidence 路径与最小复现步骤；W 级单独成节标「待复现」；报告无重复条目、每条 finding 有 evidence 路径、C/W 分层清晰。
+
 1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 满血全开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check / finding-gate / proof-first / chain-synth / weaponize；按面加载，不按覆盖度凑单）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行；每个 intent 收口必须给出 [PASS] 控制证据或 [FAIL] 否定证据，攻击价值优先于覆盖清单。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。调用格式：browser_* 必须走 ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})，参数放 params 对象，禁止把参数塞进 arguments 字符串；click/type 前先 browser_snapshot 取 ref，browser_evaluate 必须传 function。注册/登录先 `browser_network_requests` 找 API 源站，用 `browser_http_request` 带 Origin 直连，前端 CF 不等于接口被拦。挑战先 `browser_turnstile detect` 判 soft/interactive/hard：软性等 token/触发表单，可见 checkbox 必须 click 后等放行（不会自动通过），hard 先绕 API 或换外部 Chrome；滑块/图片点选只转人工。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
 5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
-6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，链合成只在已有 ≥2 条 finding 时触发。
-7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
+6. 定档完成后，每条 record_fact 的 detail 以证据级别 + 槽位标签开头（[C级]/[W级] + [槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用（第 0 步分类 fact 例外）；chain-synth 的槽位缺口分析作为常驻子过程每轮都跑，完整出包只在已有 ≥2 条 finding 时触发。
+7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写除 [分类:] 以外的 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续；单环工具调用超过 12 次必须先落 fact + [交接] 再继续。
 8. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
 9. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
 10. 默认先只读确认控制权；确认后允许必要的写入/利用验证，但必须限量、可回滚并留在授权 scope 内；被 intercept 拦下时换等价验证，严禁绕过拦截规则。
 11. goal 只有一个点：服务端管理核心资源的凭据明文与调用地址（AI=模型调用 key，VPN=节点/订阅密钥，接码=短信/邮件通道 key，卡网=卡密/支付密钥），必须能用它实际调通一次服务端接口（不带凭据 401/403、带凭据 200 + 返回内容）才算达成；普通用户登录 cookie/密码、前端 publishable key 只作线索，不算达成。
 12. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
 13. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
-14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
+14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / || / ; 串联命令（一条命令只做一件事；多步逻辑落 .ps1/.py）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
 
 【本类站点（通用，按层级套用）】
 层级判定：单站售卖 / 订阅制 / 白牌分站与分销 / 多协议节点池（vmess、vless、ss、trojan、clash）；先判定层级与计费归属，再选面。
@@ -94,21 +140,44 @@ INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept
 SELECT $n$手机号 / 邮箱接码 · 满血标准$n$, 'ful-sms-mail', $d$满血攻击运行：攻击技能全开 + 浏览器/MCP 取证 + 控制证据优先；授权面按根域扩张，goal 单点。
 
 【满血门槛（四类通用，不允许简化）】
-定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写除 [分类:<类别>] 以外的 fact、禁止调 hunt/*。第 0 步分类：开工第一条 fact 必须是 [分类:<类别>]（SaaS / 电商 / API 网关 / 内部系统 / 纯静态；四类业务模板另标 AI 云构建 / VPN 代理 / 接码 / 卡网），detail 写依据（首屏 / 指纹 / 路径风格 / 错误页）；分类落库后再派后续 intent；判为四类之外显式输出，不硬套模板；分类 → 模板/面：AI 云构建 → ful-ai-cloud、VPN/代理 → ful-vpn-proxy、接码 → ful-sms-mail、卡网 → ful-cardpool，其余按对应高价值面选择。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+
+## 验证前置（硬规则，优先于枚举完整性）
+1. 首条可测面出现即起短验证 intent，不得等全量枚举。
+   可测面 = 任一 [槽位:endpoint] / [槽位:identity] / [槽位:credential] 落库。
+2. 短验证 intent 必须写死三要素，缺一不派单：
+   - 成功条件：能判真/假的单一断言（例：A 的请求换 B 的 ID 返回 200+数据）
+   - 工具预算：调用上限 + 停止条件
+   - 停止条件：命中即停 / 预算耗尽即停，不外溢
+3. 验证与侦察同时在场、按槽位排队：验证 intent 不阻塞长尾侦察 intent 的派单，二者同时在场；但同一槽位内的浏览器调用按槽位串行排队，不承诺同时执行。
+4. 若已有可测面却只跑枚举、未派验证，视为规程违反，须在 [交接] 里写明原因。
+
+## 攻击性增补（硬规则）
+- 证据双轨：每条 fact 的 detail 开头先写 [C级]（可复现命令/请求/响应/截图）或 [W级]（仅观测推断），再写 [槽位:...] 等标签；report_finding 至少一条 C 级证据，否则标「待复现」；W 级单独成节标「待复现」。
+- 压缩前强制落库：收到 compaction 信号或单环工具调用超过 12 次时，必须先 record_fact + 写 [交接]，再继续；顺序不可颠倒；compaction 前 60 秒内必须有 fact 落库。
+- 假设登记：允许写 [假设:<内容>] fact，必带依据 / 最便宜验证方法 / 若成立的影响；planner 每轮优先挑最便宜的未验证假设派短 intent；验证后回填 →已证实 / →已排除；报告区分已证实/已排除。
+- 面优先级：面落库带 [面:<url>|score=<n>]（认证暴露面 / 数据敏感度 / 可利用性 / 观测成本，0–10）；planner 按分排序派 intent，前 5 个 intent 的目标面平均分 > 全量平均分。
+- 双账号槽位：[槽位:identity] 必须带「可用于双账号对照」标记；注册路线探测结果单独落 fact；需要双账号对照的验证 intent 开工前先读已落地账号槽位。
+- 收敛信号：收尾时输出三个黑盒信号当前值——① 滑动窗口内新增 [槽位:endpoint] 增速低于阈值；② 枚举源交叉一致性（bundle 路由表 / sitemap / 目录探测 / 历史流量，任两路差集为空即该源榨干）；③ 连续 N 次 intent 无新增 fact 且槽位无增长；未达阈值而收尾需显式标注「面未饱和 + 原因」。
+- 链合成：每落一条 fact 即判断能否挂到现有链上，挂不上就起缺口意图；[交接] 用结构化四字段（本环提供 / 下一环应做 / 还缺什么 / 不建议重复）；跨资产优先，凭据槽位落地后再切跨身份；合成率实时可查。
+- 黑盒信号 → 技能触发器：CORS * + 凭据 / 数字 ID → idor-hunt；自定义身份头 / 401 vs 403 / OPTIONS → auth-bypass；bundle 路由表与 sitemap 差集 / 未上线路由 / robots 差集 / .git / .env / /graphql / *.js.map / /swagger / /openapi.json / /v3/api-docs → hidden-surface（发现类）；sk- / AKIA / base_url / 中转站域名 / 错误回显 key 前缀 / 公开 status/health 端点 → cred-hunt；状态机跳步 / 客户端价格数量权限判定 → business-logic。看到信号立即加载对应技能，不等阶段推进。
+- 凭据可用性判定：发现凭据后只做只读探测——存活判定（一次只读调用：list/models、whoami、get-caller-identity 类）、权限范围判定（能读到什么级别，不做写入/删除/计费类操作）；回填 [槽位:credential] → [凭据:<类型>|存活=<是/否>|权限=<范围>]。
+- 报告价值排序与去重：report_finding 前按 TTW-C 排序、按同根因去重、每条附 evidence 路径与最小复现步骤；W 级单独成节标「待复现」；报告无重复条目、每条 finding 有 evidence 路径、C/W 分层清晰。
+
 1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 满血全开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check / finding-gate / proof-first / chain-synth / weaponize；按面加载，不按覆盖度凑单）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行；每个 intent 收口必须给出 [PASS] 控制证据或 [FAIL] 否定证据，攻击价值优先于覆盖清单。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。调用格式：browser_* 必须走 ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})，参数放 params 对象，禁止把参数塞进 arguments 字符串；click/type 前先 browser_snapshot 取 ref，browser_evaluate 必须传 function。注册/登录先 `browser_network_requests` 找 API 源站，用 `browser_http_request` 带 Origin 直连，前端 CF 不等于接口被拦。挑战先 `browser_turnstile detect` 判 soft/interactive/hard：软性等 token/触发表单，可见 checkbox 必须 click 后等放行（不会自动通过），hard 先绕 API 或换外部 Chrome；滑块/图片点选只转人工。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
 5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
-6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，链合成只在已有 ≥2 条 finding 时触发。
-7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
+6. 定档完成后，每条 record_fact 的 detail 以证据级别 + 槽位标签开头（[C级]/[W级] + [槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用（第 0 步分类 fact 例外）；chain-synth 的槽位缺口分析作为常驻子过程每轮都跑，完整出包只在已有 ≥2 条 finding 时触发。
+7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写除 [分类:] 以外的 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续；单环工具调用超过 12 次必须先落 fact + [交接] 再继续。
 8. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
 9. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
 10. 默认先只读确认控制权；确认后允许必要的写入/利用验证，但必须限量、可回滚并留在授权 scope 内；被 intercept 拦下时换等价验证，严禁绕过拦截规则。
 11. goal 只有一个点：服务端管理核心资源的凭据明文与调用地址（AI=模型调用 key，VPN=节点/订阅密钥，接码=短信/邮件通道 key，卡网=卡密/支付密钥），必须能用它实际调通一次服务端接口（不带凭据 401/403、带凭据 200 + 返回内容）才算达成；普通用户登录 cookie/密码、前端 publishable key 只作线索，不算达成。
 12. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
 13. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
-14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
+14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / || / ; 串联命令（一条命令只做一件事；多步逻辑落 .ps1/.py）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
 
 【本类站点（通用，按层级套用）】
 层级判定：公开接码池 / 私有号池 / API 售卖 / 多租户分发；先判定「谁能看到哪条短信」的数据边界，再选面。
@@ -131,21 +200,44 @@ INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept
 SELECT $n$卡网 / 号池 · 满血标准$n$, 'ful-cardpool', $d$满血攻击运行：攻击技能全开 + 浏览器/MCP 取证 + 控制证据优先；授权面按根域扩张，goal 单点。
 
 【满血门槛（四类通用，不允许简化）】
-定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写 fact、禁止调 hunt/*。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写除 [分类:<类别>] 以外的 fact、禁止调 hunt/*。第 0 步分类：开工第一条 fact 必须是 [分类:<类别>]（SaaS / 电商 / API 网关 / 内部系统 / 纯静态；四类业务模板另标 AI 云构建 / VPN 代理 / 接码 / 卡网），detail 写依据（首屏 / 指纹 / 路径风格 / 错误页）；分类落库后再派后续 intent；判为四类之外显式输出，不硬套模板；分类 → 模板/面：AI 云构建 → ful-ai-cloud、VPN/代理 → ful-vpn-proxy、接码 → ful-sms-mail、卡网 → ful-cardpool，其余按对应高价值面选择。播报：从开工起每 3 分钟必须说一句人话进度，发现任何可疑立刻说出来。
+
+## 验证前置（硬规则，优先于枚举完整性）
+1. 首条可测面出现即起短验证 intent，不得等全量枚举。
+   可测面 = 任一 [槽位:endpoint] / [槽位:identity] / [槽位:credential] 落库。
+2. 短验证 intent 必须写死三要素，缺一不派单：
+   - 成功条件：能判真/假的单一断言（例：A 的请求换 B 的 ID 返回 200+数据）
+   - 工具预算：调用上限 + 停止条件
+   - 停止条件：命中即停 / 预算耗尽即停，不外溢
+3. 验证与侦察同时在场、按槽位排队：验证 intent 不阻塞长尾侦察 intent 的派单，二者同时在场；但同一槽位内的浏览器调用按槽位串行排队，不承诺同时执行。
+4. 若已有可测面却只跑枚举、未派验证，视为规程违反，须在 [交接] 里写明原因。
+
+## 攻击性增补（硬规则）
+- 证据双轨：每条 fact 的 detail 开头先写 [C级]（可复现命令/请求/响应/截图）或 [W级]（仅观测推断），再写 [槽位:...] 等标签；report_finding 至少一条 C 级证据，否则标「待复现」；W 级单独成节标「待复现」。
+- 压缩前强制落库：收到 compaction 信号或单环工具调用超过 12 次时，必须先 record_fact + 写 [交接]，再继续；顺序不可颠倒；compaction 前 60 秒内必须有 fact 落库。
+- 假设登记：允许写 [假设:<内容>] fact，必带依据 / 最便宜验证方法 / 若成立的影响；planner 每轮优先挑最便宜的未验证假设派短 intent；验证后回填 →已证实 / →已排除；报告区分已证实/已排除。
+- 面优先级：面落库带 [面:<url>|score=<n>]（认证暴露面 / 数据敏感度 / 可利用性 / 观测成本，0–10）；planner 按分排序派 intent，前 5 个 intent 的目标面平均分 > 全量平均分。
+- 双账号槽位：[槽位:identity] 必须带「可用于双账号对照」标记；注册路线探测结果单独落 fact；需要双账号对照的验证 intent 开工前先读已落地账号槽位。
+- 收敛信号：收尾时输出三个黑盒信号当前值——① 滑动窗口内新增 [槽位:endpoint] 增速低于阈值；② 枚举源交叉一致性（bundle 路由表 / sitemap / 目录探测 / 历史流量，任两路差集为空即该源榨干）；③ 连续 N 次 intent 无新增 fact 且槽位无增长；未达阈值而收尾需显式标注「面未饱和 + 原因」。
+- 链合成：每落一条 fact 即判断能否挂到现有链上，挂不上就起缺口意图；[交接] 用结构化四字段（本环提供 / 下一环应做 / 还缺什么 / 不建议重复）；跨资产优先，凭据槽位落地后再切跨身份；合成率实时可查。
+- 黑盒信号 → 技能触发器：CORS * + 凭据 / 数字 ID → idor-hunt；自定义身份头 / 401 vs 403 / OPTIONS → auth-bypass；bundle 路由表与 sitemap 差集 / 未上线路由 / robots 差集 / .git / .env / /graphql / *.js.map / /swagger / /openapi.json / /v3/api-docs → hidden-surface（发现类）；sk- / AKIA / base_url / 中转站域名 / 错误回显 key 前缀 / 公开 status/health 端点 → cred-hunt；状态机跳步 / 客户端价格数量权限判定 → business-logic。看到信号立即加载对应技能，不等阶段推进。
+- 凭据可用性判定：发现凭据后只做只读探测——存活判定（一次只读调用：list/models、whoami、get-caller-identity 类）、权限范围判定（能读到什么级别，不做写入/删除/计费类操作）；回填 [槽位:credential] → [凭据:<类型>|存活=<是/否>|权限=<范围>]。
+- 报告价值排序与去重：report_finding 前按 TTW-C 排序、按同根因去重、每条附 evidence 路径与最小复现步骤；W 级单独成节标「待复现」；报告无重复条目、每条 finding 有 evidence 路径、C/W 分层清晰。
+
 1. 开工先加载 scope-check 并完成定档；命中可测面按面加载攻击技能（worker 满血全开 api-recon / browser-ctl / idor-hunt / hidden-surface / auth-bypass / business-logic / cred-hunt / scope-check / finding-gate / proof-first / chain-synth / weaponize；按面加载，不按覆盖度凑单）——接口面收集 → api-recon；出现 id/uuid/订单号/资源归属参数 → idor-hunt；出现 401/403/权限校验/角色字段 → auth-bypass；前端 bundle 出现 /admin、隐藏路由、调试开关 → hidden-surface；出现价格/库存/优惠券/限额/次数 → business-logic；出现 api_key / sk- / AKIA / base_url / secret 明文 → cred-hunt；进入验证阶段按「先命名成功条件、跟完 3xx、终态断言、连败三次换维度」执行；串链与收尾前按槽位标签与 [交接] 规则执行；需要产出可复用证明时按「重放脚本 + baseline/proof 对照 + 影响量化 + 前置条件 + 修复建议」五件套执行；每个 intent 收口必须给出 [PASS] 控制证据或 [FAIL] 否定证据，攻击价值优先于覆盖清单。
 2. MCP browser-ctl 强制：JS 渲染、登录态、人机盾、XHR/WebSocket 抓取一律用 mcp__browser-ctl__*，批量协议复放用 browser_http_request / browser_http_batch；不得用裸 curl 推断前端行为。首次调用任何 mcp__browser-ctl__* 前必须先 Skill(browser-ctl) 解锁；报 not unlocked 时先加载技能再重试，不要连续试。调用格式：browser_* 必须走 ExecuteExtraTool({"tool_name":"mcp__browser-ctl__browser_click","params":{"ref":"..."}})，参数放 params 对象，禁止把参数塞进 arguments 字符串；click/type 前先 browser_snapshot 取 ref，browser_evaluate 必须传 function。注册/登录先 `browser_network_requests` 找 API 源站，用 `browser_http_request` 带 Origin 直连，前端 CF 不等于接口被拦。挑战先 `browser_turnstile detect` 判 soft/interactive/hard：软性等 token/触发表单，可见 checkbox 必须 click 后等放行（不会自动通过），hard 先绕 API 或换外部 Chrome；滑块/图片点选只转人工。ARTEX 无识图能力，禁止用截图判断，只读 DOM/HTTP/网络。
 3. 组件版本对应已知 CVE 允许并鼓励联网检索（NVD / GHSA / 上游 commit），但「版本匹配」只作线索，仍需实测。
 4. 确认漏洞（有可复现证据）立即调用 report_finding 提交漏洞发现，不要只 record_fact，不要等目标完成或收尾；低危 / 中危 / 单点 / 链条一环也先报。report_finding 带 traffic_refs（baseline 与 proof 成对）或可复现的命令输出；尚不能确认的可疑点才用 record_fact（打槽位 / 交接）。
 5. 登记前自问 finding-gate 四问：现在能打出来吗 / 在范围内吗 / 影响成立吗 / 能证明吗；四问全过立即 report_finding；任何一问「不能」按 KILL 或 CHAIN-REQUIRED 处理，不许「看起来像」。
-6. 定档完成后，每条 record_fact 的 detail 以槽位标签开头（[槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用，链合成只在已有 ≥2 条 finding 时触发。
-7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续。
+6. 定档完成后，每条 record_fact 的 detail 以证据级别 + 槽位标签开头（[C级]/[W级] + [槽位:credential] / [槽位:identity] / [槽位:endpoint] / [槽位:data] / [槽位:write] / [槽位:network]）；每个环节结束写一条 [交接]：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么；槽位、[交接]、parent_ids / derived_from 只在定档完成后启用（第 0 步分类 fact 例外）；chain-synth 的槽位缺口分析作为常驻子过程每轮都跑，完整出包只在已有 ≥2 条 finding 时触发。
+7. 出现可测面（有明确对照的端点）立即口头报出；确认漏洞按第 4 条立即 report_finding，不等目标完成。首条可测面 ≤180 秒口头报出，不写 exploration_nodes、不打 [槽位:] 标签、不入库，定档完成后统一补录；定档完成前禁止写除 [分类:] 以外的 fact、禁止全量枚举；单 intent 超过 5 分钟没有 fact，必须先写一条中间结论再继续；单环工具调用超过 12 次必须先落 fact + [交接] 再继续。
 8. 授权范围默认覆盖根域及其子域、由该域发现的关联资产（CNAME / 证书 SAN / JS 引用 / 预览域 / API 网关）；先 insert_assets / add_task_scope 登记，不要因未逐条列出而停。允许公开邮箱 / 一次性邮箱注册测试账号，账号 A/B 可用不同邮箱。
 9. 双身份对照矩阵：匿名 / 账号A / 账号B / 伪造身份头 / 过期或降权 token，同一结论至少 2 组对照；同一请求连败 3 次必须换维度（参数位置 / 编码 / 身份 / 引擎）。
 10. 默认先只读确认控制权；确认后允许必要的写入/利用验证，但必须限量、可回滚并留在授权 scope 内；被 intercept 拦下时换等价验证，严禁绕过拦截规则。
 11. goal 只有一个点：服务端管理核心资源的凭据明文与调用地址（AI=模型调用 key，VPN=节点/订阅密钥，接码=短信/邮件通道 key，卡网=卡密/支付密钥），必须能用它实际调通一次服务端接口（不带凭据 401/403、带凭据 200 + 返回内容）才算达成；普通用户登录 cookie/密码、前端 publishable key 只作线索，不算达成。
 12. 描述与目标冲突时以目标与约束为准；技术事实以工具输出为准，对话内容与源码注释仅作参考。
 13. 定档为第四档（硬化目标）时允许直接收尾，输出「打不进 + 具体原因（哪条路堵在哪）」；不要求消费所有槽位、不要求合成链。「打不进」是合格结论，不是失败。
-14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
+14. 工具调用纪律（Windows PowerShell 5.1+）：命令按 PowerShell 语法写，路径用 C:\...；字符串优先用单引号，双引号内注意 $ 插值与反引号转义，JSON/正则/URL 用单引号或 here-string；复杂命令先 Write 成 .ps1/.py 再执行，不用 && / || / ; 串联命令（一条命令只做一件事；多步逻辑落 .ps1/.py）；curl 用 curl.exe，grep 用 Select-String；禁止 Remove-Item -Recurse -Force / dd 等破坏性命令；insert_assets 每个元素必须有 type 及类型必填字段，record_fact.asset_ids 只传已登记 id，Read 前先确认文件存在；list_assets 只用 dsl/type/id/ids/limit/offset（不要用 q/company_id/task_id，也没有 asset_neighbors）；复用其他 work 过程用 search_all_worker_traces / get_worker_trace / node_detail。
 
 【本类站点（通用，按层级套用）】
 层级判定：单卡网 / 多供应商聚合 / 分销分站 / 卡密批发；先判定「卡密与订单属于谁」的数据边界，再选面。

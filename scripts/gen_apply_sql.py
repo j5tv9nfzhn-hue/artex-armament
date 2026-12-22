@@ -59,7 +59,7 @@ INSERT INTO tools (key, system, description, schema, agents, enabled, kind, exec
 VALUES (
   'powershell',
   false,
-  $tool$Windows PowerShell 5.1+（本机默认执行环境）。Bash 工具的外层执行器就是 PowerShell：命令直接按 PowerShell 语法写，不要套 bash.exe / git-bash.exe，也不要写 /c/... POSIX 路径。路径用 C:\\...；字符串优先单引号，双引号注意 $ 插值与反引号转义；不要用 && / ||（用 ; 与 $LASTEXITCODE 判断）；curl 用 curl.exe，grep 用 Select-String；复杂命令先 Write 成 .ps1/.py 再执行（.ps1 用 powershell -NoProfile -ExecutionPolicy Bypass -File）。输出过大先落盘，再用 Get-Content / Select-String 读。$tool$,
+  $tool$Windows PowerShell 5.1+（本机默认执行环境）。Bash 工具的外层执行器就是 PowerShell：命令直接按 PowerShell 语法写，不要套 bash.exe / git-bash.exe，也不要写 /c/... POSIX 路径。路径用 C:\\...；字符串优先单引号，双引号注意 $ 插值与反引号转义；禁用 && / || / ; 串联（一条命令只做一件事；多步逻辑落 .ps1/.py，用 if ($LASTEXITCODE -eq 0) 判断）；curl 用 curl.exe，grep 用 Select-String；复杂命令先 Write 成 .ps1/.py 再执行（.ps1 用 powershell -NoProfile -ExecutionPolicy Bypass -File）。输出过大先落盘，再用 Get-Content / Select-String 读。$tool$,
   '{}'::jsonb,
   '["goals", "planner", "mainagent", "worker", "auto", "pentest", "reporter", "retester"]'::jsonb,
   true,

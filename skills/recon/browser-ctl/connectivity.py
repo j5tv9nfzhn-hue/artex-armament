@@ -1,9 +1,5 @@
 # -*- coding: utf-8 -*-
-"""启动前连通性自检（照搬 grokRegister-cpa 的 connectivity.py：返回 (name, ok, detail) 列表）。
-
-用途很实在：上一代浏览器 MCP 挂在「没有浏览器内核」上，报错只是
-`context canceled`，agent 完全看不出原因。这里每一项都给可读结论。
-"""
+"""启动前连通性自检：返回 (name, ok, detail) 列表，每一项都给可读结论。"""
 from __future__ import annotations
 
 import os
@@ -47,7 +43,7 @@ def check_deps(cfg: Dict) -> CheckResult:
     missing = []
     versions = []
     for mod, imp in (("DrissionPage", "DrissionPage"), ("curl_cffi", "curl_cffi"),
-                     ("psutil", "psutil")):
+                     ("psutil", "psutil"), ("patchright", "patchright")):
         try:
             m = __import__(imp)
             versions.append(f"{mod} {getattr(m, '__version__', '?')}")
@@ -69,7 +65,7 @@ def check_chrome(cfg: Dict) -> CheckResult:
     for path in DEFAULT_CHROME:
         if os.path.isfile(path):
             return ("chrome", True, f"{path}（DrissionPage 直接驱动，无需下载内核）")
-    return ("chrome", False, "本机没有 Chrome/Edge —— 这正是上一代浏览器 MCP 起不来的根因；装一个 Chrome 即可")
+    return ("chrome", False, "本机没有 Chrome/Edge；安装 Chrome 或 Edge 即可")
 
 
 def check_port(cfg: Dict) -> CheckResult:

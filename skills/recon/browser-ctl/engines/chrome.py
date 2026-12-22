@@ -18,9 +18,15 @@ import net_capture as nc
 import page_snapshot as ps
 import session_store as ss
 from config import load_config, resolve_dir
-from engines.common import clip, is_blocked, normalize_url, write_json, evidence_name
+from engines import capabilities
+from engines.common import clip, find_matches, is_blocked, normalize_url, write_json, evidence_name
 
 NAME = "chrome"
+CAPABILITIES = capabilities.CHROME
+
+
+def supports(cap: str) -> bool:
+    return capabilities.supports(CAPABILITIES, cap)
 
 
 def _cfg() -> Dict:
@@ -486,20 +492,12 @@ def evaluate(script: str, tab_id: str = "", args: Optional[List] = None,
 
 
 def find(text: str = "", regex: str = "", tab_id: str = "", flags: str = "i") -> Dict:
-    """在最新快照文本里按文本/正则过滤（等价上一代技能的 find 命令）。"""
+    """在最新快照文本里按文本/正则过滤。"""
     tab = _tab(tab_id or None)
     snap = ps.take_snapshot(tab, max_nodes=_limit("snapshot_max_nodes", 400))
-    lines = snap["text"].splitlines()
-    hits = []
-    if regex:
-        pattern = re.compile(regex, re.IGNORECASE if "i" in flags.lower() else 0)
-        hits = [ln for ln in lines if pattern.search(ln)]
-    elif text:
-        needle = text.lower()
-        hits = [ln for ln in lines if needle in ln.lower()]
-    else:
-        raise ValueError("text 与 regex 至少给一个")
-    return {"matched": len(hits), "lines": hits[:60], "total_refs": snap["count"]}
+    out = find_matches(snap["text"], text=text, regex=regex, flags=flags)
+    out["total_refs"] = snap["count"]
+    return out
 
 
 def wait_for(kind: str, value: str = "", timeout: float = 10, tab_id: str = "") -> Dict:
@@ -552,7 +550,7 @@ def screenshot(name: str = "", ref: str = "", full_page: bool = False,
 
 
 def tabs(action: str = "list", tab_id: str = "", url: str = "",
-         index: Optional[int] = None) -> Dict:
+         index: Optional[int] = None, activate: bool = False) -> Dict:
     browser_obj = bs.active_browser()
     if browser_obj is None:
         return {"action": action, "tabs": [], "note": "浏览器未启动"}
@@ -563,8 +561,16 @@ def tabs(action: str = "list", tab_id: str = "", url: str = "",
         max_tabs = _limit("max_tabs", 10)
         if len(browser_obj.tab_ids) >= max_tabs:
             raise RuntimeError(f"已达 max_tabs={max_tabs}，先关掉不用的标签")
+        previous = browser_obj.latest_tab.tab_id if browser_obj.tab_ids else ""
         tab = browser_obj.new_tab(url if url else None)
-        return {"action": "new", "tab_id": tab.tab_id, "url": tab.url, "tabs": bs.list_tabs()}
+        if not activate and previous:
+            # 默认后台建页：不抢用户/agent 当前正在看的标签
+            try:
+                browser_obj.activate_tab(previous)
+            except Exception:  # noqa: BLE001
+                pass
+        return {"action": "new", "tab_id": tab.tab_id, "url": tab.url,
+                "activated": bool(activate), "tabs": bs.list_tabs()}
     ids = list(browser_obj.tab_ids)
     if act in ("select", "activate"):
         target = tab_id
@@ -709,28 +715,25 @@ def storage_apply(path: str = "", name: str = "", tab_id: str = "") -> Dict:
 
 def requests_list(limit: int = 0, host: str = "", keyword: str = "", status: int = 0,
                   types: Optional[List[str]] = None, static: bool = False,
-                  filename: str = "", tab_id: str = "") -> Dict:
+                  filename: str = "", tab_id: str = "", reveal: bool = False) -> Dict:
     tab = _tab(tab_id or None)
     nc.ensure_listening(tab)
     rows = nc.rows(tab, limit=int(limit or _limit("capture_limit", 200)), host=host,
                    keyword=keyword, status=status or None,
-                   types=None if static else (types or _cfg().get("capture_types")))
-    lines = [f"# 留痕 {len(rows)} 条（详情用 browser_network_request index=N）",
-             "序号  状态  方法   类型        URL"]
-    for row in rows:
-        lines.append(f"{row['n']:>3}  {row['status'] or '---'}  {row['method']:<6} "
-                     f"{row['type'][:10]:<10} {row['url'][:110]}")
-    out = {"count": len(rows), "table": "\n".join(lines),
+                   types=None if static else (types or _cfg().get("capture_types")),
+                   static=static)
+    out = {"count": len(rows), "table": nc.render_table(rows),
            "captured_total": nc.captured_count(tab)}
     if filename:
         out["evidence_file"] = write_json(_dirs()["evidence"], filename, out)
     return out
 
 
-def request_detail(index: int, filename: str = "", tab_id: str = "") -> Dict:
+def request_detail(index: int, filename: str = "", tab_id: str = "",
+                   reveal: bool = True) -> Dict:
     tab = _tab(tab_id or None)
     out = nc.detail(tab, int(index), body_limit=_limit("body_limit", 20000),
-                    evidence_dir=_dirs()["evidence"])
+                    evidence_dir=_dirs()["evidence"], reveal=reveal)
     if filename:
         out["evidence_file"] = write_json(_dirs()["evidence"], filename, out)
     return out
@@ -752,7 +755,7 @@ def capture_clear(tab_id: str = "") -> Dict:
 
 
 def close() -> Dict:
-    """收尾：关浏览器；临时 profile 删除，持久 profile 保留。"""
+    """收尾：关浏览器；临时 profile 删除，持久/槽位 profile 保留。"""
     info = bs.runtime_info()
     bs.stop_browser()
     return {"stopped": True, "was": info}
@@ -937,5 +940,5 @@ def click_at(x: float, y: float, button: str = "left", double: bool = False,
 
 def live_view(action: str = "start", quality: int = 60, max_width: int = 1280,
               tab_id: str = "") -> Dict:
-    raise RuntimeError("实时画面需要 engine=extension（扩展用 screencast 推帧，不开第二个 CDP）；"
+    raise RuntimeError("实时画面需要 engine=patchright 或 engine=cdp（CDP screencast 推帧）；"
                        "chrome 模式请用 browser_take_screenshot 轮询")

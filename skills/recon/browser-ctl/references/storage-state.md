@@ -10,12 +10,12 @@
 {"name": "browser_storage_export", "arguments": {"name": "target"}}
 ```
 
-写到 `storage_state/<主机名>_<时间戳>.storage_state.json`，内容：
+写到 `storage_state/<时间戳>_<name 或引擎名>_<主机名>_<hash>.storage_state.json`（文件名以 `.storage_state.json` 结尾），内容：
 
 ```json
 {
   "schema": "artex-browser-storage-state/1",
-  "exported_at": "2026-11-30T15:12:04",
+  "exported_at": "2026-11-30T15:12:04+0800",
   "url": "https://target.test/app",
   "origin": "target.test",
   "user_agent": "Mozilla/5.0 … Chrome/158.0.0.0 …",
@@ -26,7 +26,7 @@
 }
 ```
 
-`storage_error` 非空说明该源读 storage 被拦（跨域 / SecurityError），不是没导出成功。
+`localStorage` / `sessionStorage` 统一是 `[[key, value], …]` 数组；`storage_error` 非空说明该源读 storage 被拦（跨域 / SecurityError），不是没导出成功。
 
 ## 复用到协议引擎
 

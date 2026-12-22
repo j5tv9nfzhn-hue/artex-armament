@@ -6,20 +6,20 @@
 
 | 组 | 技能 | 正文 | 描述 | 负责 | 一句话 |
 | --- | --- | --- | --- | --- | --- |
-| recon | `browser-ctl` | 13,525 | 223 | TTFF | 本机 Chrome + curl_cffi，导航/交互/过盾/抓包/登录态复用（47 个 MCP 工具） |
-| hunt | `idor-hunt` | 4,764 | 141 | TTV | 越权枚举：双账号协议、引用点矩阵、9 类绕过、证据成对绑定 |
-| hunt | `hidden-surface` | 3,191 | 140 | TTV + 深度 | 前端隐藏但后端裸奔：四象限矩阵 + 前端字段提权路径 |
-| hunt | `auth-bypass` | 2,617 | 116 | TTV | 401/403 后的路径与方法变体、头伪造、JWT 七弱点、会话类 |
-| hunt | `business-logic` | 2,194 | 89 | TTV | 价格数量篡改、状态机跳步、并发双花、批量赋值 |
-| discipline | `finding-gate` | 3,562 | 163 | 裁决 | 四问 + PASS/CHAIN-REQUIRED/DOWNGRADE/KILL，无证据不许报 |
-| discipline | `proof-first` | 2,812 | 114 | TTV→TTP | 先命名成功条件、跟完 3xx、终态断言、三次法则 |
-| discipline | `scope-check` | 2,860 | 125 | 边界 | 发前查范围、破坏性红绿灯、限量退避、脱敏 |
-| discipline | `win-exec` | 3,917 | 156 | 执行 | Windows 执行层：Linux→PowerShell/Git Bash/Python 命令映射、引号/UTF-8/路径规则、常见报错修复 |
-| hunt | `cred-hunt` | 3,239 | 99 | 高风险 | 服务端密钥与凭证泄露：sk-/AKIA/base_url、云凭证，含最小成本验证与计费影响证明 |
-| synthesis | `chain-synth` | 3,132 | 117 | ACD | 槽位模型、缺口意图、交接段、攻击路径输出 |
-| synthesis | `weaponize` | 3,154 | 99 | TTP | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复 |
+| recon | `browser-ctl` | 16,178 | 232 | TTFF | 槽位守护进程 + patchright/CDP + curl_cffi，导航/交互/过盾/抓包/登录态复用（48 个 MCP 工具；同 identity profile 跨任务复用） |
+| hunt | `idor-hunt` | 5,122 | 141 | TTV | 越权枚举：双账号协议、引用点矩阵、9 类绕过、证据成对绑定 |
+| hunt | `hidden-surface` | 3,865 | 140 | TTV + 深度 | 前端隐藏但后端裸奔：四象限矩阵 + 前端字段提权路径；发现类激活条件（GraphQL / source map / Swagger / robots 差集） |
+| hunt | `auth-bypass` | 2,794 | 116 | TTV | 401/403 后的路径与方法变体、头伪造、JWT 七弱点、会话类 |
+| hunt | `business-logic` | 2,311 | 89 | TTV | 价格数量篡改、状态机跳步、并发双花、批量赋值 |
+| discipline | `finding-gate` | 3,965 | 163 | 裁决 | 四问 + PASS/CHAIN-REQUIRED/DOWNGRADE/KILL，无证据不许报 |
+| discipline | `proof-first` | 2,979 | 114 | TTV→TTP | 先命名成功条件、跟完 3xx、终态断言、三次法则 |
+| discipline | `scope-check` | 3,022 | 125 | 边界 | 发前查范围、破坏性红绿灯、限量退避、脱敏 |
+| discipline | `win-exec` | 3,980 | 156 | 执行 | Windows 执行层：Linux→PowerShell/Git Bash/Python 命令映射、引号/UTF-8/路径规则、常见报错修复 |
+| hunt | `cred-hunt` | 4,032 | 99 | 高风险 | 服务端密钥与凭证泄露：sk-/AKIA/base_url、云凭证，含最小成本验证、只读可用性判定与计费影响证明 |
+| synthesis | `chain-synth` | 3,992 | 117 | ACD | 槽位模型、缺口意图、交接段、假设/面评分/收敛信号、攻击路径输出 |
+| synthesis | `weaponize` | 3,370 | 99 | TTP | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复 |
 
-正文 2.1–13.3 KB，描述全部 ≤ 223 字符（上限 500）。**12 个全部可见时 listing 1,772 / 8,000 字符（22%）**，留 4 倍余量。
+正文 2.3–15.8 KB，描述全部 ≤ 232 字符（上限 500）。**12 个全部可见时 listing 1,781 / 8,000 字符（22%）**，留 4 倍余量。
 
 ## 二、可见性矩阵（`agent_skill_visibility`）
 
@@ -51,7 +51,7 @@
 
 `browser-ctl` 同时是技能和 MCP 服务器：
 
-- 技能目录内是 Python 实现（`mcp_server.py`），暴露 47 个 `browser_*` 工具，调用前缀 `mcp__browser-ctl__`
+- 技能目录内是 Python 实现（`mcp_server.py`），暴露 48 个 `browser_*` 工具，调用前缀 `mcp__browser-ctl__`
 - 注册在 `mcp_servers`：`transport=stdio`、`command=python`、`args=["<ARTEX>/skills/browser-ctl/mcp_server.py"]`
 - 技能 front matter 声明 `mcps: browser-ctl`，ARTEX 加载该技能时会解锁这些工具；同时 `agent_visibility` 让它们对 agent 直接可见（两条路都通，任一条生效即可）
 

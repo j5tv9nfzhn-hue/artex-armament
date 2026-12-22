@@ -15,7 +15,7 @@ import threading
 import time
 from typing import Dict, List, Optional
 
-from engines.common import clip, evidence_name, redact, write_json
+from engines.common import SENSITIVE_HEADERS, clip, evidence_name, redact, write_json
 
 IMPERSONATE_CHAIN: List[str] = ["chrome142", "chrome", "chrome136", "chrome133a", "safari18_0", "edge101"]
 
@@ -124,7 +124,10 @@ class ProtocolClient:
                     "http_version": getattr(resp, "http_version", ""),
                     "elapsed_s": elapsed,
                     "redirects": [str(r.status_code) + " " + str(r.url) for r in (resp.history or [])],
-                    "req_headers_sent": dict(getattr(resp, "req_headers", None) or headers or {}),
+                    "req_headers_sent": {
+                        str(k): (str(v) if reveal else redact(str(k), v))
+                        for k, v in dict(getattr(resp, "req_headers", None) or headers or {}).items()
+                    },
                     "headers": {k: (v if reveal else redact(k, v))
                                 for k, v in dict(resp.headers).items()},
                     "cookies_after": ({str(k): str(v) for k, v in dict(session.cookies).items()}
@@ -133,7 +136,13 @@ class ProtocolClient:
                     "body_len": len(body),
                 }
                 out["body"], out["truncated"] = clip(body, limit)
-                if out["truncated"] and evidence_dir:
+                # 详情类默认给原文（复放要用），所以只要带敏感头就落盘并回路径，
+                # 让「偷到凭据 → 直接复放」这条链不依赖上下文里的那一份。
+                sensitive = any(str(k).lower() in SENSITIVE_HEADERS
+                                for k in (headers or {})) or any(
+                    str(k).lower() in SENSITIVE_HEADERS
+                    for k in dict(getattr(resp, "req_headers", None) or {}))
+                if evidence_dir and (out["truncated"] or sensitive):
                     out["evidence_file"] = write_json(
                         evidence_dir, evidence_name("http", str(resp.url)),
                         {"meta": {k: v for k, v in out.items() if k != "body"}, "body": body})
@@ -155,18 +164,22 @@ class ProtocolClient:
 
 
 def as_curl(method: str, url: str, headers: Optional[Dict] = None,
-            data=None, cookies: Optional[Dict] = None, reveal: bool = False) -> str:
+            data=None, cookies: Optional[Dict] = None, reveal: bool = False,
+            body_file: str = "") -> str:
     """回一条等价 curl.exe 命令，方便 agent 把结论交接给 PowerShell。
 
     默认脱敏（结论里不泄露 Cookie 原值）；`reveal=true` 给可执行的原文命令，
     用于武器化复放（weaponize 的"重放脚本"这一件）。
+    大 body 由调用方落盘后传 `body_file`，命令用 `--data-binary '@<path>'`，不截断。
     """
     parts = [f"curl.exe -i -X {str(method or 'GET').upper()} '{url}'"]
     for key, value in (headers or {}).items():
         parts.append(f"-H '{key}: {value if reveal else redact(str(key), value)}'")
     for key, value in (cookies or {}).items():
         parts.append(f"-b '{key}={value if reveal else '***'}'")
-    if data:
+    if body_file:
+        parts.append(f"--data-binary '@{body_file}'")
+    elif data:
         body = data if isinstance(data, str) else _json.dumps(data, ensure_ascii=False)
-        parts.append(f"--data '{clip(body, 300)[0]}'")
+        parts.append(f"--data '{body}'")
     return " ".join(parts)
