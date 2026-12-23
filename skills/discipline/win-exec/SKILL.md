@@ -8,6 +8,11 @@ description: Windows 执行层：把 Linux 命令映射到 PowerShell / Git Bash
 本机是 Windows。ARTEX 的 Bash 工具外层是 **Windows PowerShell 5.1+**，不是 Git Bash；
 hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell 命令前，按本技能选 shell、改语法、定编码。
 
+## 激活条件（黑盒信号 → 立即加载，不等阶段推进）
+
+- 在 Windows 上执行任何 shell 命令之前（Bash 工具外层即 PowerShell）。
+- 需要把 Linux 命令映射到 PowerShell / Git Bash / Python，或遇到引号、UTF-8、路径、`At line:1 char`、找不到文件、中文乱码报错。
+
 ## 1. 选 shell（按优先级）
 
 | 场景 | 用什么 | 说明 |

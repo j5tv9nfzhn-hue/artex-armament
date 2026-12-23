@@ -4,7 +4,7 @@
 子命令
   verify                       校验仓库内全部技能（front matter / 命名 / 预算）
   install --artex-dir DIR      把技能摊平拷贝进 <ARTEX>/skills（保留本地已有文件）
-  db --artex-dir DIR           执行 db/apply.sql，并按真实路径注册 browser-ctl MCP
+  db --artex-dir DIR           执行 db/apply.sql（提示词、技能可见性、PowerShell shell 描述与 patchright-cli MCP 注册/绑定）
 
 示例
   python scripts/artex_arm.py verify
@@ -23,7 +23,6 @@ import pathlib
 import shutil
 import subprocess
 import sys
-import tempfile
 
 try:
     import yaml
@@ -139,7 +138,7 @@ def cmd_install(args: argparse.Namespace) -> int:
     print(f"\n复制 {copied} 个文件，跳过已有 {skipped} 个，忽略运行产物 {ignored} 个"
           + ("（dry-run，未落盘）" if args.dry_run else ""))
     if skipped:
-        print("保留既有文件（如 browser-ctl/config.json）；需要覆盖请加 --force")
+        print("保留既有文件；需要覆盖请加 --force")
     return 0
 
 
@@ -181,57 +180,21 @@ def _find_psql(explicit: str | None) -> str:
 
 def cmd_db(args: argparse.Namespace) -> int:
     artex = pathlib.Path(args.artex_dir).resolve()
-    mcp_script = (artex / "skills" / "browser-ctl" / "mcp_server.py").as_posix()
-    mcp_script_sql = mcp_script.replace("'", "''")
     dsn = args.dsn or _dsn_from_config(artex)
     if not dsn.startswith("postgres"):
         raise SystemExit("--dsn 需要 postgres:// URL")
-    mcp_sql = f"""INSERT INTO mcp_servers (name, transport, command, args, env, enabled)
-VALUES ('browser-ctl', 'stdio', 'python', jsonb_build_array('{mcp_script_sql}'), '{{}}'::jsonb, true)
-ON CONFLICT (name) DO UPDATE
-   SET transport = EXCLUDED.transport, command = EXCLUDED.command,
-       args = EXCLUDED.args, enabled = true, updated_at = now();
-
--- 只给真正要用浏览器的 agent：planner 的提示词禁止自行探测，goals/reporter 不需要浏览器
-INSERT INTO agent_visibility (agent_id, resource_kind, resource_id, mcp_tool_name, enabled)
-SELECT a.id, 'mcp', m.id, '', true FROM agents a CROSS JOIN mcp_servers m
- WHERE m.name = 'browser-ctl'
-   AND a.key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester')
-ON CONFLICT (agent_id, resource_kind, resource_id, mcp_tool_name) DO UPDATE SET enabled = true;
-
-DELETE FROM agent_visibility v
- USING mcp_servers m, agents a
- WHERE v.resource_kind = 'mcp' AND v.resource_id = m.id AND m.name = 'browser-ctl'
-   AND v.agent_id = a.id
-   AND a.key NOT IN ('worker', 'auto', 'pentest', 'mainagent', 'retester');
-
--- 工具清单变更后必须让 ARTEX 重新发现，否则会继续用旧缓存（例如 44 个工具）
-DELETE FROM mcp_tools_cache
- WHERE server_id IN (SELECT id FROM mcp_servers WHERE name = 'browser-ctl');
-"""
     psql = args.psql or ("psql" if args.dry_run else _find_psql(args.psql))
     env = dict(os.environ, PGCLIENTENCODING="UTF8")
-    fd, tmp_name = tempfile.mkstemp(suffix=".sql")
-    os.close(fd)
-    tmp = pathlib.Path(tmp_name)
-    tmp.write_text(mcp_sql, encoding="utf-8")
-    try:
-        for sql_file in (ROOT / "db" / "apply.sql", tmp):
-            cmd = [psql, "-v", "ON_ERROR_STOP=1", "-f", str(sql_file), "-d", dsn]
-            print("$ " + re.sub(r"://([^:/@]+):[^@]*@", r"://\1:***@", " ".join(cmd)))
-            if args.dry_run:
-                continue
-            proc = subprocess.run(cmd, env=env, text=True, capture_output=True)
-            if proc.returncode != 0:
-                print(proc.stdout, proc.stderr, sep="\n")
-                return proc.returncode
-            print(proc.stdout.strip() or "(no output)")
-    finally:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-    print(f"\nMCP 注册路径: {mcp_script}")
+    cmd = [psql, "-v", "ON_ERROR_STOP=1", "-f", str(ROOT / "db" / "apply.sql"), "-d", dsn]
+    shown = re.sub(r"://([^:/@]+):[^@]*@", r"://\1:***@", " ".join(cmd))
+    print(f"$ {shown}")
+    if args.dry_run:
+        return 0
+    proc = subprocess.run(cmd, env=env, text=True, encoding="utf-8", errors="replace", capture_output=True)
+    if proc.returncode != 0:
+        print(proc.stdout, proc.stderr, sep="\n")
+        return proc.returncode
+    print(proc.stdout.strip() or "(no output)")
     return 0
 
 
@@ -260,7 +223,7 @@ def main() -> int:
     i.add_argument("--exclude", help="跳过这些技能，逗号分隔")
     i.set_defaults(func=cmd_install)
 
-    d = sub.add_parser("db", help="应用提示词与可见性，并注册 MCP")
+    d = sub.add_parser("db", help="应用提示词、技能可见性与 shell 描述")
     d.add_argument("--artex-dir", required=True)
     d.add_argument("--dsn", help="postgres:// 连接串，默认读 <ARTEX>/config.json")
     d.add_argument("--psql", help="psql 可执行文件路径")

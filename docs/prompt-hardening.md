@@ -1,87 +1,46 @@
-# 提示词加固：planner v3 / worker v2
+# 提示词加固：planner v3 / worker v2 / 执行类共享段
 
-技能只能约束"怎么写"，管不了"谁来收尾"。ARTEX 的多代理结构里，链条断在交接处：worker A 拿到了线索、跑完就结束，planner 在另一头看不到价值，于是按覆盖度收了尾。这一层必须改提示词。
+技能只能约束"怎么写"，管不了"谁来收尾"。ARTEX 的多代理结构里，链条断在交接处：worker A 拿到了线索、跑完就结束，planner 在另一头看不到价值，于是按覆盖度收了尾。这一层必须改提示词。同样地，只给 worker / planner 写技能规则不够：pentest 是自规划自执行的独立渗透 agent，auto / mainagent / retester / reporter 也会用到技能与工具，必须有同一份「信号→加载、Skill() 契约、MCP 触发与降级、防冗余/未加载、主动性」规则段。
 
-改动方式：**不动内置默认，指针切到新版本**——planner 整篇替换（v3），worker 在内置 v1 之后追加（v2）。`db/apply.sql` 幂等，重复执行不会生成重复版本，也不会在旧版本上叠加重复规则。
+改动方式：**不动内置默认，指针切到新版本**——planner 整篇替换（v3），worker 在内置 v1 之后追加（v2），auto / pentest / mainagent / reporter / retester 在内置 v1 之后按顺序合并追加 PowerShell 环境段与技能/MCP 契约段（v3，单条目写入）；goals 只追加 PowerShell 环境段。`db/apply.sql` 幂等，重复执行不会生成重复版本，也不会在旧版本上叠加重复规则。
+
+> 设计约束：提示词/模板/技能不硬编码轮次、时间、并发、条数、百分比等运营上限；这些由任务态势、运行时预算、可用容量与 agent 判断决定。goal 以任务 `goal` 字段和任务约束为唯一验收口径，站点分类/模板只用于选攻击面。数据库层只写本包提示词、本包技能可见性与五类模板，不改动 `settings` / `agents`，不禁用或移除 `recon` 等其他技能。
 
 > 字符口径：`prompts/*.md` 头部标注的是**整个 markdown 文件**长度；真正拼进提示词的是 `---` 之后的正文。当前正文以磁盘实际为准（见版本表）。
 
-## 一、worker v2：会说话 + 让线索有结构地留下来
+> 规则归属：提示词只保留各自角色的决策/执行规则；技能与 MCP 的触发、加载、兜底、降级与主动性归 `prompts/skills-mcp.md`（执行类共享）、`prompts/worker-v2.md`「技能与 MCP」段（worker 自包含）与 `prompts/planner.md`（planner 自用与派单信号）。其余规则（槽位/交接/假设/面优先级/收敛信号/深度/链合成/攻击升级阶梯归 `chain-synth`，三问/裁决/C-W 证据分级/控制权证据/报告排序去重归 `finding-gate`，成功条件/3xx/终态断言/换维度归 `proof-first`，五件套与交付形态归 `weaponize`，凭据可用性归 `cred-hunt`，公开面侦察与维护方画像归 `social-recon`，社工钓鱼与人工授权批准门槛归 `social-eng`，外网暴露面/协议层/内网各技能、Windows 归 `win-exec`、浏览器用法归 `patchright-cli` 等）的完整归属表见 [armament-model.md](armament-model.md) 第六节。
 
-追加正文 **8,635 字符**（内置 v1 1,155 → 合并 9,792），规则按优先级排列：
+## 一、设计动机
 
-1. **优先级只有一条**：【操作约束】（系统提示顶部）> v1 的三条红线 > 本节播报与提交 > 其余所有规则。任何两节冲突按这个顺序取前者，不再各自声明"最高"。
-2. **漏洞即时提交**：确认漏洞（本次真实触发、有可复现证据）必须立即调用 `report_finding`；不要只写 `record_fact`，不要等目标完成、收尾或链合成。低危 / 中危 / 单点 / 链条一环也先报，后续再用 `record_fact` / `add_intent` 补链；尚不能确认的可疑点才用 `record_fact`（打槽位 / 交接）。
-3. **播报规则**：从开工起每 3 分钟最多输出一句进度，连续 3 分钟没有任何工具调用或 fact 才算违规。一句人话，不要表格、不要编号、不要评级，三种句式任选："在看 <具体位置>，暂无发现" / "发现可疑：<具体位置>，正在验证" / "<某条路> 走不通，原因是 <一句话>，换下一条"。可疑即报，宁可报错不许瞒着。
-4. **凭据判定（goal 口径）**："账号凭证"只指**服务端凭据**（站点维护方调用/管理核心资源的密钥或账号），不是普通用户登录 cookie/密码；用户侧凭据只能写 `[槽位:credential]`。按站点类型认凭据（AI/模型站、VPN/代理、接码、卡网），**必须实测调通一次服务端接口**（不带凭据 401/403，带凭据 200 + 返回内容）才算达成；只看到字符串的标"未验证"，不报 finding、不宣称达成。
-5. **浏览器工具纪律**：首次调用 `mcp__browser-ctl__*` 前先 `Skill(browser-ctl)`；调用必须走 `ExecuteExtraTool({"tool_name":..., "params":{...}})`，禁止 `arguments` 字符串；页面操作优先 `browser_snapshot` 取 ref → `browser_click` / `browser_type` / `browser_select_option` / `browser_check`，`browser_evaluate` 只做只读探测，**禁止** JS 点 Turnstile。
-6. **挑战工具别混用**：Turnstile 只用 `browser_turnstile`（`detect|click|click_native|wait`）；非 Turnstile 的 CF 挑战（整页 5 秒盾、滑块、点选）才用 `browser_challenge`。`grade=soft` 只等 token；`interactive` 必须 click 后等放行；`hard` 先绕 API，patchright 的 persistent profile 可以继续试，不要连续刷新；失败看 `cf_stuck`，转人工。
-7. **路线：协议优先，浏览器只做人机验证**：前端逆向、接口抓取、参数枚举默认 `browser_http_request` / `browser_http_batch` 直连源站，配 `browser_network_requests` 找 host；开浏览器只有两类——JS 渲染/闭包确实拿不到的细节，以及人机验证与必须真实交互的流程。拿完就回协议。注册/登录先找 API host，用错误码判性质（`captcha_missing_token` 表示验证码在服务端，不是接口不存在）。
-8. **槽位与能力**：一槽位 = 一浏览器进程 = 一 profile = 一 IP，同槽位内多个 `mcp_server` 共用同一浏览器；双账号对照用 `browser_slot {action:"use", task, identity:"A"|"B"}` 切槽位，不要在同一个槽位里换账号。同 identity 的 profile 跨任务复用；`browser_status` 回显登录态复用 / 重新登录 + 原因。`browser_status.capabilities` 列出当前引擎能力：cdp 没有 `console`（刻意不发 `Runtime.enable`），要读 console 就换 patchright；缺能力时工具直接回 `capability` 错误，不要反复重试。
-9. **patchright 优先 + 零依赖兜底**：默认 `engine=patchright` 的 persistent profile，能过 Turnstile/滑块，不需要装扩展、不抢用户正在用的 Chrome，不要每次新建空 profile。`browser_status` 报 `connected=false` 时不要装 Playwright、不要另起空 profile，直接用 `cmd/cdp_native.py --url <目标>` 拿 token 再回协议层提交。
-10. **挑战失败先看状态**：`browser_challenge` / `browser_turnstile` / `browser_navigate` 返回 `grade=interactive|hard` 或 `engine_switch_required=true` 时先 `browser_status` 确认 `engine_effective` 是 `patchright` / `cdp` / `chrome`，不许连续点击、不许刷新。
-11. **禁止识图**：ARTEX 模型和接口不能读截图/像素；只准用 `challenge.grade` / `cf_visible` / `token_present`、DOM、HTTP body、网络请求判断，截图只作 evidence。
-12. **槽位标签与交接段**：`record_fact` 的 detail 开头先写证据级别 `[C级]` / `[W级]`，再写固定标签标注弹药类型——`[槽位:credential]` 账号/密钥/连接串、`[槽位:identity]` 可用身份或可篡改的角色字段（带「可用于双账号对照」标记）、`[槽位:endpoint]` 可访问的接口、`[槽位:data]` 枚举出的 id/内部字段/内网地址、`[槽位:write]` 能落库或能改他人数据的写入点、`[槽位:network]` 可达内网段/端口；面落库带 `[面:<url>|score=<n>]`，假设写 `[假设:<内容>]`，凭据判定写 `[凭据:<类型>|存活=<是/否>|权限=<范围>]`。收尾前写一条 `[交接]` fact，四句话：本环提供什么 / 下一环应做什么 / 还缺什么 / 不建议重复做什么。
-13. **边做边写**：每 3–5 个工具调用或每 5 分钟写一条中间 fact；单环工具调用超过 12 次必须先落 fact + `[交接]` 再继续；收到 compaction 信号先落库再继续；首条可测面 ≤180 秒口头报出（不写 `exploration_nodes`、不打 `[槽位:]` 标签、不入库），定档完成后统一补录。
-14. **授权扩张**：根域授权默认含子域与关联资产；允许公开邮箱 / 一次性邮箱注册 A/B；先 `insert_assets` / `add_task_scope` 登记。
-15. **启用时机**：槽位模型、`[交接]`、`parent_ids` / `derived_from` 只在定档完成后启用（第 0 步分类 fact 例外）；`chain-synth` 的槽位缺口分析作为 planner 常驻子过程每轮都跑，完整出包只在已有 ≥2 条 finding 时触发。
-16. **工具调用纪律（Windows PowerShell 5.1+）**：平台默认 shell 是 PowerShell，按 PowerShell 语法写命令，路径用 `C:\...`；字符串优先用单引号，双引号内注意 `$` 插值与反引号转义，JSON / 正则 / URL 用单引号或 here-string；复杂命令先 Write 成 `.ps1` / `.py` 再执行，不用 `&&` / `||` / `;` 串联命令（一条命令只做一件事；多步逻辑落 `.ps1` / `.py`）；`curl` 用 `curl.exe`，`grep` 用 `Select-String`；禁止 `Remove-Item -Recurse -Force` / `dd` 等破坏性命令；`insert_assets` 必须有 `type` 及类型必填字段；`record_fact.asset_ids` 只传已登记 id；`Read` 前先用 `Test-Path` 确认文件存在；复用其他 work 过程用 `search_all_worker_traces` / `get_worker_trace` / `node_detail`。
-17. **shell 纪律**：禁用 `&&` / `||` / `;` 串联，一条命令只做一件事；只用确定存在的命令，不确定先探测（`Get-Command` / `where.exe`）；超过两步的逻辑一律落 `.ps1` / `.py` 再执行；每条 shell 前先写一行「预期输出」，输出与预期不符即判失败，不重试第二次。
+- **worker v2（追加段）**：内置 v1 只有基础执行循环，缺少播报、提交时机、goal 判定、工具纪律、技能/MCP 契约与边做边写/续接补写。追加段按优先级排列：播报与提交 > 其余规则；社工人工授权门槛（`social-eng` 仅人工授权批准后执行，`social-recon` 不变）；确认漏洞立即 `report_finding`；可疑即报；goal 以任务 goal 为准；浏览器与 shell 只留要点并指向技能；技能与 MCP（信号即加载、Skill() 契约与兜底、MCP 发现/降级、防冗余/未加载、主动性硬规则）；槽位与交接指向 `chain-synth`；边做边写与续接补写。
+- **planner v3（整篇替换）**：内置 v1 的规划规则与多代理图谱语义不匹配。v3 保留规划者角色规则：意图产出硬底线、决策流程、判目标、定档与收尾、主路优先、串行链、提交、social-eng 人工授权门槛（无批准不生成 social-eng 意图，只在 fact / `[交接]` 记录「需要人工授权批准」）、未消费槽位不得收尾、深度判据、攻击升级阶梯、黑盒信号触发器（含外网暴露面/协议层/内网/AD/提权/隧道/内网服务信号；标注为给 worker 的派单信号，worker 按信号自加载）、planner 自用技能加载与兜底（只可见 `chain-synth` / `win-exec` / `scopesentry`，不可见 hunt 等技能）、goal 口径、韧性规则、报告形态、资产扩张；重复的详细定义改为指向技能。
+- **执行类共享段（`prompts/skills-mcp.md`）**：给 auto / pentest / mainagent / retester / reporter 追加的通用规则，覆盖：何时触发 SKILLS（Skill 工具描述 + 各技能「激活条件」，信号即加载、不等点名、按需加载、同会话不重复）；Skill() 调用契约与兜底（目录名、独立消息注入、`unknown skill` → `Available:` 重试、`Read <ARTEX>/skills/<name>/SKILL.md`、`mcps:` gating 与 patchright-cli 直接绑定全局工具）；何时触发 MCP、发现与降级（浏览器场景 vs 纯 HTTP、`<available-deferred-tools>` / `SearchExtraTools`、`ExecuteExtraTool` 的 `params` 对象、`not unlocked`、MCP 失败降级 CLI、同身份不混用）；防冗余 / 防部分无效 / 防「未加载」（单归属边界与指针、不调用角色外工具、未加载不是结论、先查已有事实、不重复同根因 finding）；主动性硬规则（信号即加载、不可用不是跳过理由、每轮自查未加载激活条件、结论立即落库、不得以「没有明确指令」为由不加载/不探测/不提交）。
+- **去重原则**：同一规则只在一个事实源定义，其他位置用 1-2 行指针；提示词不重复技能里的长规则块。
 
-## 一·五、攻击性增补（N1–N10 / G3 / G4 / G6 / G7 / P4 / P10）
-
-- **N1 第 0 步分类**：首条 fact 必须是 `[分类:<类别>]` + 依据；分类落库后再派后续 intent；模板按类别分支。
-- **N2 证据双轨**：fact detail 前缀 `[C级]` / `[W级]`；`report_finding` 至少一条 C 级证据，否则标「待复现」。
-- **N3 压缩前落库**：收到 compaction 信号或单环工具调用超过 12 次，先 `record_fact` + `[交接]` 再继续；compaction 前 60 秒内必须有 fact。
-- **N4 假设登记**：`[假设:<内容>]` 必带依据 / 最便宜验证方法 / 若成立影响；planner 优先派最便宜未验证假设；验证后回填 `→已证实` / `→已排除`。
-- **N5 面优先级**：`[面:<url>|score=<n>]`（认证暴露面 / 数据敏感度 / 可利用性 / 观测成本，0–10）；planner 按分排序。
-- **N6 发现类激活**：hidden-surface 激活条件覆盖 `/graphql`、`*.js.map`、`/swagger`、`/openapi.json`、`/v3/api-docs`、robots/sitemap 差集、`.git`、`.env`。
-- **N7 凭据可用性判定**：只读存活 + 权限范围；回填 `[凭据:<类型>|存活=<是/否>|权限=<范围>]`；不做写入/删除/计费。
-- **N8 报告排序去重**：按 TTW-C 排序、同根因去重、每条附 evidence 路径与最小复现步骤；W 级单独成节标「待复现」。
-- **N9 静态门禁**：`scripts/check_all.py` 一条命令跑 pytest / verify / 关键词 / audit SQL / 生成物哈希 / 冲突预检；全绿才算静态完工。
-- **N10 profile 复用**：同 identity 跨任务复用 profile；启动只读登录态健康检查；`browser_status` 回显登录态复用 / 重新登录 + 原因。
-- **G3 / G4 / G6 / G7 / P4 / P10**：fact 节奏（3–5 次调用或 5 分钟一条中间 fact）、双账号槽位标记、三个收敛信号、chain-synth 常驻缺口分析、黑盒信号触发器表、cred-hunt 黑盒发现触发器。
-
-## 二、planner v3：完整提示词，不再拼接 v1
-
-planner 改成**整篇替换**（`gen_apply_sql.py` 里 `full: True`），正文 **11,511 字符**，八节（含第 0 步分类、证据双轨、假设登记、面优先级、收敛信号、链合成、触发器表、压缩前落库与报告排序）：
-
-1. **本轮该产出几个意图**：硬底线是「目标未达成且没有任何 open/running 意图」时必须产出至少一个推进意图；其余情况产出 0 个意图要有正当理由（已覆盖 / 等待依赖），不是"少派更稳"的默认。
-2. **每次唤醒的决策流程**：读态势 → 判目标 → 只在确有未被覆盖的新方向时补意图；最多 4 条最高价值的，不按空槽凑数。
-3. **定档与收尾**：开工第一个动作是定档（第几档 + 突破口候选），档位定义自带在提示词里；定档完成前禁止全量枚举、禁止写除 `[分类:<类别>]` 以外的 fact、禁止调 `hunt/*`。第四档（硬化目标）允许直接收尾，输出「打不进 + 具体原因」；非第四档、目标未 met、预算耗尽时交付「已排除的路 + 还缺什么 + 下一步建议」，不要硬编"已达成"。
-4. **槽位、链合成与深度**：`[槽位:*]` 是可复用弹药；`prove_goal` 前核对未消费槽位，存在且目标未达成时禁止以"覆盖度够了"收尾，必须先派合成意图并把 `parent_ids` 指向产出该槽位的意图；意图 `done` 但既无结论也无交接段按 `blocked` 处理；深度判据是跨身份 / 跨面 / 跨资产。
-5. **goal 口径**：服务端用于调用/管理核心资源的凭据明文 + 调用地址，必须实测调通一次（200 + 返回内容）才算 met；普通用户 cookie、前端 publishable key、只能看不能调的字符串只作线索。
-6. **工具与浏览器**：`list_assets` 参数限制、`insert_assets` 必填字段、`record_fact.asset_ids` 只引用已登记 id；派单时把浏览器用法写进意图——Turnstile 只用 `browser_turnstile`、页面操作优先结构化工具、`engine_effective` 是 `patchright`/`cdp`/`chrome` 都行、`slot` 报当前槽位、只有 `engine_switch_required=true` 才要求换引擎；默认 `engine=patchright` 的 persistent profile，不装扩展、不抢用户 Chrome；同 identity 的 profile 跨任务复用，`browser_status` 回显登录态复用 / 重新登录 + 原因；双账号对照要求 worker 用 `browser_slot` 切 identity；派单前看 `browser_status.capabilities`（cdp 没有 console）。
-7. **百战不疲**：连续失败要换面而不是重复同一路径。
-8. **报告形态**：过程 finding 随发现随报；目标全部 met 后交付「攻击路径 + 复现 + 影响 + 修复」，只列 finding 不算完成。
-
-## 三、版本与回滚
+## 二、版本与回滚
 
 | agent | 内置 v1 | 本包正文 | 合并后 |
 | --- | --- | --- | --- |
-| planner | 4,343 字符（不再使用） | 完整 v3 11,511 字符 | 11,511 字符 |
-| worker | 1,155 字符 | 追加段 8,635 字符 | 9,792 字符 |
+| planner | 4,343 字符（不再使用） | 完整 v3 13,684 字符 | 13,684 字符 |
+| worker | 1,155 字符 | 追加段 5,850 字符（含技能/MCP 契约） | 7,005 字符 |
+| auto / pentest / mainagent / reporter / retester | 各自内置 v1（不变） | 合并追加 2,610 字符（`powershell-env` 293 + `skills-mcp` 2,315） | 内置 v1 + 2,610 字符 |
+| goals | 904 字符（不变） | 追加段 293 字符（仅 `powershell-env`） | 1,197 字符 |
 
-- 源文件：`prompts/planner.md`（完整提示词）、`prompts/worker-v2.md`（追加段）、`prompts/powershell-env.md`（6 个非 planner/worker agent 的 PowerShell 环境段）
+- 源文件：`prompts/planner.md`（完整提示词，13,684 字符正文）、`prompts/worker-v2.md`（worker 追加段，5,850 字符正文）、`prompts/powershell-env.md`（PowerShell 环境段，293 字符正文：goals 与 5 个执行类 agent 共用）、`prompts/skills-mcp.md`（技能/MCP 共享契约段，2,315 字符正文：auto / pentest / mainagent / reporter / retester）
+- 合并方式：`scripts/gen_apply_sql.py` 的 `prompt_block` 支持 `files` 列表：5 个执行类 agent 的单个提示词条目按顺序拼接 `powershell-env` + `skills-mcp` 正文，写入同一版本；`note` 记录合并摘要 + 各段摘要（`[合并摘要:段1+段2-base md5]`），幂等并保留 base md5 语义（内置 v1 变化时重跑会自动生成新版本）。`goals` 仍是单条目 `powershell-env`。
 - 生成 SQL：`scripts/gen_apply_sql.py` → `db/apply.sql`
-- 播种逻辑：ARTEX 的 `EnsurePrompt` 只在 `current_prompt_id IS NULL` 时补版本，所以新版本不会被启动覆盖
-- **回滚**：v1 行仍在 `agent_prompts` 表里，改指针即可——
+- 播种逻辑：ARTEX 的 `SeedPromptIfEmpty` 只在 `current_prompt_id IS NULL` 时补版本，所以新版本不会被启动覆盖
+- **回滚**：v1 行仍在 `agent_prompts` 表里，改指针即可（SQL 见 [install.md「卸载与回滚」](install.md#卸载与回滚)）。
 
-```sql
-UPDATE agents SET current_prompt_id = (
-  SELECT id FROM agent_prompts WHERE agent_id = agents.id AND version = 1)
-WHERE key IN ('planner','worker');
-```
+## 三、技能可见性（本包技能写入，旧版 playwright-cli 行清除）
 
-## 四、技能可见性（攻击优先）
+`scripts/gen_apply_sql.py` 只为本仓库技能与 `patchright-cli` 写入 `agent_skill_visibility` 的启用行，并清除本包旧版写入的 `playwright-cli` 可见性行（浏览器统一用 ARTEX 自带 `patchright-cli`，不再写入 `playwright-cli` 行），不再禁用/删除其他技能（包括官方 `recon` 技能包）；`scripts/artex_arm.py db` 只执行 `db/apply.sql`，其中会注册 `patchright-cli` MCP（stdio：`patchright-cli mcp`）并直接绑定给 worker / auto / pentest / mainagent / retester（工具全局可用，无需解锁），不删除其他 MCP 绑定。完整可见性矩阵见 [catalog.md](catalog.md) 第二节。
 
-`scripts/gen_apply_sql.py` 让 worker 满血可见：官方 `api-recon` + `browser-ctl`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`scope-check`，以及 `finding-gate`、`proof-first`、`chain-synth`、`weaponize`。worker 不只找面，还要裁决、收口、串链和出重放证明；planner 仍拿 `scope-check` + `chain-synth`，reporter 仍拿 `weaponize`，sha1 摘要幂等写入机制不动。
-
-## 五、与技能的分工
+## 四、与技能的分工
 
 | 层 | 载体 | 负责 | 缺层时的表现 |
 | --- | --- | --- | --- |
-| 试什么 | 技能（hunt/*） | 枚举覆盖面 | 只试两三种就放弃 |
+| 试什么 | 技能（hunt 组 + internal 组 + social 组） | 外网暴露面、Web/API/协议层、内网/AD/提权/隧道/内网服务与公开面/社工切入点 | 只试两三种就放弃 |
 | 算不算 | 技能（discipline/*） | 证据与裁决 | 误报、假阳性、无证据的 finding |
 | 串成什么 | 技能（synthesis/*）+ 提示词 v2 | 槽位与收尾 | 三条孤立 finding，合成率为 0 |
 
@@ -90,8 +49,44 @@ WHERE key IN ('planner','worker');
 
 两者必须一起上，这是攻击型内核三层的含义。
 
-## 执行环境层（Windows PowerShell）
+## 五、执行环境层（Windows PowerShell）
 
-agent 统一在 Windows PowerShell 5.1+ 下执行命令，不使用非 PowerShell 的 shell 环境。规则写在 worker v2 的「工具调用纪律」与 planner v3 的「Windows PowerShell 纪律」：单引号优先、注意 `$` 插值与反引号转义、复杂命令落成 `.ps1` / `.py`、`curl.exe` 代替别名 `curl`。browser-ctl 自己处理 Windows 路径与 UTF-8 输出，安装脚本同样只要求 PowerShell。
+agent 统一在 Windows PowerShell 5.1+ 下执行命令，不使用非 PowerShell 的 shell 环境。完整规则归 `skills/discipline/win-exec/SKILL.md`；worker / planner 提示词各保留 1-2 行要点并指向该技能；`goals` 使用 `prompts/powershell-env.md` 环境段；auto / pentest / mainagent / reporter / retester 在同一提示词条目里按顺序合并 `prompts/powershell-env.md` + `prompts/skills-mcp.md`（单条目多文件拼接，见上节）。patchright-cli 由 ARTEX 自带，安装脚本同样只要求 PowerShell。
 
-当前执行环境统一为 Windows PowerShell 5.1+：数据库 `tools` 使用 `powershell` shell 描述，6 个非 planner/worker agent 使用 v5 PowerShell 环境段，`gitbash-env` 技能可见性已禁用；worker / planner 与任务模板均包含「首次调用 browser-ctl 前先 `Skill(browser-ctl)`」的解锁规则。
+## 六、技能与 MCP 的触发、加载与分配
+
+本节回答四个问题；规则事实源是 `prompts/skills-mcp.md`（auto / pentest / mainagent / retester / reporter 共享）、`prompts/worker-v2.md`「技能与 MCP（信号即加载，不等点名）」段（worker 自包含）与 `prompts/planner.md` 的「黑盒信号 → 技能触发器 / 技能加载与兜底（planner 自用）」。
+
+### 1. 何时触发
+
+- **SKILLS**：每个技能的 `description` 就是激活信号（`Skill` 工具描述里逐条 `- <目录名>: <description>` 列出）；每个 `skills/*/*/SKILL.md` 正文顶部都有「激活条件（黑盒信号 → 立即加载，不等阶段推进）」。命中任一信号 → 立即 `Skill({"name":"<目录名>"})` 加载并按其执行，不等 planner/人类在意图或消息里点名；意图/用户话没写技能名不是不加载的理由；按当前面/信号按需加载，绝不一次加载全部。
+- **planner 侧**：`prompts/planner.md` 的「黑盒信号 → 技能触发器」是给 worker 的派单信号：命中信号立即派对应意图（意图 summary 写清信号与要打的面，不要求写技能名），worker 按信号自加载；planner 自身只可见 `chain-synth` / `win-exec` / `scopesentry`（需要完整规则时 `Skill({"name":"chain-synth"})` / `Skill({"name":"win-exec"})`），hunt / internal / social / finding-gate / proof-first / weaponize 等技能不可见也不尝试加载。定档完成前 worker 不加载 hunt 技能（第 0 步分类 fact 例外）。
+- **MCP**：浏览器（patchright-cli MCP 或 CLI）只在需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。MCP 工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名`）确认；调用走 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`（`params` 必为对象，禁止 `arguments` 字符串）。MCP 连接失败/调用报错 → 降级 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`），仍失败写 `[交接]` 换路线；同一身份同一会话不混用 MCP 与 CLI；并发 worker 用不同 session/profile（`task-<id>-worker-<n>`）。
+
+### 2. 如何无人工加载与分配
+
+- `db/apply.sql` 预置 `agent_skill_visibility(agent_id, skill_name, enabled)`（`skill_name` 必须等于技能目录名 `filepath.Base(s.Dir)`，不是 front matter 的 `name`）；技能摊平安装到 `<ARTEX>/skills/<name>/SKILL.md` 即生效。三个 ARTEX 自带技能 `api-recon` / `patchright-cli` / `scopesentry` 也在可见性矩阵内（`scopesentry` 为主动增强）。
+- 运行时 ARTEX 把该 agent 的全部可见技能打包成一个 `Skill` 元工具，其描述自动列出 `- <目录名>: <description>`；总预算 8,000 字符、单条 `description` 截断 500 字节（本包 23 技能全可见 listing 3,334 / 8,000，占 41%）。没有任何可见技能命中的 agent 不会拿到 `Skill` 工具。
+- 调用 `Skill({"name":"<目录名>"})` 时，instructions 以独立 user 消息（`<invoked-skill name path>`）注入；未知技能报错 `Error: unknown skill %q. Available: %s`，用报错 `Available:` 列表里的名字重试；失败/不在列表时直接 `Read <ARTEX>/skills/<name>/SKILL.md` 兜底。
+- **MCP gating vs 全局工具**：可见技能 front matter 的 `mcps:` 声明某 server → 该 server 成为 gated/deferred/locked，其工具只在调用该技能时解锁并在 ack 里 reveal；直接可见且未被任何可见技能 `mcps:` gating 的 MCP → 全局工具（session 开始即解锁），工具名出现在系统提示末尾 `<available-deferred-tools>`。本包技能都不声明 `mcps:`；ARTEX 自带 `patchright-cli/SKILL.md` 也没有 `mcps:`，且 `db/apply.sql` 注册 `patchright-cli` MCP 并直接绑定给 worker / auto / pentest / mainagent / retester，因此 patchright-cli 工具是全局工具，`Skill({"name":"patchright-cli"})` 只加载用法、不解锁工具。
+- 压缩后框架按历史 `Skill()` 调用自动重注入最近一次 `<invoked-skill>`（单技能 5,000 tokens、总 25,000 tokens）；同一会话同一技能只需调用一次，重复调用是冗余。
+- 所有执行类 agent 都带规则段：worker 在 `prompts/worker-v2.md` 自包含；auto / pentest / mainagent / retester / reporter 通过 `db/apply.sql` 把 `prompts/powershell-env.md` + `prompts/skills-mcp.md` 合并进同一提示词版本；planner 在 `prompts/planner.md` 有派单信号与自用加载规则。因此 worker / pentest 按信号自加载、planner 只派意图不点名技能也能跑。
+
+### 3. 如何避免冗余、部分无效使用与「未加载」
+
+- **按面按需加载**：每个面/信号只有一个归属技能；跨技能边界按技能正文的指针走，不叠加加载同类技能；绝不一次加载全部。
+- **同会话不重复**：同一技能只调用一次 `Skill()`；压缩后框架自动重注入最近一次调用。
+- **单归属边界矩阵与指针**：完整边界指针见 [catalog.md](catalog.md)「边界指针」；每个技能正文「边界（指针，不重复）」不重抄兄弟技能规则。
+- **MCP 防错**：工具名先发现（`<available-deferred-tools>` / `SearchExtraTools`）再 `ExecuteExtraTool`；`params` 必须是对象；报 `not unlocked` → 加载提供它的技能；连接/调用失败降级 CLI，仍失败写 `[交接]` 换路线，不在同一路径重试；不调用本角色工具集之外的工具。
+- **兜底与「未加载不是结论」**：`Skill` 报错用 `Available:` 重试；技能/工具缺失走 `Read SKILL.md` / CLI / 换工具换路线后继续；不得把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact。
+- **防重复验证与重复 finding**：动手前先看已有事实/痕迹（`search_all_worker_traces` / `recent_facts` 等，若本角色有）；不重复产出同根因 finding。
+- **可见性覆盖**：`agent_skill_visibility` 由 `db/apply.sql` 幂等写入；`VERIFY_SQL` 断言 worker / 执行类 agent 可见性覆盖（含外网/内网 7 个技能、social-eng 门槛、无 playwright-cli 行）与提示词契约词。
+
+### 4. AI 层主动性（硬规则与检查点）
+
+- 硬规则原文位置：
+  - 共享段：`prompts/skills-mcp.md`「五、主动性硬规则」——信号出现立即加载并执行；技能/工具/权限不可用不是停止或跳过的理由；每轮（或按信号检查点）自查「还有哪个可见技能的激活条件命中而未加载」；发现结论立即按本角色工具集落库；不得以「没有明确指令」为由不加载、不探测、不提交。
+  - worker：`prompts/worker-v2.md`「技能与 MCP（信号即加载，不等点名）」→「主动性硬规则」同文自包含；另有「边做边写与续接补写（硬规则）」。
+  - planner：`prompts/planner.md`「六、工具与浏览器」→「技能加载与兜底（planner 自用）」与「黑盒信号 → 技能触发器（给 worker 的派单信号，worker 按信号自加载）」——命中信号立即派意图，不等阶段推进/人工点名；每轮（或按信号检查点）自查未覆盖信号；不得以「没有明确指令」为由不加载、不派意图、不提交。
+- 检查点：每轮（或按信号检查点）自查一次可见技能的激活条件是否命中而未加载；发现结论立即落库——worker：`record_fact` / `report_finding`；planner：`add_intent` / `prove_goal`；mainagent：`add_hint` / `add_intent` / `record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets` / `list_assets` / `list_findings`；auto：`report_finding` / `insert_assets` / 编排与平台工具；retester：`record_finding_retest_result`；reporter：`update_finding_report`。
+- `db/apply.sql` 的 `VERIFY_SQL` 对 7 个 agent（planner / worker / auto / pentest / mainagent / retester / reporter）当前提示词断言上述契约词（`Skill({` / `Available` / `Read` / `/skills/` / `SearchExtraTools` / `ExecuteExtraTool` / `available-deferred-tools` / `激活条件` / `按需加载` / `不等` / `兜底` / `降级` / `not unlocked` / `unknown skill` / `params` / `arguments` / `仅人工授权批准后执行`）存在。

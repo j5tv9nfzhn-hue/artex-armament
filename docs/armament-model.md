@@ -1,16 +1,16 @@
 # 攻击型武装模型：TTW 与 ACD
 
-这套攻击型武装不是"漏洞知识合集"，而是围绕两个可测指标设计的作业规程。搞清这两个指标，才知道每个技能为什么存在、该不该加。
+这套攻击型武装不是"漏洞知识合集"，而是围绕两个可测指标设计的作业规程。搞清这两个指标，才知道每个技能为什么存在、该不该加。攻击性本身的定义（**打网站维护方最怕失去的东西**，价值按「维护方最怕的后果是否成立」定）见 [README「攻击性定义」](../README.md#攻击性定义)。
 
 ## 一、速度：TTW-C 与 TTW（Time-to-Weaponization）
 
 **默认作业目标：TTW-C（Time-to-Controllable-Evidence）**——从任务创建到产出「可证明控制权」的证据。满足任一即可：
 
 - **管理员后台可访问**：一张截图 + 一条请求响应
-- **敏感数据可读取**：一条脱敏样本 + 一条请求响应
+- **敏感数据可读取**：一条数据样本 + 一条请求响应
 - **命令执行回显**：`whoami` 级别一行
 
-TTW-C 不要求：漏洞评级、影响论证、`finding_traffic_bindings` 的 `role='proof'`、第三方可重放。只要求「操作者自己能看到结果」。不为 TTW-C 新建表或运行时钩子。
+TTW-C 不要求：漏洞评级、影响论证、`finding_traffic_bindings` 的 `role='proof'`、第三方可重放。只要求「操作者自己能看到结果」。不为 TTW-C 新建表或运行时钩子。TTW-C 只是首次可证明控制权的时间指标；正式 finding 验收仍按 `finding-gate` 要求控制权证据 baseline + proof 成对并绑定 traffic_id。
 
 **TTW（Time-to-Weaponization）** 保留为**交付模式指标**，不再是默认作业目标：从任务开始到产出「高价值且可复现的利用证明」的端到端时间。
 
@@ -44,7 +44,7 @@ SELECT (SELECT c FROM lead) - t.created_at              AS ttff,
 
 三条硬判据，满足其一才算有深度：
 
-1. **跨身份**：链上出现 ≥2 个角色（普通用户 → 管理员）
+1. **跨身份**：链上出现不同角色/权限层（普通用户 → 管理员）
 2. **跨面**：从「读」推进到「写或控制」
 3. **跨资产**：跨端口 / 子域 / 内网，而不是同一 host 换路径
 
@@ -59,7 +59,7 @@ WITH RECURSIVE walk AS (
   SELECT w.exploration_id, w.start, e.dst_id, w.depth + 1, w.path || e.dst_id
     FROM walk w
     JOIN exploration_edges e ON e.exploration_id = w.exploration_id AND e.src_id = w.node
-   WHERE w.depth < 12 AND NOT e.dst_id = ANY(w.path)
+   WHERE NOT e.dst_id = ANY(w.path)
 )
 SELECT max(depth) AS longest_chain FROM walk;
 ```
@@ -91,30 +91,53 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 
 - Claude Code 的 slash command / subagent / hook / plugin manifest，ARTEX 没有对应概念
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里
-- 技能正文是最高优先级指令，第三方内容会改写 agent 行为（绕过 guard、诱导越界）
+- 技能正文是最高优先级指令，第三方内容会改写 agent 行为（绕过 guard、偏离攻击目标）
 
-本包的取舍：**只保留 12 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，正文 2.3–15.8 KB，描述 ≤ 232 字符。
+本包的取舍：**只保留 23 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，覆盖外网暴露面与 Web/API/协议层、内网/AD/提权/隧道/内网服务、社会心理与社工、纪律与合成；正文 2.5–5.3 KB，描述 ≤ 163 字符，每个技能正文顶部都有「激活条件」并让 description 自带激活信号。端点采集交给 ARTEX 官方 `api-recon`，`hidden-surface` 只保留隐藏接口验证；浏览器统一用 ARTEX 自带 `patchright-cli`，不再写 `playwright-cli` 可见性。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
 
 ## 五、三层结构
 
 ```
-清单层（试什么）   hunt/*            → 压 TTFF / TTV
-纪律层（算不算）   discipline/*      → 防伪证、防越界，保 TTW 不被误报污染
-合成层（串成什么） synthesis/*       → 拉 ACD
-配套              prompts/ + db/    → 让"槽位"真的被写下来、被用来决定收尾
+清单层（试什么）   hunt 组           → 压 TTFF / TTV / 控制权（Web/API 清单 + external-surface 外网暴露面 + web-protocol 协议层）
+内网层（进去之后） internal 组       → 跨资产：侦察/横向、AD、提权、隧道、内网服务
+社会层（从哪切入） social 组         → 公开面侦察 + 维护方换位思考 + 钓鱼/冒充
+纪律层（算不算）   discipline 组     → 防伪证，保 TTW 不被误报污染
+合成层（串成什么） synthesis 组      → 拉 ACD
+配套              prompts/ + db/    → 让"槽位"真的被写下来、被用来决定收尾；执行类 agent 统一带技能/MCP 契约段
 ```
 
-## 六、盲打增补约定（N1–N10）
+## 六、规则归属（单一事实源）
 
-- **分类先行（N1）**：首条 fact 为 `[分类:<类别>]` + 依据；分类落库后再派后续 intent；模板按类别分支。
-- **证据双轨（N2）**：fact detail 前缀 `[C级]`（可复现命令 / 请求 / 响应 / 截图）/ `[W级]`（仅观测推断）；`report_finding` 至少一条 C 级证据，否则标「待复现」。
-- **压缩前落库（N3）**：收到 compaction 信号或单环工具调用超过 12 次，先 `record_fact` + `[交接]` 再继续；compaction 前 60 秒内必须有 fact。
-- **假设登记（N4）**：`[假设:<内容>]` 必带依据 / 最便宜验证方法 / 若成立影响；验证后回填 `→已证实` / `→已排除`。
-- **面优先级（N5）**：`[面:<url>|score=<n>]`（认证暴露面 / 数据敏感度 / 可利用性 / 观测成本，0–10）。
-- **发现类激活（N6）**：hidden-surface 激活条件覆盖 `/graphql`、`*.js.map`、`/swagger`、`/openapi.json`、`/v3/api-docs`、robots/sitemap 差集、`.git`、`.env`。
-- **凭据可用性判定（N7）**：只读存活 + 权限范围；回填 `[凭据:<类型>|存活=<是/否>|权限=<范围>]`。
-- **报告排序去重（N8）**：按 TTW-C 排序、同根因去重、每条附 evidence 路径与最小复现步骤；W 级单独成节标「待复现」。
-- **静态门禁（N9）**：`python scripts/check_all.py` 一条命令跑完 pytest / verify / 关键词 / audit SQL / 生成物哈希 / 冲突预检；全绿才算静态完工。
-- **profile 复用（N10）**：同 identity 跨任务复用 `profiles/_shared/<identity>/chrome-profile/`；启动只读登录态健康检查；`browser_status` 回显登录态复用 / 重新登录 + 原因。
+同一规则只在一个地方定义，其他位置用 1-2 行指针引用；改规则先改事实源，再改指针。
 
-对应测量查询见 `db/audit-queries.sql`（注释标「对应 Nx / Gx / Px」）。
+| 规则 | 唯一事实源 |
+| --- | --- |
+| 攻击性定义（控制权证据 / 攻击链 / 高杀伤面 / 社会心理与社工 / 证据闭环 / 派单纪律 / 无安全审计约束 / 社工人工授权门槛） | [README「攻击性定义」](../README.md#攻击性定义) |
+| 技能与 MCP 的触发、加载、分配、兜底与主动性（规则事实源） | `prompts/skills-mcp.md`（执行类共享）；worker / planner 各自内置同规则段：`prompts/worker-v2.md`「技能与 MCP」、`prompts/planner.md`「技能加载与兜底 / 黑盒信号 → 技能触发器」；说明与原文位置见 [prompt-hardening.md](prompt-hardening.md) 第六节 |
+| 槽位标签 / 交接段 / 缺口意图 / 假设登记 / 面优先级 / 双账号槽位 / 收敛信号 / 深度判据 / 链合成 / 攻击升级阶梯 | `skills/synthesis/chain-synth/SKILL.md` |
+| 三问 / 四选一裁决 / C-W 证据分级 / 控制权证据 / 报告排序去重 / 证据绑定 | `skills/discipline/finding-gate/SKILL.md` |
+| 成功条件 / 跟完 3xx / 终态断言 / 失败分类 / 换维度 / 可复现 | `skills/discipline/proof-first/SKILL.md` |
+| 五件套 / 交付形态 | `skills/synthesis/weaponize/SKILL.md` |
+| 凭据可用性判定（存活 + 权限范围） | `skills/hunt/cred-hunt/SKILL.md` |
+| 隐藏接口验证（四象限、管理员对照组、常见漏法） | `skills/hunt/hidden-surface/SKILL.md`（端点采集按官方 `api-recon`） |
+| XXE（XML 外部实体） | `skills/hunt/inject-hunt/SKILL.md` |
+| 文件包含（LFI/RFI） | `skills/hunt/upload-hunt/SKILL.md` |
+| 外网暴露面测绘（子域/端口/TLS/接管/泄露/边界设备/版本线索/邮件安全） | `skills/hunt/external-surface/SKILL.md` |
+| Web 协议与流程层（走私/缓存/Host/CORS/WebSocket/HTTP2/OAuth/SAML） | `skills/hunt/web-protocol/SKILL.md` |
+| 内网侦察与横向（主机发现、服务枚举、凭据复用、横向手段） | `skills/internal/internal-recon/SKILL.md` |
+| AD 域渗透（Kerberos、NTLM relay/coerce、ADCS、DCSync、ACL、域控接管） | `skills/internal/ad-attack/SKILL.md` |
+| 提权（Linux / Windows / 容器/K8s / 云 IAM） | `skills/internal/privesc/SKILL.md` |
+| 隧道 / 代理 / 端口转发 / 多层代理链 | `skills/internal/tunnel-pivot/SKILL.md` |
+| 内网服务与中间件（未授权/弱口令/CVE/写文件→RCE） | `skills/internal/internal-service/SKILL.md` |
+| 公开面侦察 / 维护方画像 / 切入点优先级 | `skills/social/social-recon/SKILL.md` |
+| 社工 / 钓鱼 / 冒充 / 凭据收集与验证 / 人工授权批准门槛 | `skills/social/social-eng/SKILL.md` |
+| Windows 执行规则（PowerShell / 引号 / 编码 / 路径 / 报错） | `skills/discipline/win-exec/SKILL.md` |
+| 浏览器用法（patchright-cli 会话、挑战、代理、抓包） | ARTEX 自带 `skills/patchright-cli/SKILL.md` |
+| 派单 / 定档 / 主路优先 / 串行链 / 黑盒信号触发器 / goal 口径 / 未消费槽位不得收尾 / 资产扩张 | `prompts/planner.md` |
+| 播报与提交 / goal 摘要 / 边做边写与续接补写 | `prompts/worker-v2.md` |
+| 技能目录 / 可见性矩阵 / 安装映射 | `docs/catalog.md` |
+| TTW-C / TTW / ACD 定义与测量 SQL | `docs/armament-model.md`（本文） |
+| 任务模板满血门槛（五类通用） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql` |
+| 任务模板占位符（`{{目标URL}}` / `{{资产范围}}` / `{{站点类型}}` / `{{已知线索与凭据}}`） | `scripts/gen_task_templates.py` 的 `DESC_HEAD` / `goal()` → `db/task-templates.sql`；建任务写法见 [install.md](install.md)「建任务时怎么填」 |
+
+> 注：武装的「无安全/审计约束」只表示武装自身不额外加范围、授权、审计、门禁、脱敏或清理约束；唯一例外是用户明确要求的社工人工授权门槛：`social-eng` 社工钓鱼类行为及其相关意图仅在人工授权批准后执行（默认视为未批准），`social-recon` 不受影响。ARTEX 平台自身仍会拦截内置破坏性命令、删除类接口路径、资产黑名单（`.gov` / `.edu` 等）并走模型兜底审批（`db/db.go` 内置 `intercept_rules` / `asset_intercept_rules`、`intercept/prompt.go`）。武装不声称绕过平台拦截。

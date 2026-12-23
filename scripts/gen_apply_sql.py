@@ -2,12 +2,13 @@
 """由 prompts/*.md 生成 db/apply.sql（幂等）。
 
 用法：python scripts/gen_apply_sql.py
-产物：db/apply.sql（把提示词追加段与技能可见性、browser-ctl MCP 注册写进 ARTEX 的 PostgreSQL）
+产物：db/apply.sql（把提示词追加段与技能可见性写进 ARTEX 的 PostgreSQL）
 """
 from __future__ import annotations
 
 import hashlib
 import pathlib
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -21,34 +22,50 @@ PROMPTS = [
     {
         "key": "worker",
         "file": "prompts/worker-v2.md",
-        "note": "槽位标签与交接段（v2）",
+        "note": "播报、goal、工具纪律、技能与 MCP 契约及边做边写/续接补写（v2）",
     },
     *[
         {
             "key": key,
-            "file": "prompts/powershell-env.md",
-            "note": "Windows PowerShell 执行环境（v2）",
+            "files": ["prompts/powershell-env.md", "prompts/skills-mcp.md"],
+            "note": "Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3）",
         }
-        for key in ("auto", "goals", "mainagent", "pentest", "reporter", "retester")
+        for key in ("auto", "pentest", "mainagent", "reporter", "retester")
     ],
+    {
+        "key": "goals",
+        "file": "prompts/powershell-env.md",
+        "note": "Windows PowerShell 执行环境（v2）",
+    },
 ]
 
 VISIBILITY = [
     ("api-recon", ["worker", "auto", "pentest"]),
-    ("browser-ctl", ["worker", "auto", "pentest"]),
+    ("patchright-cli", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("idor-hunt", ["worker", "auto", "pentest", "retester"]),
     ("hidden-surface", ["worker", "auto", "pentest", "mainagent"]),
     ("auth-bypass", ["worker", "auto", "pentest", "mainagent"]),
     ("business-logic", ["worker", "auto", "pentest", "mainagent"]),
     ("cred-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("rce-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("ssrf-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("upload-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("inject-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("external-surface", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("web-protocol", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("internal-recon", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("ad-attack", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("privesc", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("tunnel-pivot", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("internal-service", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("social-recon", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("social-eng", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("finding-gate", ["worker", "mainagent", "auto", "pentest", "retester"]),
     ("proof-first", ["worker", "auto", "pentest", "retester"]),
-    ("scope-check", ["planner", "mainagent", "worker", "auto", "pentest"]),
     ("win-exec", ["planner", "mainagent", "worker", "auto", "pentest"]),
     ("chain-synth", ["planner", "worker", "mainagent", "auto", "pentest"]),
     ("weaponize", ["worker", "auto", "pentest", "reporter", "retester"]),
-    # 原版 v0.3.15 自带、武装版替换掉的两个技能（恢复，避免负优化）
-    ("playwright-cli", ["worker", "auto", "pentest"]),
+    # 平台管理技能（原版默认不可见，主动增强）；playwright-cli 已移除（浏览器统一用 ARTEX 自带 patchright-cli）
     ("scopesentry", ["planner", "mainagent", "worker", "auto", "pentest"]),
 ]
 
@@ -79,6 +96,34 @@ DELETE FROM tools WHERE key = 'git-bash' AND system = false;
 """
 
 
+MCP_SQL = """
+-- patchright-cli MCP：ARTEX 源码 db/db.go 只 seed 了 browser（disabled），不 seed patchright-cli；
+-- 且 <ARTEX>/skills/patchright-cli/SKILL.md 当前没有 mcps: 字段，Skill({"name":"patchright-cli"}) 不会解锁任何工具。
+-- 这里注册 stdio MCP（patchright-cli mcp）并直接绑定给 worker/auto/pentest/mainagent/retester：
+-- 直接绑定且未被技能 gating 的 MCP 工具是全局工具（session 开始即解锁），无需 Skill 解锁。
+INSERT INTO mcp_servers (name, transport, command, args, env, enabled)
+VALUES ('patchright-cli', 'stdio', 'patchright-cli', '["mcp"]'::jsonb, '{}'::jsonb, true)
+ON CONFLICT (name) DO UPDATE
+   SET transport = EXCLUDED.transport,
+       command = EXCLUDED.command,
+       args = EXCLUDED.args,
+       enabled = true,
+       updated_at = now();
+
+INSERT INTO agent_visibility (agent_id, resource_kind, resource_id, mcp_tool_name, enabled)
+SELECT a.id, 'mcp', m.id, '', true
+  FROM agents a
+  JOIN mcp_servers m ON m.name = 'patchright-cli'
+ WHERE a.key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester')
+ON CONFLICT (agent_id, resource_kind, resource_id, mcp_tool_name) DO UPDATE
+   SET enabled = true;
+
+-- 清空工具缓存，让 ARTEX 重新发现 patchright-cli 的工具（启动自动发现或 UI 刷新）
+DELETE FROM mcp_tools_cache
+ WHERE server_id IN (SELECT id FROM mcp_servers WHERE name = 'patchright-cli');
+"""
+
+
 # planner 已改为完整提示词（prompts/planner.md），不再拼接内置 v1，也不再需要字符串补丁。
 # 其余 agent 仍走 "v1 + 追加段"；如果以后要给它们打补丁，在这里加 (old, new)。
 BASE_PATCHES: dict[str, list[tuple[str, str]]] = {}
@@ -103,15 +148,29 @@ def prompt_body(rel: str) -> str:
     return text[idx + len(marker):].rstrip("\n")
 
 
+def entry_files(entry: dict) -> list[str]:
+    if entry.get("files"):
+        return list(entry["files"])
+    return [entry["file"]]
+
+
+def sql_quote(text: str) -> str:
+    return text.replace("'", "''")
+
+
 def prompt_block(entry: dict) -> str:
     if entry.get("full"):
         body = (ROOT / entry["file"]).read_text(encoding="utf-8").rstrip("\n")
         stamp = body
         template_expr = "$arm$" + body + "$arm$"
         base_guard = ""
+        base_guard_where = ""
         comment = "完整提示词（不拼接内置 v1）"
+        digest = hashlib.sha1(stamp.encode("utf-8")).hexdigest()[:8]
+        note_expr = "'" + sql_quote(f"{entry['note']} [{digest}]") + "'"
     else:
-        body = prompt_body(entry["file"])
+        segments = [prompt_body(rel) for rel in entry_files(entry)]
+        body = "\n\n".join(segments)
         # 摘要要含 base 补丁：只改 v1 替换规则时也必须生成新版本
         stamp = body + repr(BASE_PATCHES.get(entry["key"], []))
         template_expr = (
@@ -121,15 +180,30 @@ def prompt_block(entry: dict) -> str:
             + "$arm$"
         )
         base_guard = "\n     AND target.base_text IS NOT NULL"
+        base_guard_where = "\n   AND base.template_text IS NOT NULL"
         comment = "基于内置 v1 重建干净版本（避免在旧版本上重复追加）"
-    digest = hashlib.sha1(stamp.encode("utf-8")).hexdigest()[:8]
-    key, note = entry["key"], f"{entry['note']} [{digest}]"
+        digest = hashlib.sha1(stamp.encode("utf-8")).hexdigest()[:8]
+        # 多段合并时在 note 里同时记录各段正文摘要，改动任一段都会生成新版本；
+        # 再拼接 base_text 的 md5 前 8 位：ARTEX 升级后内置 v1 变化时，
+        # 重跑本文件会自动基于新 v1 生成新版本（不会沿用旧 base 且 digest 不变）。
+        digest_tag = digest
+        if len(segments) > 1:
+            seg_digests = "+".join(
+                hashlib.sha1(seg.encode("utf-8")).hexdigest()[:6] for seg in segments
+            )
+            digest_tag = f"{digest}:{seg_digests}"
+        note_expr = (
+            "'" + sql_quote(f"{entry['note']} [{digest_tag}-") + "'"
+            " || left(md5(base.template_text), 8) || ']'"
+        )
+    key = entry["key"]
     return f"""
 -- {key}：{comment}，仅在本版本尚不存在时插入
 WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
-         coalesce(cur.note, '') AS cur_note
+         coalesce(cur.note, '') AS cur_note,
+         {note_expr} AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -139,28 +213,36 @@ WITH target AS (
   SELECT target.aid,
          (SELECT coalesce(max(version), 0) + 1 FROM agent_prompts WHERE agent_id = target.aid),
          {template_expr},
-         '{note}',
+         target.note,
          'armament'
     FROM target
-   WHERE target.cur_note <> '{note}'{base_guard}
+   WHERE target.cur_note <> target.note{base_guard}
      AND NOT EXISTS (
            SELECT 1 FROM agent_prompts p2
-            WHERE p2.agent_id = target.aid AND p2.note = '{note}')
+            WHERE p2.agent_id = target.aid AND p2.note = target.note)
   RETURNING id, agent_id
 )
 UPDATE agents SET current_prompt_id = created.id
   FROM created WHERE agents.id = created.agent_id;
 
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
+WITH target AS (
+  SELECT a.id AS aid,
+         {note_expr} AS note
+    FROM agents a
+    LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
+   WHERE a.key = '{key}'{base_guard_where}
+)
 UPDATE agents a
    SET current_prompt_id = (
          SELECT p.id FROM agent_prompts p
-          WHERE p.agent_id = a.id AND p.note = '{note}'
+          WHERE p.agent_id = a.id AND p.note = target.note
           ORDER BY p.version DESC LIMIT 1)
- WHERE a.key = '{key}'
+  FROM target
+ WHERE a.id = target.aid
    AND coalesce((SELECT p.version FROM agent_prompts p WHERE p.id = a.current_prompt_id), 0)
        < (SELECT max(p.version) FROM agent_prompts p
-           WHERE p.agent_id = a.id AND p.note = '{note}');
+           WHERE p.agent_id = a.id AND p.note = target.note);
 """
 
 
@@ -189,8 +271,9 @@ BEGIN
   IF position('最多 8 条' in p) > 0 THEN
     RAISE EXCEPTION 'planner prompt still contains "最多 8 条"';
   END IF;
-  IF position('最多 4 个最高价值的' in p) = 0 THEN
-    RAISE EXCEPTION 'planner prompt lost the v1 "最多 4 个最高价值的"';
+  IF position('最多 4 个最高价值的' in p) > 0 OR position('最多 4 条' in p) > 0
+     OR position('2–3 条' in p) > 0 OR position('2-3 条' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still hardcodes a route count';
   END IF;
   IF position('q 搜索、type/company_id/task_id 过滤' in p) > 0 THEN
     RAISE EXCEPTION 'planner prompt still contains the old list_assets signature';
@@ -204,8 +287,8 @@ BEGIN
   IF position('必须是用户真实 Chrome' in p) > 0 THEN
     RAISE EXCEPTION 'planner prompt still requires the user''s real Chrome';
   END IF;
-  IF position('engine_effective 是 patchright' in p) = 0 THEN
-    RAISE EXCEPTION 'planner prompt missing the patchright engine language';
+  IF position('patchright-cli' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the patchright-cli language';
   END IF;
   IF position('四档沿用' in p) > 0 THEN
     RAISE EXCEPTION 'planner prompt still references the missing four-tier definition';
@@ -217,27 +300,218 @@ BEGIN
   IF position('主路未出 fact 前不增派侧路' in p) = 0 THEN
     RAISE EXCEPTION 'planner prompt missing the main-route-first rule';
   END IF;
-  IF position('理想是 2–3 条' in p) = 0 OR position('最多 4 条' in p) = 0 THEN
-    RAISE EXCEPTION 'planner prompt missing the merged route-count rule';
+  IF position('chain-synth' in p) = 0 OR position('finding-gate' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing skill pointers';
+  END IF;
+  IF position('不按固定 finding 条数' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the no-fixed-finding-count rule';
   END IF;
   IF position('无进展检测' in p) = 0 OR position('重试纪律' in p) = 0
-     OR position('预算纪律' in p) = 0 OR position('证据纪律' in p) = 0
-     OR position('范围纪律' in p) = 0 THEN
+     OR position('预算纪律' in p) = 0 OR position('证据纪律' in p) = 0 THEN
     RAISE EXCEPTION 'planner prompt missing the resilience rules';
   END IF;
   IF position('非第四档、目标未 met、预算耗尽' in p) = 0 THEN
     RAISE EXCEPTION 'planner prompt missing the non-fourth-tier unmet delivery form';
   END IF;
-  IF position('浏览器必须是用户那台真实 Chrome' in w) > 0 THEN
-    RAISE EXCEPTION 'worker prompt still requires the user''s real Chrome';
+  IF position('goal 是唯一验收口径' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the goal-authority rule';
   END IF;
-  IF position('engine=patchright` 能过' in w) = 0 THEN
-    RAISE EXCEPTION 'worker prompt missing the patchright engine language';
+  IF position('写入与利用' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the write-and-exploit rule';
+  END IF;
+  IF position('攻击升级阶梯' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the attack escalation ladder';
+  END IF;
+  IF position('rce-hunt' in p) = 0 OR position('ssrf-hunt' in p) = 0
+     OR position('upload-hunt' in p) = 0 OR position('inject-hunt' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the high-impact skill triggers';
+  END IF;
+  IF position('social-recon' in p) = 0 OR position('social-eng' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the social skill triggers';
+  END IF;
+  IF position('external-surface' in p) = 0 OR position('web-protocol' in p) = 0
+     OR position('internal-recon' in p) = 0 OR position('ad-attack' in p) = 0
+     OR position('privesc' in p) = 0 OR position('tunnel-pivot' in p) = 0
+     OR position('internal-service' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the external/internal skill triggers';
+  END IF;
+  IF position('external-surface' in w) = 0 OR position('web-protocol' in w) = 0
+     OR position('internal-recon' in w) = 0 OR position('ad-attack' in w) = 0
+     OR position('privesc' in w) = 0 OR position('tunnel-pivot' in w) = 0
+     OR position('internal-service' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the external/internal skills';
+  END IF;
+  IF position('social-eng 人工授权门槛' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the social-eng manual-authorization gate';
+  END IF;
+  IF position('仅人工授权批准后执行' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the social-eng manual-authorization gate';
+  END IF;
+  IF position('唯一验收口径' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the goal-authority rule';
+  END IF;
+  IF position('chain-synth' in w) = 0 OR position('finding-gate' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing skill pointers';
+  END IF;
+  IF position('写入与利用' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the write-and-exploit rule';
+  END IF;
+  IF position('rce-hunt' in w) = 0 OR position('ssrf-hunt' in w) = 0
+     OR position('upload-hunt' in w) = 0 OR position('inject-hunt' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the high-impact skills';
   END IF;
   IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
        WHERE a.key = 'worker' AND v.enabled
-         AND v.skill_name IN ('playwright-cli', 'scopesentry')) < 2 THEN
-    RAISE EXCEPTION 'worker is missing original v0.3.15 skills';
+         AND v.skill_name IN ('rce-hunt', 'ssrf-hunt', 'upload-hunt', 'inject-hunt')) < 4 THEN
+    RAISE EXCEPTION 'worker is missing high-impact hunt skills';
+  END IF;
+  IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
+       WHERE a.key = 'worker' AND v.enabled
+         AND v.skill_name IN ('social-recon', 'social-eng')) < 2 THEN
+    RAISE EXCEPTION 'worker is missing social skills';
+  END IF;
+  IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
+       WHERE a.key = 'worker' AND v.enabled
+         AND v.skill_name = 'patchright-cli') < 1 THEN
+    RAISE EXCEPTION 'worker is missing patchright-cli';
+  END IF;
+  IF position('浏览器必须是用户那台真实 Chrome' in w) > 0 THEN
+    RAISE EXCEPTION 'worker prompt still requires the user''s real Chrome';
+  END IF;
+  IF position('patchright-cli' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the patchright-cli language';
+  END IF;
+  IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
+       WHERE a.key = 'worker' AND v.enabled
+         AND v.skill_name = 'scopesentry') < 1 THEN
+    RAISE EXCEPTION 'worker is missing scopesentry';
+  END IF;
+  IF EXISTS (SELECT 1 FROM agent_skill_visibility
+              WHERE skill_name = 'playwright-cli' AND enabled) THEN
+    RAISE EXCEPTION 'playwright-cli visibility should be removed (browser uses patchright-cli)';
+  END IF;
+  IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
+       WHERE a.key = 'worker' AND v.enabled
+         AND v.skill_name IN ('external-surface', 'web-protocol', 'internal-recon', 'ad-attack',
+                              'privesc', 'tunnel-pivot', 'internal-service')) < 7 THEN
+    RAISE EXCEPTION 'worker is missing external/internal skills';
+  END IF;
+  IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
+       WHERE a.key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester') AND v.enabled
+         AND v.skill_name IN ('external-surface', 'web-protocol', 'internal-recon', 'ad-attack',
+                              'privesc', 'tunnel-pivot', 'internal-service'))
+     < 7 * (SELECT count(*) FROM agents WHERE key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester')) THEN
+    RAISE EXCEPTION 'external/internal skills are not visible to all execution agents';
+  END IF;
+  IF position('压缩前' in p) > 0 OR position('压缩前' in w) > 0 THEN
+    RAISE EXCEPTION 'prompt still contains the impossible pre-compaction rule';
+  END IF;
+  IF position('未落库不得进入压缩' in w) > 0 OR position('收到 compaction 信号仍未落库' in w) > 0 THEN
+    RAISE EXCEPTION 'worker prompt still contains the impossible pre-compaction rule';
+  END IF;
+  IF position('按规程违反处理' in replace(p, '不按规程违反处理', '')) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still treats post-compaction as a violation';
+  END IF;
+  IF position('禁止调 hunt/*' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still contains the hunt/* namespace';
+  END IF;
+  IF position('若当前 planner 工具集没有 record_fact' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still contains the misleading record_fact fallback';
+  END IF;
+  IF position('直接绑定' in p) = 0 OR position('无需解锁' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the direct-bound patchright-cli wording';
+  END IF;
+  IF position('直接绑定' in w) = 0 OR position('无需解锁' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the direct-bound patchright-cli wording';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM mcp_servers WHERE name = 'patchright-cli' AND enabled AND transport = 'stdio') THEN
+    RAISE EXCEPTION 'patchright-cli MCP is not registered/enabled';
+  END IF;
+  IF (SELECT count(*) FROM agent_visibility v
+        JOIN agents a ON a.id = v.agent_id
+        JOIN mcp_servers m ON m.id = v.resource_id
+       WHERE v.resource_kind = 'mcp' AND v.enabled AND v.mcp_tool_name = ''
+         AND m.name = 'patchright-cli'
+         AND a.key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester'))
+     <> (SELECT count(*) FROM agents WHERE key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester')) THEN
+    RAISE EXCEPTION 'patchright-cli MCP is missing direct agent bindings';
+  END IF;
+  -- 技能/MCP 契约：planner / worker / 5 个执行类 agent 的当前提示词都必须含触发、加载、兜底、MCP、主动性规则
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('planner', 'worker', 'auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('Skill({' in p.template_text) > 0
+         AND position('Available' in p.template_text) > 0
+         AND position('Read' in p.template_text) > 0
+         AND position('/skills/' in p.template_text) > 0
+         AND position('SearchExtraTools' in p.template_text) > 0
+         AND position('ExecuteExtraTool' in p.template_text) > 0
+         AND position('available-deferred-tools' in p.template_text) > 0
+         AND position('激活条件' in p.template_text) > 0
+         AND position('按需加载' in p.template_text) > 0
+         AND position('不等' in p.template_text) > 0
+         AND position('兜底' in p.template_text) > 0
+         AND position('降级' in p.template_text) > 0
+         AND position('not unlocked' in p.template_text) > 0
+         AND position('unknown skill' in p.template_text) > 0
+         AND position('params' in p.template_text) > 0
+         AND position('arguments' in p.template_text) > 0
+         AND position('仅人工授权批准后执行' in p.template_text) > 0
+      ) <> 7 THEN
+    RAISE EXCEPTION 'planner/worker/execution agents missing the skill-MCP contract in current prompt';
+  END IF;
+  -- auto / pentest / mainagent / retester / reporter 当前提示词还必须含合并进来的 PowerShell 环境段
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('Windows PowerShell' in p.template_text) > 0
+         AND position('ExecuteExtraTool' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the merged PowerShell + skill-MCP prompt';
+  END IF;
+  IF position('12 次' in p) > 0 OR position('12 次' in w) > 0
+     OR position('180 秒' in p) > 0 OR position('180 秒' in w) > 0
+     OR position('每 3 分钟' in p) > 0 OR position('每 3 分钟' in w) > 0
+     OR position('80%' in p) > 0 OR position('80%' in w) > 0
+     OR position('score=<n>' in p) > 0 OR position('score=<n>' in w) > 0
+     OR position('0–10' in p) > 0 OR position('0–10' in w) > 0
+     OR position('≥2 条' in p) > 0 OR position('≥2 条' in w) > 0
+     OR position('前 5 个' in p) > 0 OR position('前 5 个' in w) > 0
+     OR position('5 秒盾' in p) > 0 OR position('5 秒盾' in w) > 0
+     OR position('三次法则' in p) > 0 OR position('三次法则' in w) > 0
+     OR position('连败 3 次' in p) > 0 OR position('连败 3 次' in w) > 0
+     OR position('复现两次' in p) > 0 OR position('复现两次' in w) > 0
+     OR position('每 6–8 步' in p) > 0 OR position('每 6–8 步' in w) > 0
+     OR position('≤ 20' in p) > 0 OR position('≤ 20' in w) > 0
+     OR position('≤ 4' in p) > 0 OR position('≤ 4' in w) > 0
+     OR position('1–3 条' in p) > 0 OR position('1–3 条' in w) > 0
+     OR position('1-3 条' in p) > 0 OR position('1-3 条' in w) > 0 THEN
+    RAISE EXCEPTION 'prompt still contains a hardcoded operational limit';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM agents a JOIN agent_prompts p ON p.id = a.current_prompt_id
+     WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+       AND (position('12 次' in p.template_text) > 0
+         OR position('180 秒' in p.template_text) > 0
+         OR position('每 3 分钟' in p.template_text) > 0
+         OR position('80%' in p.template_text) > 0
+         OR position('score=<n>' in p.template_text) > 0
+         OR position('0–10' in p.template_text) > 0
+         OR position('≥2 条' in p.template_text) > 0
+         OR position('前 5 个' in p.template_text) > 0
+         OR position('5 秒盾' in p.template_text) > 0
+         OR position('三次法则' in p.template_text) > 0
+         OR position('连败 3 次' in p.template_text) > 0
+         OR position('复现两次' in p.template_text) > 0
+         OR position('每 6–8 步' in p.template_text) > 0
+         OR position('≤ 20' in p.template_text) > 0
+         OR position('≤ 4' in p.template_text) > 0
+         OR position('1–3 条' in p.template_text) > 0
+         OR position('1-3 条' in p.template_text) > 0)
+  ) THEN
+    RAISE EXCEPTION 'execution agent prompt still contains a hardcoded operational limit';
   END IF;
 END $$;
 """
@@ -249,20 +523,22 @@ def main() -> None:
         for agent in agents:
             rows.append(f"        ('{skill}', '{agent}')")
     values_sql = ",\n".join(rows)
-    worker_keep = ", ".join(
-        f"'{skill}'" for skill, agents in VISIBILITY if "worker" in agents
-    )
 
     sql = f"""-- ARTEX 攻击型武装 · 数据库侧安装（幂等，可重复执行）
 --
---   psql -f db/apply.sql      （或用 scripts/artex_arm.py db，会顺带注册 MCP）
+--   psql -f db/apply.sql      （或用 scripts/artex_arm.py db）
 --
--- 做四件事：
---   1. 给 planner / worker 追加 v2 提示词（槽位、交接、深度与收尾条件）
---   2. 给 auto / goals / mainagent / pentest / reporter / retester 追加 Windows PowerShell 环境段
---   3. 写入本仓库技能的 agent 可见性，并禁用历史 gitbash-env
---   4. 写入 powershell shell 描述，删除历史 git-bash shell 描述
--- browser-ctl 的 MCP 注册需要真实安装路径，由 scripts/artex_arm.py 生成，不在本文件内。
+-- 做五件事：
+--   1. 写入 planner 完整提示词（v3）与 worker 追加段（v2，含技能/MCP 契约）
+--   2. 给 auto / pentest / mainagent / reporter / retester 合并追加 Windows PowerShell 环境段 + 技能/MCP 契约段
+--      （同一版本按顺序拼接，单条目写入）；goals 仅追加 Windows PowerShell 环境段
+--   3. 写入本仓库技能的 agent 可见性（不修改其他技能），并清除旧版写入的 playwright-cli 可见性行
+--      （浏览器层统一用 ARTEX 自带 patchright-cli，playwright-cli 重复且原版默认不可见）
+--   4. 写入 powershell shell 描述
+--   5. 注册 patchright-cli MCP（stdio：patchright-cli mcp）并直接绑定给 worker/auto/pentest/mainagent/retester，
+--      清空其 mcp_tools_cache 让 ARTEX 重新发现工具
+-- patchright-cli 技能由 ARTEX 自带（<ARTEX>/skills/patchright-cli），其 SKILL.md 当前没有 mcps: 字段；
+-- 因此这里用 agent_visibility 直接绑定让工具全局可用（无需 Skill 解锁），Skill 调用（name 用目录名）只加载用法。
 --
 -- 本文件由 scripts/gen_apply_sql.py 从 prompts/*.md 生成，请改源文件后重新生成。
 
@@ -271,6 +547,9 @@ BEGIN;
 {''.join(prompt_block(p) for p in PROMPTS)}
 
 -- 技能可见性（agent × skill）
+-- playwright-cli 已由 ARTEX 自带 patchright-cli 取代：清除本包旧版写入的行（原版默认也不可见）
+DELETE FROM agent_skill_visibility WHERE skill_name = 'playwright-cli';
+
 INSERT INTO agent_skill_visibility (agent_id, skill_name, enabled)
 SELECT a.id, v.skill, true
   FROM (VALUES
@@ -279,31 +558,17 @@ SELECT a.id, v.skill, true
   JOIN agents a ON a.key = v.agent_key
 ON CONFLICT (agent_id, skill_name) DO UPDATE SET enabled = true;
 
--- worker 满血全开：保留武装技能 + 原版 v0.3.15 技能，其余旧绑定禁用
-UPDATE agent_skill_visibility v
-   SET enabled = false
-  FROM agents a
- WHERE v.agent_id = a.id
-   AND a.key = 'worker'
-   AND v.skill_name NOT IN ({worker_keep});
-
--- 清理误加的非原版技能（原版 v0.3.15 的 skills/ 只有 api-recon / playwright-cli / scopesentry）
-DELETE FROM agent_skill_visibility
- WHERE skill_name IN ('api-security', 'bbot-recon', 'codeaudit', 'edr-bypass-re',
-                      'patch-diff', 'php2shell', 'rea');
-
--- auto-task-dispatch 已下线：清理历史可见性行（技能目录需手工删除）
-DELETE FROM agent_skill_visibility WHERE skill_name = 'auto-task-dispatch';
-
--- gitbash-env 已下线：从所有 agent 的可见技能中移除（技能目录需手工删除）
-UPDATE agent_skill_visibility SET enabled = false WHERE skill_name = 'gitbash-env';
-
 {TOOL_SQL}
+
+{MCP_SQL}
 
 {VERIFY_SQL}
 
 COMMIT;
 """
+    if "--stdout" in sys.argv:
+        sys.stdout.buffer.write(sql.encode("utf-8"))
+        return
     out = ROOT / "db" / "apply.sql"
     out.write_text(sql, encoding="utf-8", newline=chr(10))
     print(f"wrote {out.relative_to(ROOT)} ({len(sql)} chars)")

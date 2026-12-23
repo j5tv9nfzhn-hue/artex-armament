@@ -5,12 +5,12 @@
 | 项 | 要求 | 说明 |
 | --- | --- | --- |
 | ARTEX | 0.3.x（Go 单二进制） | 技能目录为 `<ARTEX>/skills/`，提示词表为 `agent_prompts` |
-| Python | 3.10+，带 PyYAML | 安装脚本与 browser-ctl 都用它 |
+| Python | 3.10+，带 PyYAML | 安装脚本用它 |
 | psql | PostgreSQL 16 客户端 | `db` 子命令需要；找不到时用 `--psql` 指定 |
-| Chrome | 本机已安装 | browser-ctl 驱动真实 Chrome，不下载内核（patchright 用 `channel=chrome`） |
+| Chrome | 本机已安装 | patchright-cli 驱动本机真实 Chrome（ARTEX 自带，无需 `patchright install chromium`） |
 | 数据库 | PostgreSQL 11+（推荐 16） | ARTEX 只支持 PG，不退回 SQLite |
 
-## 三步安装
+## 两步安装
 
 全部命令在 **Windows PowerShell 5.1+** 下执行。
 
@@ -18,16 +18,15 @@
 # ① 技能（摊平到 <ARTEX>/skills，保留目标端已有文件）
 python scripts/artex_arm.py install --artex-dir "C:\path\to\ARTEX"
 
-# ② browser-ctl 的 Python 依赖 + 本地配置
-python -m pip install -r "C:\path\to\ARTEX\skills\browser-ctl\requirements.txt"
-Copy-Item "C:\path\to\ARTEX\skills\browser-ctl\config.example.json" `
-          "C:\path\to\ARTEX\skills\browser-ctl\config.json"
-# 可选：patchright 找不到系统 Chrome 时补一次（channel=chrome 正常不需要）
-python -m patchright install chrome
-
-# ③ 数据库：提示词 v2 + 技能可见性 + MCP 注册
+# ② 数据库：提示词 + 技能可见性 + patchright-cli MCP 注册与直接绑定
 python scripts/artex_arm.py db --artex-dir "C:\path\to\ARTEX"
 ```
+
+> 浏览器执行层使用 ARTEX 自带的 `patchright-cli`（`<ARTEX>/skills/patchright-cli`，MCP 名 `patchright-cli`，工具前缀 `mcp__patchright-cli__`）。ARTEX 源码 `db/db.go` 只 seed 了 `browser` MCP（disabled），不 seed `patchright-cli`；且该技能 `SKILL.md` 当前 front matter 只有 `name`/`description`，没有 `mcps:` 字段。因此 `db/apply.sql` 会注册 `patchright-cli` MCP（stdio：`patchright-cli mcp`）并直接绑定给 worker / auto / pentest / mainagent / retester——直接绑定且未被技能 gating 的 MCP 工具是全局工具（session 开始即解锁），**工具全局可用、无需解锁**；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法（若技能声明了 `mcps:` 则同时解锁工具）。完整用法按该技能。`playwright-cli` 属重复浏览器技能，已从本包可见性移除；`db/apply.sql` 会清除旧版写入的 `playwright-cli` 可见性行。
+>
+> 若想改为 Skill 解锁：在 `<ARTEX>/skills/patchright-cli/SKILL.md` front matter 加 `mcps: patchright-cli`（不改 ARTEX 程序目录，只写说明）；此时该 server 进入 gated（deferred + locked），`Skill({"name":"patchright-cli"})` 调用时解锁工具。
+>
+> 提示词版本：`planner` 为完整替换（v3）；`worker` 为内置 v1 + `prompts/worker-v2.md` 追加段（含技能/MCP 契约）；`auto` / `pentest` / `mainagent` / `reporter` / `retester` 为内置 v1 + `prompts/powershell-env.md` + `prompts/skills-mcp.md`（单条目按顺序合并写入同一版本）；`goals` 仅追加 `prompts/powershell-env.md`。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
 
 `db` 默认从 `<ARTEX>/config.json` 读数据库连接；没有该文件时显式给：
 
@@ -37,7 +36,7 @@ python scripts/artex_arm.py db --artex-dir "C:\path\to\ARTEX" `
   --psql "C:\Program Files\PostgreSQL\16\bin\psql.exe"
 ```
 
-想先看会做什么，加 `--dry-run`：`install` 只打印文件映射（仍会创建目标 `skills` 目录），`db` 会先写临时 SQL 再打印命令，不连库。
+想先看会做什么，加 `--dry-run`：`install` 只打印文件映射（仍会创建目标 `skills` 目录），`db` 只打印命令，不连库。
 
 ## 验证
 
@@ -48,36 +47,93 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 输出会列出每个技能的描述长度、正文字符、`mcps` 声明，以及：
 
 - `name` 与目录名是否一致（不一致会在 ARTEX 里静默失效）
-- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 22%）
+- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 41%）
 - 目标目录已安装 / 未安装清单
 
-静态门禁（N9）：`python scripts/check_all.py` 一条命令跑完 8 项检查：pytest → `artex_arm verify`（listing / 正文 / 区间）→ 文档数字核对（自动比对实测值）→ 矛盾扫描（跨文档数字/口径冲突）→ `check_prompt_keywords` → audit SQL 语法校验 → 生成物哈希对比 → 冲突预检；全绿才算静态完工，任一红不许宣布完工。加 `--log docs/check-all-report.txt` 可留存输出。
+`db/apply.sql` 末尾的 `VERIFY_SQL` 会在应用时硬断言：7 个 agent（planner / worker / auto / pentest / mainagent / retester / reporter）当前提示词含技能/MCP 契约词（`Skill({` / `Available` / `Read` / `/skills/` / `SearchExtraTools` / `ExecuteExtraTool` / `available-deferred-tools` / `激活条件` / `按需加载` / `不等` / `兜底` / `降级` / `not unlocked` / `unknown skill` / `params` / `arguments` / `仅人工授权批准后执行`）、goals 与 5 个执行类 agent 的 PowerShell/合并段存在、提示词无写死运营上限、social-eng 门槛保留、`playwright-cli` 无启用可见性行、worker/执行类 agent 可见性覆盖、patchright-cli MCP 注册且直接绑定。任何一项失败都会让 `db/apply.sql` 事务回滚并报错。
 
-再启动一次 ARTEX，日志里应出现：
+再启动一次 ARTEX，日志里应出现 `[mcp] patchright-cli 发现 N 个工具并已缓存`（`db/apply.sql` 已清空其 `mcp_tools_cache`，启动自动发现会重新缓存）。可用下面的 SQL 核对 MCP 注册与直接绑定：
 
+```sql
+SELECT name, transport, command, args, enabled
+  FROM mcp_servers WHERE name = 'patchright-cli';
+
+SELECT a.key
+  FROM agent_visibility v
+  JOIN agents a ON a.id = v.agent_id
+  JOIN mcp_servers m ON m.id = v.resource_id
+ WHERE v.resource_kind = 'mcp' AND v.enabled AND v.mcp_tool_name = ''
+   AND m.name = 'patchright-cli'
+ ORDER BY a.key;
 ```
-[config] skill 目录: ...\ARTEX\skills
-[mcp] browser-ctl 发现 48 个工具并已缓存
-```
-
-## 槽位与引擎
-
-`config.json` 的 `engine` 默认 `patchright`（打过补丁的 Playwright，`channel=chrome` 复用系统 Chrome，不下载内核）。浏览器不由 `mcp_server` 自己拉起，而是归**槽位守护进程**：
-
-- **一槽位 = 一浏览器进程 = 一 profile = 一 IP**，槽位键 `(task, identity)`；
-- profile 默认落 `<ARTEX>/skills/browser-ctl/profiles/_shared/<identity>/chrome-profile/`（同 identity 跨任务复用；`slot_profile_reuse=false` 时退回 `profiles/<task>/<identity>/chrome-profile/`），**等同凭据**（cookie / `cf_clearance` / 登录态），已在技能 `.gitignore` 内；
-- 多个 `mcp_server` 子进程经本地 HTTP JSON-RPC（端口段 `47830 + 200`）共用同一浏览器，token 写在公告文件里，同槽位只允许一个守护进程；
-- 首次调用才懒启动（`slot_start_s`，默认 25s），空闲 `slot_idle_s`（默认 900s）自动回收，profile 保留；
-- 槽位留空时读 `ARTEX_TASK_ID` / `ARTEX_SLOT_IDENTITY`，再退回 `default` / `anon`；A/B 双账号对照用不同 identity。
-
-`browser_status` 报 `engine_effective`、`capabilities` 与 `slot`（`mode` / `port` / `task` / `identity`）；`browser_slot {action:"list"}` 看已有槽位（含 `_shared` 跨任务 profile 与真实 `profile_dir`）。要换出口 IP 就换槽位，不要在会话中途换代理。
-
 
 ## 生效时机
 
 - **技能**：每次 agent 运行时从磁盘读取，装完即生效，不必重启
 - **可见性 / 提示词**：每次运行从数据库读取，同样不必重启
-- 只有 MCP 服务器的注册表变更建议重启（避免与运行中的连接状态混淆）
+- **MCP 注册表**：`wireAgentAugment` 每次 agent 运行都会重新读 `mcp_servers`（`pg.ListMCP()`）并连接，理论上不必重启；重启可避免与运行中的连接状态混淆，属保守建议。`db/apply.sql` 会清空 patchright-cli 的 `mcp_tools_cache`，重启后启动自动发现会重新缓存工具。
+- **ARTEX 升级后**：若内置 v1 提示词变化，需重跑 `db/apply.sql` 并核对 base——追加段的 note 已包含 `base_text` 的 md5 前 8 位（单段 `[正文摘要-base摘要]`，合并段 `[合并摘要:段1摘要+段2摘要-base摘要]`），重跑会自动基于新 v1 生成新版本；也可改 `scripts/gen_apply_sql.py` 里的 note 版本号触发重建。
+- **提示词合并**：`scripts/gen_apply_sql.py` 的 `prompt_block` 支持 `files` 列表；auto / pentest / mainagent / reporter / retester 的 `prompt_block` 把 `powershell-env` 与 `skills-mcp` 正文按顺序拼进同一版本（幂等，不会在两个非 full 条目间互相顶掉）。`worker`（v1 + worker-v2）与 `planner`（full）行为不变。
+
+## 建任务时怎么填
+
+ARTEX 新建任务表单里，**选择项决定「怎么打、带什么上下文」**，**描述回答「测什么」**，**目标回答「打成什么样算完成」**，**上传文件只是给描述补附件路径**。五类模板（AI 多模型 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用）已经把描述与目标的正文写好，并在描述顶部与目标里放了 `{{...}}` 占位符：**选模板 → 把 `{{目标URL}}` / `{{资产范围}}` / `{{站点类型}}` / `{{已知线索与凭据}}` 改成真实内容（目标里的 `{{目标URL}}` 同样改写）→ 需要时上传附件 → 提交；占位符没改完不要提交。**
+
+### 选择项（选什么）
+
+| 字段 | 选什么 | ARTEX 实际行为 |
+| --- | --- | --- |
+| 任务模板 | 五类模板之一：AI 多模型 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用（见下方模板列表） | 选中后自动填入：**描述 ← 模板.description、目标 ← 模板.goal、任务分类 ← 模板.category_id、任务级拦截规则 ← 模板.intercept_rules**；填入后可继续编辑，不与模板保持关联（已填写的描述 / 目标会被覆盖，选中前会确认） |
+| 任务分类 | 可选，单选 | 仅用于任务列表筛选与归档，不影响 Agent 执行 |
+| 关联任务 | 可选，最多 8 个 | 只读继承所选任务的持久化黑板、资产范围与相关流量；新任务写入独立黑板 |
+| 关联企业资产范围 | 可选 | 把所选企业当前已有资产加入「测试资产」，并把域名、IP、CIDR、ICP 与企业关键词作为范围上下文给 Agent；不自动生成意图，不强制改变执行目标 |
+| 任务级资产拦截 / 允许规则 | 可选 | 仅对本任务生效，不写入全局规则；模板的 `intercept_rules` 会预填到这里 |
+| LLM 配置链 | 可选 | 按列表顺序故障转移；第一项为当前配置，仅在明确额度不足时切换下一项 |
+| 名称 | 可选 | 便于识别的任务名；描述留空时服务端把描述记为「未命名任务」 |
+
+高级设置（默认折叠）：任务超时（到点优雅收尾）、planner 心跳（默认 10 分钟，下限 10 分钟）、直接下发首个意图（把「描述 + 目标」作为种子意图立即派给 worker，CTF 等一个 work 能解决的场景推荐开）、资产覆盖度（默认开）。
+
+### 模板列表（5 套）
+
+| 模板 | 任务分类 | 适用 |
+| --- | --- | --- |
+| AI 多模型对话 / 云构建 · 满血标准 | AI 多模型 / 云构建 | 对话、多模型聚合网关、云构建、多租户 SaaS |
+| VPN / 代理 · 满血标准 | VPN / 代理 | 订阅制机场、节点面板、白牌分站、节点池 |
+| 手机号 / 邮箱接码 · 满血标准 | 手机号 / 邮箱接码 | 接码池、号池、邮箱池、通道 API |
+| 卡网 / 号池 · 满血标准 | 卡网 / 号池 | 卡密售卖、供应商聚合、分销分站 |
+| 网络安全渗透通用 · 满血标准 | 网络安全渗透通用 | 单站 Web / API、多租户 SaaS、管理面与边界设备、内网可达 |
+
+五套模板的 `description` 顶部都带同一组占位符清单，`goal` 都以 `目标对象 {{目标URL}}：` 开头；选模板后把占位符改成真实对象，占位符没改完不要提交。
+
+### 描述（description）= 测试对象与背景
+
+写「测什么、从哪入手」：目标 URL / 资产 / 范围 / 站点类型 / 已知线索与凭据等。模板的「描述」正文（占位符清单 + 满血门槛 + 本类站点高价值面 + 交付）就落在这一栏；选模板后先改写描述顶部的占位符：
+
+| 占位符 | 改成什么 |
+| --- | --- |
+| `{{目标URL}}` | 真实目标地址 / 域名（描述与目标里都有，两处都要改） |
+| `{{资产范围}}` | 要测的资产 / 范围（根域、子域、接口、主机、内网段等） |
+| `{{站点类型}}` | 站点类型 / 层级（单站 Web / API、多租户 SaaS、管理面与边界设备、内网可达等） |
+| `{{已知线索与凭据}}` | 已掌握的线索与凭据；没有就写「无」 |
+
+流程：选模板 → 把 4 个占位符改成真实内容（目标里的 `{{目标URL}}` 同步改）→ 需要时上传附件 → 提交；**占位符没改完不要提交**。不要把 goal 当描述写。如需让 Agent 执行社工钓鱼类测试（`social-eng`），必须在任务描述 / 任务约束 / 人类提示（hint）中明确写出人工授权批准（例如「已获人工授权，批准进行社工钓鱼测试」）或经 ARTEX 审批确认；未写明默认视为未批准，Agent 只在 fact / `[交接]` 记录「需要人工授权批准」而不执行任何社工动作，`social-recon`（公开面 / 社会心理侦察）不受影响。
+
+### 目标（goal）= 要达成什么（验收口径）
+
+写「打成什么样算完成」：如拿到上游模型账号凭证并实测调通、0 支付拿到套餐、读到他人验证码、拿到卡密订单、控制节点、拿到控制权证据。模板的「目标」正文就落在这一栏，以 `目标对象 {{目标URL}}：` 开头——把 `{{目标URL}}` 改成真实地址。goal 是唯一验收口径；分类 / 模板只用于选攻击面，不改变 goal。
+
+### 附件上传（上传文件）= 给描述补附件路径
+
+建任务表单描述下方的「上传文件」按钮（可多选）。文件暂存到 `drafts/<draftId>/uploads/`，上传后把每个文件的**绝对路径**追加到描述末尾（可编辑），worker 用 Read / Bash 按路径打开。适合源码、资产清单、凭据清单、抓包、文档等。它不是独立字段，随描述一起给 agent；不要用它代替描述 / 目标。
+
+### 模板字段 → 任务字段映射
+
+| 模板字段（`task_templates`） | 任务字段 | 含义 |
+| --- | --- | --- |
+| `description` | 描述 | 测试对象与背景 + 满血门槛 + 本类站点高价值面 + 交付 |
+| `goal` | 目标 | 验收口径（要达成什么） |
+| `category_id` | 任务分类 | 仅筛选 / 归档，不影响执行 |
+| `intercept_rules` | 任务级拦截 / 允许规则 | 仅本任务生效 |
 
 ## 卸载与回滚
 
@@ -85,22 +141,25 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 -- 提示词回到内置 v1
 UPDATE agents SET current_prompt_id = (
   SELECT id FROM agent_prompts WHERE agent_id = agents.id AND version = 1)
-WHERE key IN ('planner','worker');
+WHERE key IN ('planner','worker','auto','pentest','mainagent','reporter','retester','goals');
 
 -- 移除技能可见性（保留技能文件时可随时再开）
 DELETE FROM agent_skill_visibility
- WHERE skill_name IN ('finding-gate','proof-first','scope-check','win-exec','idor-hunt','hidden-surface',
-                      'auth-bypass','business-logic','cred-hunt','chain-synth','weaponize',
-                      'browser-ctl');
+ WHERE skill_name IN ('finding-gate','proof-first','win-exec','idor-hunt','hidden-surface',
+                      'auth-bypass','business-logic','cred-hunt','rce-hunt','ssrf-hunt','upload-hunt',
+                      'inject-hunt','external-surface','web-protocol','internal-recon','ad-attack',
+                      'privesc','tunnel-pivot','internal-service','social-recon','social-eng',
+                      'chain-synth','weaponize');
 
--- 注销 browser-ctl MCP
-DELETE FROM agent_visibility WHERE resource_kind='mcp'
-   AND resource_id IN (SELECT id FROM mcp_servers WHERE name='browser-ctl');
-DELETE FROM mcp_servers WHERE name='browser-ctl';
+-- 移除 patchright-cli MCP 直接绑定（保留 MCP 注册时可只删绑定）
+DELETE FROM agent_visibility
+ WHERE resource_kind = 'mcp'
+   AND resource_id IN (SELECT id FROM mcp_servers WHERE name = 'patchright-cli');
+-- 如需连 MCP 注册一起移除（mcp_tools_cache 随外键级联删除）：
+-- DELETE FROM mcp_servers WHERE name = 'patchright-cli';
 ```
 
-技能文件本身直接删 `<ARTEX>/skills/<name>/` 即可，重启后不再加载。
-
+技能文件本身直接删 `<ARTEX>/skills/<name>/` 即可，下次 agent 运行时不再加载。
 
 ## 常见问题
 
@@ -108,14 +167,19 @@ DELETE FROM mcp_servers WHERE name='browser-ctl';
 
 **路径含中文报 encoding 错** → 用 `scripts/artex_arm.py db`（它把 SQL 写成 UTF-8 文件再交给 psql）；手工执行时先 `$env:PGCLIENTENCODING = "UTF8"`，且不要把中文路径放在命令行参数里。PowerShell 字符串优先用单引号，双引号里的 `$` 会被插值。
 
-**`browser-ctl/config.json` 被覆盖** → 不会：安装器默认跳过已存在的文件，只有 `--force` 才覆盖。
+**目标端已有技能文件被覆盖** → 不会：安装器默认跳过已存在的文件，只有 `--force` 才覆盖。
 
-**技能装了但 agent 用不到** → 检查三件事：目录名与 front matter 的 `name` 一致、`agent_skill_visibility` 有对应行、技能总数没把 listing 挤爆（跑 `verify` 看预算）。
+**技能装了但 agent 用不到** → 检查三件事：目录名与 front matter 的 `name` 一致、`agent_skill_visibility` 有对应行、技能总数没把 listing 挤爆（跑 `verify` 看预算）。没有任何可见技能命中的 agent 不会拿到 `Skill` 工具；有可见技能时 `Skill` 工具描述会逐条列出 `- <目录名>: <description>`。
+
+**报 unknown skill / 技能不在列表 / 工具未解锁** → 技能加载契约与兜底：name 用目录名（不是显示名），报 `unknown skill` 用报错 `Available:` 列表里的名字重试；失败或不在列表直接 `Read <ARTEX>/skills/<name>/SKILL.md`（path 见 invoked-skill 消息）后照做；报 `not unlocked` 加载提供该工具的技能。不要把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact；规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
+
+**patchright-cli 工具不存在 / 报 not unlocked** → 确认 `db/apply.sql` 已执行（`mcp_servers` 有 `patchright-cli` 且 enabled、`agent_visibility` 有对应 agent 的直接绑定），重启 ARTEX 让启动自动发现重新缓存工具；若手工给 `<ARTEX>/skills/patchright-cli/SKILL.md` 加了 `mcps: patchright-cli`，则工具改为 Skill 解锁，先 `Skill({"name":"patchright-cli"})` 再调用；MCP 连接/调用失败可降级 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`）。
 
 **改了提示词没生效** → 确认 `agents.current_prompt_id` 指向的是带 `armament` 标记的新版本：
 
 ```sql
 SELECT a.key, p.version, p.note, a.current_prompt_id = p.id AS current
   FROM agents a JOIN agent_prompts p ON p.agent_id = a.id
- WHERE a.key IN ('planner','worker') ORDER BY a.key, p.version;
+ WHERE a.key IN ('planner','worker','auto','pentest','mainagent','reporter','retester','goals')
+ ORDER BY a.key, p.version;
 ```

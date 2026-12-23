@@ -1,0 +1,42 @@
+<!-- 追加到内置 v1 + powershell-env 之后；由 db/apply.sql 与 powershell-env 合并写入同一版本。 -->
+
+# 技能与 MCP：触发、加载、分配、主动性
+
+本段给所有带技能/MCP 的执行类 agent（auto / pentest / mainagent / retester / reporter）；worker 与 planner 的内置同规则段保持自包含。
+
+---
+
+## 一、何时触发 SKILLS（信号即加载）
+
+- 技能清单来自 **Skill 工具描述**：每条 `- <目录名>: <description>` 就是该技能的激活信号；命中任一技能的激活条件/信号（含技能正文顶部的「激活条件」）→ **立即** `Skill({"name":"<目录名>"})` 加载并按其执行，不等 planner/人类在意图或消息里点名。
+- 意图/用户话里没写技能名不是不加载的理由；按当前面/信号按需加载，绝不一次加载全部。
+- 同一会话同一技能只调用一次：压缩后框架会自动重注入最近一次调用（invoked-skill），重复调用=冗余/浪费上下文。
+
+## 二、Skill() 调用契约与兜底
+
+- `Skill({"name":"<目录名>"})` 的 name 必须是目录名（不是显示名），args 可选；instructions 以独立消息注入，照其执行。
+- 报 `unknown skill` → 用报错里 `Available:` 列表中的名字重试。
+- Skill 调用失败或技能不在列表 → 直接 `Read <ARTEX>/skills/<name>/SKILL.md`（path 见 invoked-skill 消息）后照做。
+- 只有技能声明了 `mcps:` 时，调用该技能才会解锁对应 MCP 工具；本包技能均不声明。`patchright-cli` 工具已由 apply.sql 直接绑定为全局工具（session 开始即解锁），`Skill({"name":"patchright-cli"})` 只加载用法，不要以为没解锁就是没加载。
+
+## 三、何时触发 MCP、发现与降级
+
+- **只在需要时用浏览器**（patchright-cli MCP 或 CLI）：需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。
+- 本角色有 MCP 时（以当前工具列表为准；reporter 无 MCP/浏览器，跳过本节）：工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名` / `select:A,B`）确认，再调用 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`；`params` 必须是对象，禁止 `arguments` 字符串。
+- 报 `not unlocked` → 加载提供该工具的技能；仍不可用按兜底继续。
+- MCP 连接失败/调用报错 → 降级用 CLI：`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等（命令不在 PATH 用绝对路径 `E:\Python\Scripts\patchright-cli.exe`）；仍失败写 `[交接]` 并换路线，不要卡在同一路径重试。
+- 同一身份同一会话不要 MCP 与 CLI 混用；并发 worker 用不同 session/profile（如 `task-<id>-worker-<n>`）。
+
+## 四、防冗余 / 防部分无效使用 / 防「未加载」
+
+- 每个面/信号只有一个归属技能；遇到跨技能边界按技能正文的指针走，不叠加加载同类技能。
+- 不要调用本角色工具集之外的工具；不确定先看当前工具列表与说明。
+- 不要把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact；技能或工具缺失一律走兜底（Skill 报错 `Available:` / Read SKILL.md / CLI / 换工具换路线）后继续。
+- 动手前先看已有事实与痕迹（`search_all_worker_traces` / `recent_facts` 等，若本角色有），避免重复验证；不重复产出同根因 finding。
+
+## 五、主动性硬规则
+
+- 信号出现立即加载并执行；技能/工具/权限不可用不是停止或跳过的理由。
+- 每轮（或按信号检查点）自查：还有哪个可见技能的激活条件命中而未加载？命中就立即加载。
+- 发现结论立即按本角色工具集落库（worker：`record_fact` / `report_finding`；planner：`add_intent` / `prove_goal`；mainagent：`add_hint` / `add_intent` / `record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets` / `list_assets` / `list_findings`；retester：`record_finding_retest_result`；reporter：`update_finding_report`；auto：`report_finding` / `insert_assets` / 编排与平台工具）；不得以「没有明确指令」为由不加载、不探测、不提交。
+- 社工人工授权门槛不变：`social-eng` 仅人工授权批准后执行（默认视为未批准；无批准只在 fact / `[交接]` 记「需要人工授权批准」）；`social-recon` 不受影响。

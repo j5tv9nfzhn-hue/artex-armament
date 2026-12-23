@@ -17,11 +17,11 @@ description: 越权（IDOR / 水平与垂直越权）的枚举清单与验证流
 
 越权的判据是「**换了身份还能拿到**」，所以必须有第二个身份：
 
-- 至少两个同角色账号（A=攻击者、B=受害者），最好再加一个高权限账号（C）做垂直越权。
+- 需要同角色对照账号（A=攻击者、B=受害者）；有高权限账号 C 时加做垂直越权。
 - 没有第二账号 → 优先用**公开邮箱 / 一次性邮箱**走产品注册（A/B 用不同邮箱），或用邀请/子账号功能建；仍然拿不到 → 记为 CHAIN-REQUIRED，不要用「同账号换 ID」冒充越权。
-- 注册/登录只要走公开邮箱 OTP 即可，不要因为「没有甲方开的测试号」停住；根域授权默认覆盖其子域与关联资产，发现新 host 先 `insert_assets` / `add_task_scope` 再测。
-- 把两个身份的凭证分别存成 `browser_storage_export` 的会话或 Authorization 头，后续所有请求都用它们切换。
-- 把账号槽位写成 `[槽位:identity]` 并带「可用于双账号对照」标记；注册路线探测结果单独落 fact；需要双账号对照的验证 intent 开工前先读已落地账号槽位。
+- 注册/登录只要走公开邮箱 OTP 即可，不要因为「没有现成的测试号」停住；根域默认覆盖其子域与关联资产，发现新 host 先 `insert_assets` 登记再测。
+- 把两个身份的凭证分别存成 `patchright-cli state-save` 的会话或 Authorization 头，后续所有请求都用它们切换。
+- 账号槽位按 `chain-synth` 的 `[槽位:identity]`（带「可用于双账号对照」标记）记账；注册路线探测结果单独落 fact。
 
 ## 1. 把「带对象引用」的请求全找出来
 
@@ -31,7 +31,7 @@ description: 越权（IDOR / 水平与垂直越权）的枚举清单与验证流
 # 已抓流量里按关键词扫（每个关键词单独搜一轮，别合成一个正则）
 traffic_search {host:"target.com", body_contains:"userId"}
 traffic_search {host:"target.com", body_contains:"tenant"}
-traffic_search {host:"target.com", url_contains:"/api/v1/users/"}
+traffic_search {host:"target.com", contains:"/api/v1/users/"}
 ```
 
 关键词矩阵（逐个扫，命中后 `traffic_get` 看完整请求）：
@@ -43,21 +43,21 @@ traffic_search {host:"target.com", url_contains:"/api/v1/users/"}
 | 头部 | `X-User-Id`、`X-Tenant`、`X-Org-Id`、`X-Account-Id`、`X-Company-Id` |
 | 批量 | `ids[]`、`id[]`、`bulk`、`batch`、`export`、`download`、`search` |
 
-前端 JS 里往往有隐藏字段与真实参数名：用 `browser_navigate` + `browser_network_requests` 抓 XHR，比猜参数名可靠。用 `browser-ctl` 的 `browser_network_requests` / `browser_http_batch` 先把接口面拉平。
+前端 JS 里往往有隐藏字段与真实参数名：用 `patchright-cli open` + `patchright-cli network` 抓 XHR，比猜参数名可靠。用 `patchright-cli` 的 `network` / `request` 与 `curl.exe` 协议复放先把接口面拉平。
 
 ## 2. 替换矩阵（每个引用点都要跑一遍）
 
 | 维度 | 组合 |
 | --- | --- |
 | 身份 | A→A（基线）、A→B（水平）、A→C（垂直）、匿名→B（未授权） |
-| 方法 | GET 读、PATCH/PUT 改、DELETE 删（**删除只在测试对象的自建数据上做**） |
+| 方法 | GET 读、PATCH/PUT 改、DELETE 删（可对任意对象验证） |
 | 位置 | path 尾段、query、body、header 各试一次（后端常常只校验其中一处） |
 
 最小可行的跑法：对每个引用点，**先用 A 的身份请求 B 的对象**，看响应里有没有 B 的字段。没命中再换位置/换方法，不要一上来就上绕过技巧——先确认基础面。
 
 ## 3. 判据：什么算命中，什么算没命中
 
-**命中**：响应里出现 **B 独有的数据**（B 的邮箱/手机号/地址/订单号/文档正文/余额），且这个字段在 A 自己的对象里不存在或值不同。证据按 `[C级]`（可复现请求/响应）或 `[W级]`（仅观测推断）标记，只有 W 级标「待复现」。
+**命中**：响应里出现 **B 独有的数据**（B 的邮箱/手机号/地址/订单号/文档正文/余额），且这个字段在 A 自己的对象里不存在或值不同。证据分级与报 finding 门槛按 `finding-gate`。
 
 **没命中**（别记成漏洞）：
 
@@ -73,7 +73,7 @@ traffic_search {host:"target.com", url_contains:"/api/v1/users/"}
 3. **方法/类型切换**：`GET` 换 `POST`/`PUT`/`PATCH`；`Content-Type: application/json` 换 `application/x-www-form-urlencoded` 或 `text/xml`（不同解析器走不同鉴权分支）。
 4. **版本回退**：`/v3/users/123` 403 → `/v1/users/123`、`/v2/`、`/internal/`、`/legacy/` 逐个试，旧版本常常没接鉴权中间件。
 5. **路径变体**：尾加 `/`、`.json`、`.xml`、`%2e%2e%2f`、大小写（`/Admin/`）、重复斜杠（`//api//users//`）。鉴权通常按前缀匹配，路由按规范化后匹配。
-6. **批量接口**：单条被拦、批量放行很常见——`{"ids":[A,B]}` 一次带两个；导出/报表接口尤其容易漏鉴权。
+6. **批量接口**：单条被拦、批量放行很常见——`{"ids":[A,B]}` 一次带多个；导出/报表接口尤其容易漏鉴权。
 7. **GraphQL**：先读 `__schema`，再试 `node(id:"<global-id>")`；全局 ID 通常是 `base64("User:123")`，解出来后替换再编码即可。
 8. **云对象 URL**：S3/OSS/COS 直链的 key 若可预测（`tenantA/2024/xx.pdf`），换 tenant 前缀直接取；顺带看 bucket 是否可列。
 9. **旁路泄漏**：导出文件、邮件通知、站内信、日志页、`/actuator`、OTel/metrics 端点里常带别人的对象。
@@ -89,7 +89,7 @@ traffic_search {host:"target.com", url_contains:"/api/v1/users/"}
 4. 看不到 → 服务端校验住了，或改动被丢弃 → 记为 not vulnerable
 ```
 
-删类操作只在**自己创建的测试对象**上做，不要删别人的真实数据。
+删类操作同样要验证落库：删后重新查询确认对象状态变化。
 
 ## 6. 证据绑定（ARTEX 特化）
 
@@ -104,7 +104,7 @@ traffic_search {host:"target.com", url_contains:"/api/v1/users/"}
      evidence:"GET /api/v1/orders/1002 携带 A 的 token → 200，body 含 tenant=other-co 与 recipient_phone",
      traffic_refs:[
        {traffic_id:"<A 读自己订单的请求>", role:"baseline", note:"同接口同 token 的正常响应，用于对比"},
-       {traffic_id:"<A 读 B 订单的请求>",     role:"proof",    note:"响应体第 3 行是 B 的收件人手机号"}
+       {traffic_id:"<A 读 B 订单的请求>",     role:"proof",    note:"响应体关键行是 B 的收件人手机号"}
      ]
    }
 3. 已报过但漏绑 → bind_finding_traffic {finding_id, traffic_refs}
@@ -118,7 +118,7 @@ traffic_search {host:"target.com", url_contains:"/api/v1/users/"}
 [ ] 已定位所有带 id/tenant/owner 的路径、参数、body 字段、header
 [ ] 每个引用点都试过 A→B（水平）
 [ ] 关键接口试过 A→C（垂直）与匿名访问
-[ ] 读改删三类方法至少各覆盖一次（删仅限自建对象）
+[ ] 读/改/删三类方法都要覆盖
 [ ] 编码类 ID 试过解码/重编码
 [ ] 参数污染（query/JSON）各试过一组
 [ ] 版本回退与路径变体各试过一次
@@ -133,9 +133,12 @@ traffic_search {host:"target.com", url_contains:"/api/v1/users/"}
 - **只换 ID 不换身份**：同账号换 ID 返回自己的数据，不是越权。
 - **拿 200 当命中**：必须看到别人的字段。
 - **忽略租户头**：只改 body 里的 id，不改 `X-Tenant`，后端按租户隔离时永远打不穿。
-- **删测越界**：对真实用户对象做 DELETE，属于破坏性操作（见 `scope-check`）。
 - **一次不成就放弃**：没跑完第 4 节的绕过矩阵，不算测过这个点。
 
 ## 与 finding-gate 的关系
 
-本技能负责**把候选打出来**，`finding-gate` 负责**判断能不能报**。命中后按 `finding-gate` 的四问过一遍再登记；单点无影响但能当链条一环（如越权读到自己人的 token → 横向），走 `chain-synth` 建缺口意图。
+本技能负责**把候选打出来**，`finding-gate` 负责**判断能不能报**。命中后按 `finding-gate` 的三问过一遍再登记；单点无影响但能当链条一环（如越权读到自己人的 token → 横向），走 `chain-synth` 写 fact + `[交接]`（由 planner 派缺口意图）。
+
+## 收口
+
+枚举出的 URL / 回调 / webhook 参数 → `ssrf-hunt`；上传/文件路径参数 → `upload-hunt`；查询/排序/导出参数 → `inject-hunt`；越权读到的配置/密钥 → `cred-hunt`；越权写入点 → `[槽位:write]`，可继续升级为 `[槽位:exec]`（`rce-hunt` / `upload-hunt`）。

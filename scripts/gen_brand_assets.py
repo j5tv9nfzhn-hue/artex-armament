@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""生成 ARTEX 攻击型武装的 1:1 图标与架构逻辑图（SVG + PNG）。
+"""生成 ARTEX 红队攻击武装的品牌架构逻辑图（SVG + PNG）。
+
+品牌视觉沿用 ARTEX 原版（artex-redteam）：深底 #0B0C0F / 深灰面板 / 银 #7C828B /
+白 #E6E8EC / 红 #F0332F · #D62828 · #A81714。图标与字标直接使用 artex-redteam
+原版资产（原样存放在 assets/），本脚本不再生成图标，只生成架构逻辑图。
 
 用法：
     python scripts/gen_brand_assets.py
 
 产物：
-    assets/artex-offensive-armament-icon.svg
-    assets/artex-offensive-armament-icon.png
-    assets/artex-offensive-armament-architecture.svg
-    assets/artex-offensive-armament-architecture.png
+    assets/artex-redteam-architecture.svg
+    assets/artex-redteam-architecture.png
 """
 from __future__ import annotations
 
@@ -24,277 +26,323 @@ ASSETS = ROOT / "assets"
 FONT = "'Microsoft YaHei', 'Noto Sans SC', 'PingFang SC', Arial, sans-serif"
 MONO = "'Cascadia Mono', 'Consolas', 'SFMono-Regular', monospace"
 
-RED = "#FF3B30"
-ORANGE = "#FF7A1A"
-AMBER = "#FFC857"
-CYAN = "#38D6FF"
-TEXT = "#F5F7FF"
-MUTED = "#9AA9BC"
-DIM = "#6B7A8E"
-BG = "#06090F"
-PANEL = "#0C131D"
-PANEL_2 = "#101A27"
+BG = "#0B0C0F"
+PANEL = "#111318"
+PANEL_2 = "#15181E"
+BORDER = "#23272F"
+SILVER = "#7C828B"
+WHITE = "#E6E8EC"
+DIM = "#5B616B"
+RED = "#F0332F"
+RED_MID = "#D62828"
+RED_DEEP = "#A81714"
+RED_DARK = "#B8231F"
+
+W = H = 1600
+MARGIN = 64
+INNER = W - MARGIN * 2
 
 
 def esc(value: str) -> str:
     return html.escape(value, quote=True)
 
 
-def icon_svg() -> str:
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
-  <title id="title">ARTEX 攻击型武装</title>
-  <desc id="desc">ARTEX Offensive Armament — attack chain, evidence-first red team</desc>
-
-  <rect width="1024" height="1024" rx="224" fill="#F3F0EA"/>
-  <rect x="28" y="28" width="968" height="968" rx="200" fill="none" stroke="#15181D" stroke-opacity=".08" stroke-width="4"/>
-
-  <!-- A：攻击面入口 -->
-  <path d="M300 760 L512 264 L724 760" fill="none" stroke="#15181D" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/>
-
-  <!-- 攻击链：三个节点，中间为命中点 -->
-  <line x1="380" y1="600" x2="644" y2="600" stroke="#15181D" stroke-opacity=".22" stroke-width="24" stroke-linecap="round"/>
-  <circle cx="440" cy="600" r="30" fill="#15181D"/>
-  <circle cx="584" cy="600" r="30" fill="#15181D"/>
-  <rect x="474" y="562" width="76" height="76" rx="10" transform="rotate(45 512 600)" fill="#E4572E"/>
-</svg>
-'''
-
-
-def svg_text(x: int, y: int, value: str, size: int = 20, fill: str = TEXT,
+def svg_text(x: int, y: int, value: str, size: int = 16, fill: str = WHITE,
              weight: int = 400, anchor: str = "start", family: str = FONT,
-             opacity: float = 1.0, letter_spacing: int | None = None) -> str:
+             opacity: float = 1.0, letter_spacing: float | None = None) -> str:
     extra = f' letter-spacing="{letter_spacing}"' if letter_spacing else ""
     return (f'<text x="{x}" y="{y}" fill="{fill}" font-family="{family}" font-size="{size}" '
             f'font-weight="{weight}" text-anchor="{anchor}" opacity="{opacity}"{extra}>{esc(value)}</text>')
 
 
-def svg_lines(x: int, y: int, lines: list[str], size: int = 17, fill: str = MUTED,
-              line_height: int = 28, anchor: str = "start") -> str:
+def svg_lines(x: int, y: int, lines: list[str], size: int = 15, fill: str = SILVER,
+              line_height: int = 24, weight: int = 400, family: str = FONT) -> str:
     rows = []
     for index, line in enumerate(lines):
         dy = 0 if index == 0 else line_height
         rows.append(f'<tspan x="{x}" dy="{dy}">{esc(line)}</tspan>')
-    return (f'<text x="{x}" y="{y}" fill="{fill}" font-family="{FONT}" font-size="{size}" '
-            f'text-anchor="{anchor}">{"".join(rows)}</text>')
+    return (f'<text x="{x}" y="{y}" fill="{fill}" font-family="{family}" font-size="{size}" '
+            f'font-weight="{weight}">{"".join(rows)}</text>')
 
 
-def glyph(kind: str, x: int, y: int, color: str = ORANGE, scale: float = 1.0) -> str:
-    """28x28 line glyphs, drawn from simple primitives."""
-    common = f'fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"'
-    if kind == "target":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<circle cx="14" cy="14" r="10"/><circle cx="14" cy="14" r="4"/>'
-                f'<path d="M14 0v6M14 22v6M0 14h6M22 14h6"/></g>')
-    if kind == "scope":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<path d="M3 10V3h7M18 3h7v7M25 18v7h-7M10 25H3v-7"/>'
-                f'<circle cx="14" cy="14" r="4"/></g>')
-    if kind == "graph":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<circle cx="5" cy="6" r="3"/><circle cx="23" cy="6" r="3"/><circle cx="14" cy="23" r="3"/>'
-                f'<path d="M8 7l12 0M7 9l5 11M21 9l-5 11"/></g>')
-    if kind == "route":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<path d="M4 24V14h8V6h8V2"/><circle cx="4" cy="24" r="2"/><circle cx="20" cy="2" r="2"/>'
-                f'<path d="M17 5l3-3 3 3"/></g>')
-    if kind == "clock":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<circle cx="14" cy="14" r="11"/><path d="M14 7v7l5 3"/></g>')
-    if kind == "chip":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<rect x="6" y="6" width="16" height="16" rx="2"/><rect x="10" y="10" width="8" height="8" rx="1"/>'
-                f'<path d="M10 2v4M14 2v4M18 2v4M10 22v4M14 22v4M18 22v4M2 10h4M2 14h4M2 18h4M22 10h4M22 14h4M22 18h4"/></g>')
-    if kind == "workers":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<circle cx="14" cy="6" r="3"/><circle cx="6" cy="21" r="3"/><circle cx="22" cy="21" r="3"/>'
-                f'<path d="M14 9v5M9 19l3-3M19 19l-3-3"/></g>')
-    if kind == "browser":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<rect x="3" y="5" width="22" height="18" rx="2"/><path d="M3 10h22M7 7.5h.1M10 7.5h.1"/></g>')
-    if kind == "protocol":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<path d="M3 8h18M17 4l4 4-4 4M25 20H7M11 16l-4 4 4 4"/></g>')
-    if kind == "shell":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<rect x="2" y="5" width="24" height="18" rx="2"/><path d="M7 11l4 3-4 3M14 17h6"/></g>')
-    if kind == "traffic":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<path d="M2 14h4l2-8 3 16 3-12 3 8 2-4h3"/></g>')
-    if kind == "evidence":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<ellipse cx="14" cy="6" rx="9" ry="3"/><path d="M5 6v8c0 2 4 3 9 3s9-1 9-3V6"/>'
-                f'<path d="M5 14v8c0 2 4 3 9 3s9-1 9-3v-8"/></g>')
-    if kind == "bug":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<rect x="8" y="8" width="12" height="14" rx="6"/><path d="M10 8l-2-3M18 8l2-3M8 13H3M25 13h-5M8 18H4M24 18h-4M12 22l-2 4M16 22l2 4"/></g>')
-    if kind == "chain":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<path d="M10 18l8-8M7 15l-2 2a5 5 0 007 7l3-3M21 13l2-2a5 5 0 00-7-7l-3 3"/></g>')
-    if kind == "report":
-        return (f'<g transform="translate({x} {y}) scale({scale})" {common}>'
-                f'<path d="M6 3h12l4 4v18H6z"/><path d="M18 3v5h5M10 13h8M10 17h8M10 21h5"/></g>')
-    return ""
+def skill_lines(x: int, y: int, rows: list[tuple[str, str]], size: int = 14,
+                line_height: int = 21) -> str:
+    out = []
+    for index, (name, desc) in enumerate(rows):
+        top = y + index * line_height
+        out.append(
+            f'<text x="{x}" y="{top}" font-family="{FONT}" font-size="{size}">'
+            f'<tspan font-family="{MONO}" font-weight="700" fill="{WHITE}">{esc(name)}</tspan>'
+            f'<tspan fill="{SILVER}">  {esc(desc)}</tspan></text>'
+        )
+    return "".join(out)
 
 
-def panel(x: int, y: int, w: int, h: int, title: str, body: list[str],
-          accent: str = ORANGE, kind: str = "target", title_size: int = 22,
-          body_size: int = 17) -> str:
+def band(number: str, title: str, note: str, y: int) -> str:
     parts = [
-        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="14" fill="{PANEL}" stroke="{accent}" stroke-opacity=".38" stroke-width="1.5"/>',
-        f'<path d="M{x + 18} {y + 1} H{x + w - 18}" stroke="{accent}" stroke-width="3" opacity=".9"/>',
-        glyph(kind, x + 20, y + 20, accent, 0.9),
-        svg_text(x + 60, y + 40, title, title_size, TEXT, 700),
+        f'<rect x="{MARGIN}" y="{y - 20}" width="34" height="28" rx="6" fill="{RED}"/>',
+        svg_text(MARGIN + 17, y, number, 15, BG, 800, anchor="middle", family=MONO),
+        svg_text(MARGIN + 48, y + 1, title, 23, WHITE, 800),
     ]
-    if body:
-        parts.append(svg_lines(x + 20, y + 76, body, body_size, MUTED, 27))
+    if note:
+        parts.append(svg_text(W - MARGIN, y, note, 14, SILVER, 400, anchor="end"))
     return "".join(parts)
 
 
-def band(x: int, y: int, w: int, h: int, number: str, title: str, accent: str) -> str:
+def panel(x: int, y: int, w: int, h: int, accent: str = RED, fill: str = PANEL,
+          top_bar: bool = True, stroke_opacity: float = 0.42) -> str:
+    parts = [
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="{fill}" '
+        f'stroke="{accent}" stroke-opacity="{stroke_opacity}" stroke-width="1.4"/>'
+    ]
+    if top_bar:
+        parts.append(
+            f'<path d="M{x + 16} {y + 1} H{x + w - 16}" stroke="{accent}" stroke-width="3" '
+            f'stroke-linecap="round" opacity=".95"/>'
+        )
+    return "".join(parts)
+
+
+def pill(x: int, y: int, w: int, h: int, label: str, accent: str, fill: str = PANEL_2,
+         size: int = 14, mono: bool = False, text_fill: str = WHITE) -> str:
+    family = MONO if mono else FONT
     return "".join([
-        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="20" fill="{PANEL_2}" fill-opacity=".55" stroke="{accent}" stroke-opacity=".22" stroke-width="1.5"/>',
-        svg_text(x + 24, y + 38, number, 18, accent, 800, family=MONO, letter_spacing=2),
-        svg_text(x + 76, y + 39, title, 26, TEXT, 800),
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{h // 2}" fill="{fill}" '
+        f'stroke="{accent}" stroke-opacity=".55" stroke-width="1.2"/>',
+        svg_text(x + w // 2, y + h // 2 + (5 if size >= 14 else 4), label, size, text_fill, 600,
+                 anchor="middle", family=family),
     ])
 
 
-def arrow(x1: int, y1: int, x2: int, y2: int, color: str = ORANGE,
-          dashed: bool = False, width: int = 3, marker: str = "arrow") -> str:
-    dash = ' stroke-dasharray="10 10"' if dashed else ""
+def arrow(x1: int, y1: int, x2: int, y2: int, color: str = RED, width: int = 2.4) -> str:
     return (f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" stroke-width="{width}" '
-            f'stroke-opacity=".85"{dash} marker-end="url(#{marker})"/>')
+            f'stroke-opacity=".9" marker-end="url(#arrowRed)"/>')
 
 
 def architecture_svg() -> str:
-    w = h = 1600
     parts: list[str] = [
-        f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-labelledby="title desc">
-  <title id="title">ARTEX 攻击型武装架构逻辑图</title>
-  <desc id="desc">红队攻击、渗透测试与攻击链合成的内核架构</desc>
+        f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-labelledby="title desc">
+  <title id="title">ARTEX 红队攻击武装 · 架构逻辑图</title>
+  <desc id="desc">ARTEX RedTeam：三层结构（SKILLS / MCP / 提示词）、外网 11 / 内网 5 / 通用化 7 技能、5 套任务模板、信号即加载与 patchright-cli 全局直连</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#05070B"/><stop offset=".5" stop-color="#08101A"/><stop offset="1" stop-color="#12090A"/>
-    </linearGradient>
-    <radialGradient id="glow" cx=".5" cy=".1" r=".75">
-      <stop offset="0" stop-color="{RED}" stop-opacity=".25"/><stop offset=".55" stop-color="{RED}" stop-opacity=".05"/><stop offset="1" stop-color="{RED}" stop-opacity="0"/>
+    <radialGradient id="glow" cx=".5" cy="0" r=".9">
+      <stop offset="0" stop-color="{RED}" stop-opacity=".16"/>
+      <stop offset=".55" stop-color="{RED}" stop-opacity=".04"/>
+      <stop offset="1" stop-color="{RED}" stop-opacity="0"/>
     </radialGradient>
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#8DA0B8" stroke-width="1" opacity=".16"/>
+      <path d="M40 0H0V40" fill="none" stroke="{SILVER}" stroke-width="1" opacity=".08"/>
     </pattern>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0 L10 5 L0 10 z" fill="{ORANGE}"/>
-    </marker>
-    <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0 L10 5 L0 10 z" fill="{CYAN}"/>
+    <marker id="arrowRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="{RED}"/>
     </marker>
   </defs>
-  <rect width="{w}" height="{h}" rx="36" fill="url(#bg)"/>
-  <rect x="2" y="2" width="{w - 4}" height="{h - 4}" rx="34" fill="none" stroke="{RED}" stroke-opacity=".4" stroke-width="3"/>
-  <rect x="18" y="18" width="{w - 36}" height="{h - 36}" rx="26" fill="url(#grid)" opacity=".45"/>
-  <circle cx="800" cy="150" r="620" fill="url(#glow)"/>
-
-  <text x="80" y="86" fill="{TEXT}" font-family="{FONT}" font-size="52" font-weight="800" letter-spacing="2">ARTEX 攻击型武装</text>
-  <text x="82" y="126" fill="{ORANGE}" font-family="{MONO}" font-size="21" font-weight="700" letter-spacing="4">OFFENSIVE ARMAMENT · RED TEAM / PENTEST / ATTACK CHAIN</text>
-  <text x="1520" y="88" fill="{MUTED}" font-family="{MONO}" font-size="15" text-anchor="end" letter-spacing="2">KERNEL MAP / 1:1</text>
-  <text x="1520" y="116" fill="{DIM}" font-family="{MONO}" font-size="14" text-anchor="end">ARTEX 0.3.x · V2</text>
-  <path d="M80 154 H1520" stroke="{RED}" stroke-opacity=".45" stroke-width="2"/>
-''']
-    bx, bw = 80, 1440
-
-    # 01 scope / ROE
-    y1, h1 = 210, 190
-    parts.append(band(bx, y1, bw, h1, "01", "目标与交战线 / SCOPE & ROE", AMBER))
-    sw, gap = 320, 20
-    sx = 110
-    scope_cards = [
-        ("授权范围", ["根域 / 子域 / 关联资产", "company_scope · task_scope"], "scope"),
-        ("约束与规则", ["allow / deny 约束", "只读优先 · 限量退避"], "target"),
-        ("攻击面资产", ["域名 · IP · 服务 · 端点", "资产图谱与来源追踪"], "graph"),
-        ("OPSEC", ["不碰未授权资产", "证据脱敏 · 可回滚"], "scope"),
+  <rect width="{W}" height="{H}" rx="28" fill="{BG}"/>
+  <rect x="14" y="14" width="{W - 28}" height="{H - 28}" rx="20" fill="url(#grid)"/>
+  <rect x="2" y="2" width="{W - 4}" height="{H - 4}" rx="26" fill="none" stroke="{RED_DEEP}" stroke-opacity=".55" stroke-width="2.5"/>
+  <circle cx="{W // 2}" cy="40" r="620" fill="url(#glow)"/>
+''',
     ]
-    for i, (title, body, kind) in enumerate(scope_cards):
-        parts.append(panel(sx + i * (sw + gap), y1 + 58, sw, 108, title, body, AMBER, kind, 20, 16))
 
-    # 02 offensive kernel
-    y2, h2 = 440, 300
-    parts.append(band(bx, y2, bw, h2, "02", "攻击内核 / OFFENSIVE KERNEL", RED))
-    kw = [270, 260, 260, 260, 260]
-    kx = [110, 400, 680, 960, 1240]
-    kernel = [
-        ("攻击规划器", ["目标 → 攻击图", "意图排序 · 停止条件"], "route"),
-        ("目标图谱", ["goal / intent / fact", "槽位与父链"], "graph"),
-        ("调度器", ["worker 调度", "running / blocked / done"], "clock"),
-        ("LLM 路由", ["多模型与回退", "成本 / 时延 / 能力"], "chip"),
-        ("Worker 集群", ["并行利用 · 独立脚本", "证据回传 · 交接段"], "workers"),
-    ]
-    for x, (title, body, kind), width in zip(kx, kernel, kw):
-        parts.append(panel(x, y2 + 58, width, 150, title, body, RED, kind, 20, 16))
-
-    # 03 skill matrix
-    y3, h3 = 780, 290
-    parts.append(band(bx, y3, bw, h3, "03", "攻击技能矩阵 / ATTACK SKILLS", CYAN))
-    groups = [
-        ("侦察 / RECON", ["browser-ctl", "api-recon", "hidden-surface"], "browser", CYAN),
-        ("利用 / EXPLOIT", ["idor-hunt", "auth-bypass", "business-logic", "cred-hunt"], "bug", ORANGE),
-        ("链合成 / CHAIN", ["chain-synth", "weaponize", "槽位 / 交接 / 父链"], "chain", AMBER),
-        ("裁决 / DISCIPLINE", ["scope-check", "proof-first", "finding-gate"], "report", "#7EE787"),
-    ]
-    gw = 330
-    for i, (title, body, kind, accent) in enumerate(groups):
-        parts.append(panel(110 + i * (gw + 20), y3 + 58, gw, 205, title, body, accent, kind, 20, 18))
-
-    # 04 execution & evidence
-    y4, h4 = 1110, 210
-    parts.append(band(bx, y4, bw, h4, "04", "执行与证据 / EXECUTION & EVIDENCE", CYAN))
-    ew = 260
-    execs = [
-        ("浏览器 / CDP", ["Chrome · DrissionPage", "真实渲染 / 过盾"], "browser"),
-        ("协议 / HTTP", ["curl_cffi 指纹链", "storage_state 复用"], "protocol"),
-        ("PowerShell", ["Windows 原生执行", "复杂命令落 .ps1 / .py"], "shell"),
-        ("流量捕获", ["XHR / WS / 请求响应", "baseline / proof"], "traffic"),
-        ("证据仓", ["流量 · 截图 · 脚本", "可重放 · 可审计"], "evidence"),
-    ]
-    for i, (title, body, kind) in enumerate(execs):
-        parts.append(panel(110 + i * (ew + 20), y4 + 58, ew, 132, title, body, CYAN, kind, 18, 15))
-
-    # 05 outcome
-    y5, h5 = 1360, 170
-    parts.append(band(bx, y5, bw, h5, "05", "战果与交付 / FINDINGS & DELIVERY", ORANGE))
-    ow = 440
-    outcomes = [
-        ("漏洞发现", ["可复现 · 可定量", "severity / impact / evidence"], "bug"),
-        ("攻击链", ["跨身份 · 跨面 · 跨资产", "ACD ≥ 1 · parent_ids"], "chain"),
-        ("交付包", ["重放脚本 + 影响 + 修复", "报告 / 复测 / 回归"], "report"),
-    ]
-    for i, (title, body, kind) in enumerate(outcomes):
-        parts.append(panel(110 + i * (ow + 30), y5 + 58, ow, 92, title, body, ORANGE, kind, 20, 15))
-
-    # vertical attack path
+    # ---------- Header ----------
     parts.extend([
-        arrow(800, y1 + h1 + 4, 800, y2 - 4, ORANGE),
-        arrow(800, y2 + h2 + 4, 800, y3 - 4, ORANGE),
-        arrow(800, y3 + h3 + 4, 800, y4 - 4, ORANGE),
-        arrow(800, y4 + h4 + 4, 800, y5 - 4, ORANGE),
-        svg_text(816, 430, "ATTACK PATH", 14, ORANGE, 700, family=MONO, letter_spacing=2),
-        svg_text(816, 770, "EXPLOIT", 14, ORANGE, 700, family=MONO, letter_spacing=2),
-        svg_text(816, 1100, "PROVE", 14, ORANGE, 700, family=MONO, letter_spacing=2),
-        svg_text(816, 1350, "CHAIN", 14, ORANGE, 700, family=MONO, letter_spacing=2),
+        f'<rect x="{MARGIN}" y="42" width="8" height="78" rx="4" fill="{RED}"/>',
+        svg_text(MARGIN + 28, 84, "ARTEX 红队攻击武装", 44, WHITE, 800),
+        svg_text(MARGIN + 30, 118, "ARTEX REDTEAM · OFFENSIVE ARMAMENT · ARCHITECTURE", 16, RED, 700,
+                 family=MONO, letter_spacing=2.5),
+        svg_text(W - MARGIN, 76, "23 SKILLS · 5 TEMPLATES · 3 LAYERS", 18, WHITE, 700,
+                 anchor="end", family=MONO, letter_spacing=1),
+        svg_text(W - MARGIN, 106, "外网 11 · 内网 5 · 通用化 7 ｜ AGPL-3.0", 15, SILVER, 400, anchor="end"),
+        f'<line x1="{MARGIN}" y1="146" x2="{W - MARGIN}" y2="146" stroke="{RED}" stroke-opacity=".6" stroke-width="2"/>',
     ])
 
-    # evidence feedback loop
-    parts.extend([
-        f'<path d="M1520 1176 H1560 V420 H1200 V440" fill="none" stroke="{CYAN}" stroke-width="3" stroke-opacity=".75" stroke-dasharray="12 10" marker-end="url(#arrowCyan)"/>',
-        svg_text(1360, 410, "EVIDENCE FEEDBACK · 证据回流 / 重规划", 14, CYAN, 700, anchor="end", family=MONO, letter_spacing=1),
-    ])
+    # ---------- 01 Three layers ----------
+    parts.append(band("01", "三层结构 / THREE LAYERS", "缺任何一层，另外两层都会空转", 184))
+    ty, th, tw, gap = 206, 206, 477, 20
+    layers = [
+        ("SKILLS / 攻击技能", RED, [
+            "23 武装技能 + 官方 3 技能（26 条可见性）",
+            "外网 11 · 内网 5 · 通用化 7",
+            "description + 激活条件 = 激活信号",
+            "按面加载 · 命中即 Skill() · 不等点名",
+        ]),
+        ("MCP / 攻击执行", RED_MID, [
+            "patchright-cli（ARTEX 自带）",
+            "db/apply.sql 注册 stdio MCP 并直接绑定",
+            "全局工具 · 无需解锁 · 117 个工具",
+            "真实 Chrome + Patchright 反检测",
+        ]),
+        ("提示词 / 攻击编排", RED_DARK, [
+            "覆盖 7 个 agent",
+            "planner 完整重写 · worker v1 + 追加段",
+            "auto / pentest / mainagent / reporter / retester",
+            "共享 PowerShell + 技能/MCP 契约段",
+        ]),
+    ]
+    for i, (title, accent, lines) in enumerate(layers):
+        x = MARGIN + i * (tw + gap)
+        parts.append(panel(x, ty, tw, th, accent))
+        parts.append(f'<rect x="{x + 20}" y="{ty + 24}" width="26" height="26" rx="6" fill="{accent}" fill-opacity=".18" stroke="{accent}" stroke-opacity=".7"/>')
+        parts.append(f'<circle cx="{x + 33}" cy="{ty + 37}" r="6" fill="{accent}"/>')
+        parts.append(svg_text(x + 58, ty + 44, title, 20, WHITE, 800))
+        parts.append(svg_lines(x + 22, ty + 86, lines, 15, SILVER, 27))
 
-    # attack loop note
-    parts.append(svg_text(110, 710, "攻击循环：规划 → 利用执行 → 证据回流 → 重规划", 16, DIM, 400, letter_spacing=1))
+    # ---------- 02 Skill zones ----------
+    parts.append(band("02", "覆盖分区 / SKILL ZONES", "外网 → 内网 → 通用化渗透", 462))
+    zy, zh, zw, zgap = 484, 342, 477, 20
+    zones = [
+        ("外网", "11", "WEB / API / 协议 / 暴露面", RED, [
+            ("idor-hunt", "越权枚举 · 引用点矩阵"),
+            ("hidden-surface", "隐藏接口验证 · 四象限"),
+            ("auth-bypass", "401/403 绕过 · JWT/会话"),
+            ("business-logic", "价格 / 状态机 / 并发双花"),
+            ("cred-hunt", "服务端密钥与凭证泄露"),
+            ("inject-hunt", "SQLi / NoSQLi / XXE / CRLF"),
+            ("rce-hunt", "命令注入 / SSTI / 反序列化"),
+            ("ssrf-hunt", "SSRF 与云元数据"),
+            ("upload-hunt", "上传 / 路径穿越 / 文件包含"),
+            ("external-surface", "子域 / 端口 / 接管 / 泄露"),
+            ("web-protocol", "走私 / 缓存 / OAuth / WS"),
+        ]),
+        ("内网", "5", "侦察 / AD / 提权 / 隧道 / 内网服务", RED_MID, [
+            ("internal-recon", "主机发现 · 服务枚举 · 横向"),
+            ("ad-attack", "Kerberos · NTLM · ADCS · DCSync"),
+            ("privesc", "Linux / Windows / 容器 / 云 IAM"),
+            ("tunnel-pivot", "SSH / socat / chisel / frp / SOCKS"),
+            ("internal-service", "Redis / DB / Docker / K8s / Jenkins"),
+        ]),
+        ("通用化", "7", "社会心理与社工 2 · 纪律 3 · 合成 2", RED_DARK, [
+            ("social-recon", "公开面侦察 · 维护方画像"),
+            ("social-eng", "钓鱼冒充（人工授权批准后）"),
+            ("finding-gate", "三问裁决 · C/W 证据分级"),
+            ("proof-first", "成功条件 · 终态断言"),
+            ("win-exec", "PowerShell 执行层"),
+            ("chain-synth", "槽位 · 交接段 · 攻击链"),
+            ("weaponize", "重放 + 对照 + 影响 + 修复"),
+        ]),
+    ]
+    for i, (name, count, sub, accent, rows) in enumerate(zones):
+        x = MARGIN + i * (zw + zgap)
+        parts.append(panel(x, zy, zw, zh, accent))
+        parts.append(svg_text(x + 22, zy + 48, name, 24, WHITE, 800))
+        parts.append(svg_text(x + 142, zy + 50, count, 34, accent, 800, family=MONO))
+        parts.append(svg_text(x + 196, zy + 48, "SKILLS", 13, DIM, 700, family=MONO, letter_spacing=2))
+        parts.append(svg_text(x + 22, zy + 74, sub, 13, SILVER, 400))
+        parts.append(f'<line x1="{x + 22}" y1="{zy + 88}" x2="{x + zw - 22}" y2="{zy + 88}" stroke="{BORDER}" stroke-width="1.4"/>')
+        parts.append(skill_lines(x + 22, zy + 114, rows, 14, 22))
+        if len(rows) < 9:
+            note_y = zy + 114 + len(rows) * 22 + 16
+            notes = {
+                "内网": ["适用：拿到内网可达点 / [槽位:network] 之后", "升级阶梯：入口 → 身份 → 执行/控制 → 凭据/数据"],
+                "通用化": ["纪律：证据闭环 + 派单纪律", "合成：槽位模型 + 武器化交付"],
+            }.get(name, [])
+            if notes:
+                parts.append(f'<line x1="{x + 22}" y1="{note_y - 14}" x2="{x + zw - 22}" y2="{note_y - 14}" stroke="{BORDER}" stroke-width="1.2"/>')
+                parts.append(svg_lines(x + 22, note_y + 4, notes, 13, DIM, 22))
 
-    # footer
+    # ---------- 03 Trigger / load / execute chain ----------
+    parts.append(band("03", "触发 · 加载 · 分配 / TRIGGER → LOAD → EXECUTE",
+                      "信号即加载 · Skill() 契约 · patchright-cli 全局直连", 866))
+    cy, ch, cw, cgap = 888, 172, 272, 28
+    chain = [
+        ("01", "信号命中", RED, [
+            "description 即激活信号",
+            "正文顶部「激活条件」",
+            "黑盒信号 → 立即加载",
+        ]),
+        ("02", "Skill() 加载", RED_MID, [
+            "Skill({\"name\":\"<目录名>\"})",
+            "按面加载 · 不等点名",
+            "同一技能同会话一次",
+        ]),
+        ("03", "可见性分配", RED_MID, [
+            "agent_skill_visibility",
+            "worker 26 项 · planner 3 项",
+            "listing 3,334 / 8,000（41%）",
+        ]),
+        ("04", "MCP 直连执行", RED_DARK, [
+            "patchright-cli 全局直连",
+            "直接绑定 · 无需解锁",
+            "MCP 失败 → CLI 降级",
+        ]),
+        ("05", "兜底与主动性", SILVER, [
+            "Available 重试",
+            "Read SKILL.md 兜底",
+            "未加载 ≠ 结论",
+        ]),
+    ]
+    for i, (num, title, accent, lines) in enumerate(chain):
+        x = MARGIN + i * (cw + cgap)
+        parts.append(panel(x, cy, cw, ch, accent))
+        parts.append(svg_text(x + 18, cy + 34, num, 15, accent, 800, family=MONO))
+        parts.append(svg_text(x + 52, cy + 35, title, 18, WHITE, 800))
+        parts.append(svg_lines(x + 18, cy + 72, lines, 13, SILVER, 25, family=FONT))
+        if i < len(chain) - 1:
+            parts.append(arrow(x + cw + 4, cy + ch // 2, x + cw + cgap - 4, cy + ch // 2))
+
+    # ---------- 04 Mission templates ----------
+    parts.append(band("04", "任务模板 / MISSION TEMPLATES", "选中即填 描述 / 目标 / 分类 · 改完占位符再提交", 1126))
+    my, mh, mw, mgap = 1148, 130, 280, 18
+    templates = [
+        ("T1", "AI 多模型对话 / 云构建", ["满血标准", "最怕：上游模型凭证 · 数据密钥"]),
+        ("T2", "VPN / 代理", ["满血标准", "最怕：节点被接管 · 订阅/面板密钥"]),
+        ("T3", "手机号 / 邮箱接码", ["满血标准", "最怕：他人验证码 · 号池被白嫖"]),
+        ("T4", "卡网 / 号池", ["满血标准", "最怕：卡密订单被查 · 0 元拿卡"]),
+        ("T5", "网络安全渗透通用", ["满血标准", "最怕：数据泄露 · 系统被控制"]),
+    ]
+    for i, (num, title, lines) in enumerate(templates):
+        x = MARGIN + i * (mw + mgap)
+        accent = RED if i < 4 else SILVER
+        parts.append(panel(x, my, mw, mh, accent))
+        parts.append(pill(x + 16, my + 16, 46, 24, num, accent, size=13, mono=True, text_fill=accent))
+        parts.append(svg_text(x + 72, my + 34, title, 16 if len(title) <= 10 else 14.5, WHITE, 800))
+        parts.append(svg_lines(x + 18, my + 72, lines, 13.5, SILVER if i < 4 else DIM, 24))
+    # placeholder strip
+    py, ph = my + mh + 14, 44
+    parts.append(f'<rect x="{MARGIN}" y="{py}" width="{INNER}" height="{ph}" rx="10" fill="{PANEL_2}" stroke="{SILVER}" stroke-opacity=".35" stroke-width="1.2"/>')
+    parts.append(svg_text(MARGIN + 18, py + 28, "占位符：", 15, SILVER, 700))
+    chips = [
+        ("{{目标URL}}", 112),
+        ("{{资产范围}}", 126),
+        ("{{站点类型}}", 126),
+        ("{{已知线索与凭据}}", 178),
+    ]
+    cx = MARGIN + 92
+    for label, w in chips:
+        parts.append(pill(cx, py + 8, w, 28, label, RED, size=13, mono=True, text_fill=WHITE))
+        cx += w + 10
+    parts.append(svg_text(W - MARGIN - 18, py + 28, "选模板 → 改占位符 → 附件 → 提交", 15, RED, 700, anchor="end"))
+
+    # ---------- 05 Attack loop ----------
+    parts.append(band("05", "攻击循环与证据闭环 / ATTACK LOOP", "攻击性 = 打网站维护方最怕失去的东西", 1386))
+    ly, lh, lw, lgap = 1408, 104, 232, 16
+    loop = [
+        ("测绘", ["暴露面 · 公开面", "内网可达"]),
+        ("进入", ["按面加载", "协议优先取证"]),
+        ("验证控制权", ["TTW-C", "baseline + proof"]),
+        ("串链", ["ACD 槽位", "跨身份 / 跨面 / 跨资产"]),
+        ("裁决", ["finding-gate", "proof-first"]),
+        ("交付", ["weaponize 五件套", "可重放证明"]),
+    ]
+    for i, (title, lines) in enumerate(loop):
+        x = MARGIN + i * (lw + lgap)
+        accent = RED if i in (0, 2, 5) else RED_MID
+        parts.append(panel(x, ly, lw, lh, accent, fill=PANEL_2))
+        parts.append(svg_text(x + 16, ly + 32, title, 18, WHITE, 800))
+        parts.append(svg_lines(x + 16, ly + 60, lines, 13, SILVER, 22))
+        if i < len(loop) - 1:
+            parts.append(arrow(x + lw + 1, ly + lh // 2, x + lw + lgap - 1, ly + lh // 2))
+    parts.append(svg_text(MARGIN, 1534,
+                          "升级阶梯：入口 → 身份 → 执行/控制 → 凭据/数据   ｜   槽位：credential · identity · endpoint · data · write · network · exec",
+                          13.5, SILVER, 400))
+    parts.append(svg_text(W - MARGIN, 1534, "证据回流 → 重规划", 13.5, RED, 700, anchor="end"))
+
+    # ---------- Footer ----------
     parts.extend([
-        f'<path d="M80 1556 H1520" stroke="{RED}" stroke-opacity=".35" stroke-width="1.5"/>',
-        svg_text(80, 1576, "红队攻击 · 渗透测试 · 攻击链合成 · RED TEAM / PENTEST / ATTACK CHAIN", 15, MUTED, 700, letter_spacing=1),
-        svg_text(1520, 1576, "AUTHORIZED TARGETS ONLY", 14, AMBER, 700, anchor="end", family=MONO, letter_spacing=2),
+        f'<line x1="{MARGIN}" y1="1552" x2="{W - MARGIN}" y2="1552" stroke="{RED}" stroke-opacity=".4" stroke-width="1.5"/>',
+        svg_text(MARGIN, 1578, "ARTEX 红队攻击武装 · 外网 / 内网 / 通用化 · 23 技能 · 5 套模板 · 3 层架构", 13.5, SILVER, 600),
+        svg_text(W - MARGIN, 1578, "BRAND: ARTEX ORIGINAL · #0B0C0F / #7C828B / #E6E8EC / #F0332F", 12, DIM, 600,
+                 anchor="end", family=MONO),
         '</svg>\n',
     ])
     return "".join(parts)
@@ -304,14 +352,14 @@ def write_svg(path: pathlib.Path, content: str) -> None:
     path.write_text(content, encoding="utf-8", newline="\n")
 
 
-def render_png(svg_path: pathlib.Path, png_path: pathlib.Path, size: int,
-               bg: str = "#06090F", transparent: bool = False) -> bool:
+def render_png(svg_path: pathlib.Path, png_path: pathlib.Path, size: int) -> bool:
     chrome = shutil.which("chrome") or shutil.which("chrome.exe")
     if not chrome:
         candidates = [
             pathlib.Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
             pathlib.Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
             pathlib.Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+            pathlib.Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
         ]
         chrome = next((str(p) for p in candidates if p.exists()), None)
     if not chrome:
@@ -322,7 +370,7 @@ def render_png(svg_path: pathlib.Path, png_path: pathlib.Path, size: int,
     body = (
         "<!doctype html><meta charset='utf-8'>"
         "<style>html,body{margin:0;padding:0;width:%dpx;height:%dpx;overflow:hidden;background:%s}"
-        "svg{display:block;width:%dpx;height:%dpx}</style>%s" % (size, size, bg, size, size, svg)
+        "svg{display:block;width:%dpx;height:%dpx}</style>%s" % (size, size, BG, size, size, svg)
     )
     with tempfile.TemporaryDirectory() as tmp:
         page = pathlib.Path(tmp) / "page.html"
@@ -330,11 +378,9 @@ def render_png(svg_path: pathlib.Path, png_path: pathlib.Path, size: int,
         target = pathlib.Path(tmp) / "shot.png"
         cmd = [
             chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
-            "--force-device-scale-factor=1", f"--window-size={size},{size}",
-            f"--screenshot={target}", page.as_uri(),
+            "--force-device-scale-factor=1", "--disable-extensions", "--no-first-run",
+            f"--window-size={size},{size}", f"--screenshot={target}", page.as_uri(),
         ]
-        if transparent:
-            cmd.insert(1, "--default-background-color=00000000")
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         if result.returncode != 0 or not target.exists():
             print(f"png render failed: {png_path.name}: {result.stderr[-300:]}")
@@ -345,15 +391,11 @@ def render_png(svg_path: pathlib.Path, png_path: pathlib.Path, size: int,
 
 def main() -> None:
     ASSETS.mkdir(parents=True, exist_ok=True)
-    svg_icon = ASSETS / "artex-offensive-armament-icon.svg"
-    svg_arch = ASSETS / "artex-offensive-armament-architecture.svg"
-    png_icon = ASSETS / "artex-offensive-armament-icon.png"
-    png_arch = ASSETS / "artex-offensive-armament-architecture.png"
-    write_svg(svg_icon, icon_svg())
+    svg_arch = ASSETS / "artex-redteam-architecture.svg"
+    png_arch = ASSETS / "artex-redteam-architecture.png"
     write_svg(svg_arch, architecture_svg())
-    render_png(svg_icon, png_icon, 1024, bg="transparent", transparent=True)
-    render_png(svg_arch, png_arch, 1600)
-    for path in (svg_icon, png_icon, svg_arch, png_arch):
+    render_png(svg_arch, png_arch, W)
+    for path in (svg_arch, png_arch):
         if path.exists():
             print(f"{path.relative_to(ROOT)}  {path.stat().st_size} bytes")
 
