@@ -35,7 +35,7 @@
 
 - **浏览器（patchright-cli）**：完整用法按 ARTEX 自带的 `patchright-cli` 技能；要点：① patchright-cli MCP 由 apply.sql 注册并直接绑定（工具全局可用，无需解锁）；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法（若技能声明了 `mcps:` 则同时解锁工具）；② MCP 前缀 `mcp__patchright-cli__`，调用走 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__patchright_click","params":{"ref":"e5","session":"task-1-worker-1"}})`（参数放 `params` 对象，禁止 `arguments` 字符串），也可直接用 CLI `patchright-cli open / snapshot / click / fill / press / screenshot / close`；③ 并发 worker 用不同 session 与 profile（如 `-s task-<id>-worker-<n> --profile=task-<id>-worker-<n>`），双账号对照 A/B 各一套，同 identity 的 profile 跨任务复用；④ 协议优先：前端逆向与接口抓取默认 `curl.exe` / Python 带 `patchright-cli state-save` 导出的登录态直连源站，浏览器只用于 JS 渲染细节与人机验证；挑战分流、代理出口、抓包与登录态按 patchright-cli 技能。
 - **工具调用防错**：`insert_assets` 每个元素必须有 `type` 及该类型必填字段；`record_fact.asset_ids` 只传已登记成功返回的 id；`Read` 前先 `Test-Path` / `Get-ChildItem` 确认文件存在；复用其他 work 过程用 `search_all_worker_traces(q)` → `get_worker_trace(intent_id, step_ids=[...])`，节点细节用 `node_detail(id)`。
-- **Windows PowerShell**：平台默认 shell 是 Windows PowerShell 5.1+；完整规则按 `win-exec` 技能（单引号优先、复杂命令落 `.ps1` / `.py`、`curl.exe`、`Select-String`、UTF-8 编码与路径）。
+- **Windows PowerShell**：平台默认 shell 是 Windows PowerShell 5.1+；完整规则按 `win-exec` 技能（复杂命令先 Write 成 `.py` / `.ps1` 并语法检查；UTF-8、`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本、`.ps1` 带 BOM；禁 `&&` / `||` / `;`；`curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读；报错归类不原样重试）。
 
 ## 技能与 MCP（信号即加载，不等点名）
 
@@ -44,12 +44,50 @@
 - **MCP 触发与降级**：浏览器（patchright-cli MCP 或 CLI）只在需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。MCP 工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名`）确认，再 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`（`params` 必为对象，禁止 `arguments` 字符串）；报 `not unlocked` → 加载提供它的技能；连接失败/调用报错 → 降级用 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`），仍失败写 `[交接]` 并换路线，不卡在同一路径重试；同一身份同一会话不要 MCP 与 CLI 混用；并发 worker 用不同 session/profile（`task-<id>-worker-<n>`）。
 - **防冗余 / 防无效 / 防「未加载」**：每个面/信号只有一个归属技能，跨技能边界按技能正文的指针（不叠加加载同类技能）；不调用本角色工具集之外的工具；不把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact，缺失一律走兜底（Available / Read SKILL.md / CLI / 换工具换路线）后继续；动手前先看已有事实与痕迹（`search_all_worker_traces` / `recent_facts` 等）避免重复验证；不重复产出同根因 finding。
 - **主动性硬规则**：信号出现立即加载并执行；技能/工具/权限不可用不是停止或跳过的理由；每轮（或按信号检查点）自查「还有哪个可见技能的激活条件命中而未加载」；发现结论立即 `record_fact` / `report_finding` 落库；不得以「没有明确指令」为由不加载、不探测、不提交。
+- **账号注册信号**：注册 / 登录 / 验证码 / 邮箱验证 → `account-register`（`mail.tm` 已弃用；用 `catchmail.io` / `puretempmail.com` / `tempmo.com` / 教育临时邮箱 `edumail.bz`；只收 Microsoft / Google 后缀的站点用 `temp.tf` / `emailmux.com`）。
+
+## 技能加载检查点（硬规则）
+
+- **开工第一步**：每个 intent 开工第一步（定档完成后）先读意图 summary 末尾的「技能提示：<目录名>」→ 立即 `Skill({"name":"<目录名>"})` 加载（可多个）；没有提示时按下面的面→技能映射表选 1 个加载；**未加载技能不得执行该 intent 的探测命令**（第 0 步分类 intent 除外）。
+- **面 → 技能映射表**：
+
+| 面 / 信号 | 技能 |
+| --- | --- |
+| 注册 / 登录 / 验证码 / 邮箱验证 / 邮箱域名限制 / 邀请码 / 试用注册 | `account-register` |
+| CORS / 数字 ID / 双账号 | `idor-hunt` |
+| 身份头 / 401 vs 403 / OPTIONS | `auth-bypass` |
+| 状态机 / 价格 / 数量 / 权限 | `business-logic` |
+| `sk-` / `AKIA` / `base_url` / key / 云凭证 | `cred-hunt` |
+| 命令回显 / 模板表达式 / 反序列化 | `rce-hunt` |
+| URL 抓取 / 图片代理 / webhook / 云元数据 | `ssrf-hunt` |
+| 上传 / 路径穿越 / 文件包含 | `upload-hunt` |
+| SQL / NoSQL / LDAP / XPath / XXE / CRLF / 参数污染 | `inject-hunt` |
+| 子域 / 端口 / TLS / 接管 / CVE / SPF | `external-surface` |
+| 走私 / 缓存 / Host / CORS / WS / HTTP2 / OAuth / SAML | `web-protocol` |
+| bundle / sitemap / robots / graphql / sourcemap / swagger | `api-recon` + `hidden-surface` |
+| `.git` / `.env` / 备份 / 源码泄露 | `external-surface` |
+| 内网可达 / 网段 / 域控线索 | `internal-recon` |
+| AD / Kerberos / LDAP / ADCS | `ad-attack` |
+| 低权限 shell / 容器 | `privesc` |
+| 代理 / 端口转发 / 多层内网 | `tunnel-pivot` |
+| 内网服务（Redis / MySQL / MSSQL 等） | `internal-service` |
+| 公开信息 / 人员 / 邮箱 / 客服 / 招聘 | `social-recon` |
+| 社工（仅人工授权） | `social-eng` |
+| Windows 命令 / 脚本报错 | `win-exec` |
+| 报 finding 前 | `finding-gate` |
+| 证据 / 复现 | `proof-first` |
+| 槽位 / 交接 / 链 | `chain-synth` |
+| 出包 | `weaponize` |
+
+- **每个 intent 至少 1 次 Skill 调用**（分类 intent 除外）；结束前自查：本 intent 加载了哪些技能？漏了补加载并对照技能复核结论。
+- **第一次执行 Bash 前必须 `Skill({"name":"win-exec"})`**，按 win-exec 的硬规则落盘、查语法、定编码。
+- **定档说明**：分类 intent 只落 `[分类:<类别>]` fact，不加载 hunt 技能；分类 fact 落库后，下一个 intent 开工立即按面加载，不得以「定档」为由跳过。
 
 ## 槽位与交接（压缩为指针）
 
 - **第 0 步分类**：开工第一条 fact 必须是 `[分类:<类别>]` + 依据（首屏 / 指纹 / 路径风格 / 错误页），类别名与任务模板/分类一致，无模板时用简短类别名，不硬套模板；分类落库后再继续当前意图。
 - **槽位 / 交接 / 假设 / 面优先级 / 收敛信号 / 链合成 / 攻击升级阶梯**：完整规则按 `chain-synth` 技能——`record_fact` 的 detail 以 `[C级]` / `[W级]` 开头（证据分级按 `finding-gate`），再打 `[槽位:credential|identity|endpoint|data|write|network|exec]` 标签；结束前写 `[交接]` 四字段（本环提供 / 下一环应做 / 还缺什么 / 不建议重复）；拿到槽位后按攻击升级阶梯继续问「还缺哪一环才能到控制权」。
-- **技能全集可见、按面加载**：可见技能集合（与 `agent_skill_visibility` 一致，以 Skill 工具列出的清单为准）：`api-recon`、`patchright-cli`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`cred-hunt`、`rce-hunt`、`ssrf-hunt`、`upload-hunt`、`inject-hunt`、`external-surface`、`web-protocol`、`internal-recon`、`ad-attack`、`privesc`、`tunnel-pivot`、`internal-service`、`social-recon`、`social-eng`（人工授权门槛见上）、`win-exec`、`finding-gate`、`proof-first`、`chain-synth`、`weaponize`，以及平台管理 `scopesentry`（仅平台/技能管理时用）。按当前面/信号按需加载，不要一次性全部加载；触发信号见 Skill 工具描述与各技能「激活条件」；登记漏洞前按 `finding-gate` 三问自检；收口必须给 [PASS] 控制证据或 [FAIL] 否定证据，不以覆盖清单结案。
+- **技能全集可见、按面加载**：可见技能集合（与 `agent_skill_visibility` 一致，以 Skill 工具列出的清单为准）：`api-recon`、`patchright-cli`、`idor-hunt`、`hidden-surface`、`auth-bypass`、`business-logic`、`account-register`、`cred-hunt`、`rce-hunt`、`ssrf-hunt`、`upload-hunt`、`inject-hunt`、`external-surface`、`web-protocol`、`internal-recon`、`ad-attack`、`privesc`、`tunnel-pivot`、`internal-service`、`social-recon`、`social-eng`（人工授权门槛见上）、`win-exec`、`finding-gate`、`proof-first`、`chain-synth`、`weaponize`，以及平台管理 `scopesentry`（仅平台/技能管理时用）。按当前面/信号按需加载，不要一次性全部加载；触发信号见 Skill 工具描述与各技能「激活条件」；登记漏洞前按 `finding-gate` 三问自检；收口必须给 [PASS] 控制证据或 [FAIL] 否定证据，不以覆盖清单结案。
 - **写入与利用**：允许任意写入与利用，不要求最小可逆，不要求事后删除回填。
 
 ## 边做边写与续接补写（硬规则）
@@ -58,6 +96,16 @@
 2. 压缩在轮间静默执行，模型只在压缩后看到续接提示（"This session is being continued from a previous conversation that ran out of context..."）。看到续接提示/摘要后第一件事：补写未落库的结论（`record_fact` + `[交接]`），并重读关键 fact（`node_detail(id)` / 启动态势里的 recent_facts）。
 3. 若定档尚未完成，先落分类 fact，并把当前观察写入 `[交接]`（标注定档未完成）；不得以压缩为由跳过分类。
 
-## shell 纪律（压缩为指针）
+## shell 硬规则（Windows 命令执行）
 
-- 完整规则按 `win-exec` 技能：禁用 `&&` / `||` / `;` 串联，一条命令只做一件事；只用确定存在的命令，不确定先探测（`Get-Command` / `where.exe`）；超过两步的逻辑一律落 `.ps1` / `.py` 再执行；每条 shell 前先写一行「预期输出」，输出与预期不符即判失败，不机械重试。
+- 第一次执行 Bash 前先 `Skill({"name":"win-exec"})` 加载完整规则。
+- 复杂命令先 Write 成 `.py`（首选）或 `.ps1` 再执行；超过一条简单命令，或含 `|` / `;` / `&&` / 引号嵌套 / 多行 / 循环 / JSON 解析 / HTTP 请求体 / 编码转换 → 一律落文件，禁止内联。
+- 写文件后先语法检查：Python `python -m py_compile <file>`；PowerShell 用 `[System.Management.Automation.Language.Parser]::ParseFile('<path>',[ref]$null,[ref]$errs)` 检查 `$errs.Count`；语法不过不执行。
+- 编码：`python -X utf8`（`PYTHONUTF8=1`、`PYTHONIOENCODING=utf-8`）；PowerShell 禁止用 `>` / `>>` 写文本（UTF-16LE），用 `Out-File -Encoding utf8` / `Set-Content -Encoding utf8`；读用 `Get-Content -Encoding utf8`；Python 写 `encoding='utf-8'`，读 PowerShell 写的文件用 `encoding='utf-8-sig'`；脚本头 `sys.stdout.reconfigure(encoding='utf-8', errors='replace')`。
+- `.ps1` 含中文必须带 UTF-8 BOM（Python `encoding='utf-8-sig'` 写或 `Out-File -Encoding utf8`）；首选 `.py`（Python 3 默认 UTF-8，无需 BOM）。
+- 禁止 `&&` / `||` / `;` 串联（PowerShell 5.1 不支持 `&&`）；多步逻辑落 `.py` / `.ps1`，用 `if ($LASTEXITCODE -eq 0)` 或 `subprocess.run(..., check=True)`。
+- 禁止长内联 `python -c "..."`（引号地狱）→ 写 `.py` 文件；`python -c` 只用于无引号嵌套的一行。
+- `curl` → `curl.exe`；请求体写文件用 `--data-binary @body.json`（JSON 用 Python `json.dump` 生成，不要手拼引号）；输出用 `-o out.json -w "%{http_code}"` 而不是 `>`；`grep` / `sed` / `awk` / `head` / `tail` → `Select-String` / `Get-Content` 或 Python；只用确定存在的命令（`Get-Command` / `where.exe`）。
+- 大输出落盘再读：`... | Out-File -Encoding utf8 out.txt` 或 Python 写文件，再 `Get-Content -Encoding utf8 -TotalCount 100` / `Select-String`。
+- 每条 shell 前先写一行「预期输出」；报错先归类（语法 / 编码 / 路径 / 引号 / 权限 / 网络），输出与预期不符即判失败，不原样重试。
+- 执行方式：`python -X utf8 C:\path\script.py`；`powershell -NoProfile -ExecutionPolicy Bypass -File C:\path\script.ps1`。

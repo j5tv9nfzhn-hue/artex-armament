@@ -26,7 +26,7 @@ python scripts/artex_arm.py db --artex-dir "C:\path\to\ARTEX"
 >
 > 若想改为 Skill 解锁：在 `<ARTEX>/skills/patchright-cli/SKILL.md` front matter 加 `mcps: patchright-cli`（不改 ARTEX 程序目录，只写说明）；此时该 server 进入 gated（deferred + locked），`Skill({"name":"patchright-cli"})` 调用时解锁工具。
 >
-> 提示词版本：`planner` 为完整替换（v3）；`worker` 为内置 v1 + `prompts/worker-v2.md` 追加段（含技能/MCP 契约）；`auto` / `pentest` / `mainagent` / `reporter` / `retester` 为内置 v1 + `prompts/powershell-env.md` + `prompts/skills-mcp.md`（单条目按顺序合并写入同一版本）；`goals` 仅追加 `prompts/powershell-env.md`。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
+> 提示词版本：`planner` 为完整替换（v3）；`worker` 为内置 v1 + `prompts/worker-v2.md` 追加段（含技能/MCP 契约、技能加载检查点与 shell 硬规则）；`auto` / `pentest` / `mainagent` / `reporter` / `retester` 为内置 v1 + `prompts/powershell-env.md` + `prompts/skills-mcp.md`（单条目按顺序合并写入同一版本）；`goals` 仅追加 `prompts/powershell-env.md`。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
 
 `db` 默认从 `<ARTEX>/config.json` 读数据库连接；没有该文件时显式给：
 
@@ -47,10 +47,10 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 输出会列出每个技能的描述长度、正文字符、`mcps` 声明，以及：
 
 - `name` 与目录名是否一致（不一致会在 ARTEX 里静默失效）
-- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 41%）
+- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 44%）
 - 目标目录已安装 / 未安装清单
 
-`db/apply.sql` 末尾的 `VERIFY_SQL` 会在应用时硬断言：7 个 agent（planner / worker / auto / pentest / mainagent / retester / reporter）当前提示词含技能/MCP 契约词（`Skill({` / `Available` / `Read` / `/skills/` / `SearchExtraTools` / `ExecuteExtraTool` / `available-deferred-tools` / `激活条件` / `按需加载` / `不等` / `兜底` / `降级` / `not unlocked` / `unknown skill` / `params` / `arguments` / `仅人工授权批准后执行`）、goals 与 5 个执行类 agent 的 PowerShell/合并段存在、提示词无写死运营上限、social-eng 门槛保留、`playwright-cli` 无启用可见性行、worker/执行类 agent 可见性覆盖、patchright-cli MCP 注册且直接绑定。任何一项失败都会让 `db/apply.sql` 事务回滚并报错。
+`db/apply.sql` 末尾的 `VERIFY_SQL` 会在应用时硬断言：7 个 agent（planner / worker / auto / pentest / mainagent / retester / reporter）当前提示词含技能/MCP 契约词（`Skill({` / `Available` / `Read` / `/skills/` / `SearchExtraTools` / `ExecuteExtraTool` / `available-deferred-tools` / `激活条件` / `按需加载` / `不等` / `兜底` / `降级` / `not unlocked` / `unknown skill` / `params` / `arguments` / `仅人工授权批准后执行` / `account-register` / `技能提示：` / `win-exec` / `py_compile`）、goals 与 5 个执行类 agent 的 PowerShell/合并段存在、提示词无写死运营上限、social-eng 门槛保留、`playwright-cli` 无启用可见性行、worker/执行类 agent 可见性覆盖（含 `account-register` 对 5 个执行类 agent 可见）、`tools.powershell` 描述含 Windows 执行硬规则、patchright-cli MCP 注册且直接绑定。任何一项失败都会让 `db/apply.sql` 事务回滚并报错。
 
 再启动一次 ARTEX，日志里应出现 `[mcp] patchright-cli 发现 N 个工具并已缓存`（`db/apply.sql` 已清空其 `mcp_tools_cache`，启动自动发现会重新缓存）。可用下面的 SQL 核对 MCP 注册与直接绑定：
 
@@ -77,7 +77,7 @@ SELECT a.key
 
 ## 建任务时怎么填
 
-ARTEX 新建任务表单里，**选择项决定「怎么打、带什么上下文」**，**描述回答「测什么」**，**目标回答「打成什么样算完成」**，**上传文件只是给描述补附件路径**。五类模板（AI 多模型 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用）已经把描述与目标的正文写好，并在描述顶部与目标里各放了 1 个 `{{目标URL}}` 占位符：**选模板 → 把 `{{目标URL}}` 改成真实地址/域名（描述与目标里的 `{{目标URL}}` 同步改）→ 需要时上传附件 → 提交；占位符没改完不要提交。**
+ARTEX 新建任务表单里，**选择项决定「怎么打、带什么上下文」**，**描述回答「测什么」**，**目标回答「打成什么样算完成」**，**上传文件只是给描述补附件路径**。五类模板（AI 多模型 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用）已经把描述与目标的正文写好：描述不含占位符、无开头声明段（直接以「满血攻击运行：」开头）；唯一占位符 `{{目标URL}}` 在目标字段的「目标对象 {{目标URL}}：」里：**选模板 → 在「目标」字段把 `{{目标URL}}` 改成真实地址/域名 → 需要时上传附件 → 提交；占位符没改完不要提交。**
 
 ### 选择项（选什么）
 
@@ -103,21 +103,21 @@ ARTEX 新建任务表单里，**选择项决定「怎么打、带什么上下文
 | 卡网 / 号池 · 满血标准 | 卡网 / 号池 | 卡密售卖、供应商聚合、分销分站 |
 | 网络安全渗透通用 · 满血标准 | 网络安全渗透通用 | 单站 Web / API、多租户 SaaS、管理面与边界设备、内网可达 |
 
-五套模板的 `description` 顶部都只保留 1 个占位符 `目标地址 / 域名：{{目标URL}}`，`goal` 都以 `目标对象 {{目标URL}}：` 开头；选模板后把 `{{目标URL}}` 改成真实地址 / 域名，占位符没改完不要提交。
+五套模板的 `description` 不含占位符、无开头声明段（直接以「满血攻击运行：」开头），`goal` 都以「目标对象 {{目标URL}}：」开头且只含 1 个 `{{目标URL}}`；选模板后只需在「目标」字段把 `{{目标URL}}` 改成真实地址 / 域名，占位符没改完不要提交。
 
 ### 描述（description）= 测试对象与背景
 
-写「测什么、从哪入手」：目标地址 / 域名。模板的「描述」正文（目标地址占位符 + 满血门槛 + 本类站点高价值面 + 交付）就落在这一栏；选模板后先改写描述顶部的占位符：
+写「测什么、从哪入手」：目标地址 / 域名。模板的「描述」正文（满血运行口径 + 满血门槛 + 本类站点高价值面 + 交付，不含占位符、无开头声明段）就落在这一栏；描述无需改写：
 
 | 占位符 | 改成什么 |
 | --- | --- |
-| `{{目标URL}}` | 真实目标地址 / 域名（描述与目标里都有，两处都要改） |
+| `{{目标URL}}` | 真实目标地址 / 域名（只在「目标」字段，改这一处即可） |
 
-流程：选模板 → 把 `{{目标URL}}` 改成真实地址/域名（目标里的 `{{目标URL}}` 同步改）→ 需要时上传附件 → 提交；**占位符没改完不要提交**。不要把 goal 当描述写。如需让 Agent 执行社工钓鱼类测试（`social-eng`），必须在任务描述 / 任务约束 / 人类提示（hint）中明确写出人工授权批准（例如「已获人工授权，批准进行社工钓鱼测试」）或经 ARTEX 审批确认；未写明默认视为未批准，Agent 只在 fact / `[交接]` 记录「需要人工授权批准」而不执行任何社工动作，`social-recon`（公开面 / 社会心理侦察）不受影响。
+流程：选模板 → 在「目标」字段把 `{{目标URL}}` 改成真实地址/域名 → 需要时上传附件 → 提交；**占位符没改完不要提交**。不要把 goal 当描述写。如需让 Agent 执行社工钓鱼类测试（`social-eng`），必须在任务描述 / 任务约束 / 人类提示（hint）中明确写出人工授权批准（例如「已获人工授权，批准进行社工钓鱼测试」）或经 ARTEX 审批确认；未写明默认视为未批准，Agent 只在 fact / `[交接]` 记录「需要人工授权批准」而不执行任何社工动作，`social-recon`（公开面 / 社会心理侦察）不受影响。
 
 ### 目标（goal）= 要达成什么（验收口径）
 
-写「打成什么样算完成」：如拿到上游模型账号凭证并实测调通、0 支付拿到套餐、读到他人验证码、拿到卡密订单、控制节点、拿到控制权证据。模板的「目标」正文就落在这一栏，以 `目标对象 {{目标URL}}：` 开头——把 `{{目标URL}}` 改成真实地址。goal 是唯一验收口径；分类 / 模板只用于选攻击面，不改变 goal。
+写「打成什么样算完成」：如拿到上游模型账号凭证并实测调通、0 支付拿到套餐、读到他人验证码、拿到卡密订单、控制节点、拿到控制权证据。模板的「目标」正文就落在这一栏，以「目标对象 {{目标URL}}：」开头——把 `{{目标URL}}` 改成真实地址（唯一需要改的占位符）。goal 是唯一验收口径；分类 / 模板只用于选攻击面，不改变 goal。
 
 ### 附件上传（上传文件）= 给描述补附件路径
 
@@ -143,7 +143,7 @@ WHERE key IN ('planner','worker','auto','pentest','mainagent','reporter','retest
 -- 移除技能可见性（保留技能文件时可随时再开）
 DELETE FROM agent_skill_visibility
  WHERE skill_name IN ('finding-gate','proof-first','win-exec','idor-hunt','hidden-surface',
-                      'auth-bypass','business-logic','cred-hunt','rce-hunt','ssrf-hunt','upload-hunt',
+                      'auth-bypass','business-logic','account-register','cred-hunt','rce-hunt','ssrf-hunt','upload-hunt',
                       'inject-hunt','external-surface','web-protocol','internal-recon','ad-attack',
                       'privesc','tunnel-pivot','internal-service','social-recon','social-eng',
                       'chain-synth','weaponize');

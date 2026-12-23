@@ -22,7 +22,7 @@ PROMPTS = [
     {
         "key": "worker",
         "file": "prompts/worker-v2.md",
-        "note": "播报、goal、工具纪律、技能与 MCP 契约及边做边写/续接补写（v2）",
+        "note": "播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2）",
     },
     *[
         {
@@ -46,6 +46,7 @@ VISIBILITY = [
     ("hidden-surface", ["worker", "auto", "pentest", "mainagent"]),
     ("auth-bypass", ["worker", "auto", "pentest", "mainagent"]),
     ("business-logic", ["worker", "auto", "pentest", "mainagent"]),
+    ("account-register", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("cred-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("rce-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("ssrf-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
@@ -76,7 +77,7 @@ INSERT INTO tools (key, system, description, schema, agents, enabled, kind, exec
 VALUES (
   'powershell',
   false,
-  $tool$Windows PowerShell 5.1+（本机默认执行环境）。Bash 工具的外层执行器就是 PowerShell：命令直接按 PowerShell 语法写，不要套 bash.exe / git-bash.exe，也不要写 /c/... POSIX 路径。路径用 C:\\...；字符串优先单引号，双引号注意 $ 插值与反引号转义；禁用 && / || / ; 串联（一条命令只做一件事；多步逻辑落 .ps1/.py，用 if ($LASTEXITCODE -eq 0) 判断）；curl 用 curl.exe，grep 用 Select-String；复杂命令先 Write 成 .ps1/.py 再执行（.ps1 用 powershell -NoProfile -ExecutionPolicy Bypass -File）。输出过大先落盘，再用 Get-Content / Select-String 读。$tool$,
+  $tool$Windows PowerShell 5.1+（本机默认执行环境）。Bash 工具的外层执行器就是 PowerShell：命令直接按 PowerShell 语法写，不要套 bash.exe / git-bash.exe，也不要写 /c/... POSIX 路径。路径用 C:\\...；字符串优先单引号，双引号注意 $ 插值与反引号转义；禁用 && / || / ; 串联（一条命令只做一件事；多步逻辑落 .ps1/.py，用 if ($LASTEXITCODE -eq 0) 判断）；curl 用 curl.exe，grep 用 Select-String；复杂命令先 Write 成 .py/.ps1 并语法检查（python -m py_compile / PowerShell Parser）；禁止用 > 写文本（UTF-16LE）；python 用 -X utf8；.ps1 含中文带 UTF-8 BOM；curl.exe 请求体用 --data-binary @file；大输出落盘再读（Get-Content / Select-String）。$tool$,
   '{}'::jsonb,
   '["goals", "planner", "mainagent", "worker", "auto", "pentest", "reporter", "retester"]'::jsonb,
   true,
@@ -371,6 +372,11 @@ BEGIN
     RAISE EXCEPTION 'worker is missing social skills';
   END IF;
   IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
+       WHERE a.key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester') AND v.enabled
+         AND v.skill_name = 'account-register') <> 5 THEN
+    RAISE EXCEPTION 'account-register is not visible to all execution agents';
+  END IF;
+  IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
        WHERE a.key = 'worker' AND v.enabled
          AND v.skill_name = 'patchright-cli') < 1 THEN
     RAISE EXCEPTION 'worker is missing patchright-cli';
@@ -458,8 +464,15 @@ BEGIN
          AND position('params' in p.template_text) > 0
          AND position('arguments' in p.template_text) > 0
          AND position('仅人工授权批准后执行' in p.template_text) > 0
+         AND position('account-register' in p.template_text) > 0
+         AND position('技能提示：' in p.template_text) > 0
+         AND position('win-exec' in p.template_text) > 0
+         AND position('py_compile' in p.template_text) > 0
       ) <> 7 THEN
     RAISE EXCEPTION 'planner/worker/execution agents missing the skill-MCP contract in current prompt';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM tools WHERE key = 'powershell' AND description LIKE '%py_compile%') THEN
+    RAISE EXCEPTION 'powershell tool description missing the Windows exec hard rules';
   END IF;
   -- auto / pentest / mainagent / retester / reporter 当前提示词还必须含合并进来的 PowerShell 环境段
   IF (SELECT count(*)
@@ -529,12 +542,12 @@ def main() -> None:
 --   psql -f db/apply.sql      （或用 scripts/artex_arm.py db）
 --
 -- 做五件事：
---   1. 写入 planner 完整提示词（v3）与 worker 追加段（v2，含技能/MCP 契约）
+--   1. 写入 planner 完整提示词（v3）与 worker 追加段（v2，含技能/MCP 契约、技能加载检查点与 shell 硬规则）
 --   2. 给 auto / pentest / mainagent / reporter / retester 合并追加 Windows PowerShell 环境段 + 技能/MCP 契约段
---      （同一版本按顺序拼接，单条目写入）；goals 仅追加 Windows PowerShell 环境段
+--      （含 Windows shell 硬规则；同一版本按顺序拼接，单条目写入）；goals 仅追加 Windows PowerShell 环境段
 --   3. 写入本仓库技能的 agent 可见性（不修改其他技能），并清除旧版写入的 playwright-cli 可见性行
 --      （浏览器层统一用 ARTEX 自带 patchright-cli，playwright-cli 重复且原版默认不可见）
---   4. 写入 powershell shell 描述
+--   4. 写入 powershell shell 描述（含 Windows 执行硬规则）
 --   5. 注册 patchright-cli MCP（stdio：patchright-cli mcp）并直接绑定给 worker/auto/pentest/mainagent/retester，
 --      清空其 mcp_tools_cache 让 ARTEX 重新发现工具
 -- patchright-cli 技能由 ARTEX 自带（<ARTEX>/skills/patchright-cli），其 SKILL.md 当前没有 mcps: 字段；

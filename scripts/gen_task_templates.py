@@ -4,20 +4,19 @@
 （AI 多模型 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用）。
 
 字段口径（与 ARTEX 新建任务表单一致）：
-  description = 描述：目标地址占位符 + 测试对象与背景 + 满血门槛 + 本类站点高价值面 + 交付。
-                选中模板后填入任务表单「描述」；用户在描述顶部把 {{目标URL}} 改写成真实目标地址 / 域名
-                （提交前不要留未改的占位符）。
+  description = 描述：满血运行口径 + 满血门槛 + 本类站点高价值面 + 交付（不含占位符、无开头声明段）。
+                选中模板后填入任务表单「描述」；用户无需删改声明文字。
   goal        = 目标：验收口径（要达成什么，如拿到上游模型凭证并实测调通 / 0 支付拿套餐 /
                 读到他人验证码 / 拿到卡密订单 / 控制节点 / 控制权证据）；是唯一验收口径；
-                以「目标对象 {{目标URL}}：」开头，占位符同样改写为真实地址。
+                以「目标对象 {{目标URL}}：」开头，唯一占位符 {{目标URL}} 在此，选中模板后只需改这一处。
   category_id = 任务分类：仅任务列表筛选 / 归档，不影响 Agent 执行。
   intercept_rules = 任务级拦截 / 允许规则：仅本任务生效。
 
 选中模板后 ARTEX 自动填入：描述 ← description、目标 ← goal、任务分类 ← category_id、
 任务级拦截规则 ← intercept_rules；填入后可继续编辑，不与模板保持关联。
 
-模板正文 = 通用满血门槛（约 1.7 KB，五类共享）+ 该类站点/通用渗透的高价值面 + 交付要求。
-改模板只改本脚本里的 DESC_HEAD / CORE / CATS，重新生成即可；SQL 按 nkey upsert，可重复执行。
+模板正文 = 通用满血门槛（五类共享）+ 该类站点/通用渗透的高价值面 + 交付要求。
+改模板只改本脚本里的 CORE / CATS，重新生成即可；SQL 按 nkey upsert，可重复执行。
 
 用法：
     python scripts/gen_task_templates.py            # 只生成 SQL
@@ -29,21 +28,18 @@ import sys
 
 CORE = """【满血门槛（五类通用，不允许简化）】
 价值排序第一句：先问网站维护方最怕失去什么——维护方最怕的后果是否成立，而不是有没有某类漏洞或扫描覆盖多少；本类站点的「最怕」见下方【本类站点】。
-定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写除 [分类:<类别>] 以外的 fact、禁止加载 hunt 技能。第 0 步分类：开工第一条 fact 必须是 [分类:<类别>]，类别名与任务模板/分类一致，detail 写依据（首屏 / 指纹 / 路径风格 / 错误页）；分类落库后再派后续 intent；不硬套模板。
+定档先行：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪；定档完成前禁止全量枚举、禁止写除 [分类:<类别>] 以外的 fact、禁止加载 hunt 技能（分类 intent 只落 [分类:<类别>] fact，不加载 hunt 技能；分类 fact 落库后，下一个 intent 开工立即按面加载技能，不得以「定档」为由跳过）。第 0 步分类：开工第一条 fact 必须是 [分类:<类别>]，类别名与任务模板/分类一致，detail 写依据（首屏 / 指纹 / 路径风格 / 错误页）；分类落库后再派后续 intent；不硬套模板。
 
 - 证据双轨：fact detail 以 [C级]（可复现命令/请求/响应/截图）或 [W级]（仅观测推断）开头；report_finding 只用于已证实且至少有一条 C 级证据的漏洞，只有 W 级写 fact + [交接] 标「待复现」。三问、裁决、证据分级与报告排序去重按 finding-gate 技能。
 - 槽位与交接：每条结论按 chain-synth 打 [槽位:credential|identity|endpoint|data|write|network|exec] 标签，结束前写 [交接]（本环提供 / 下一环应做 / 还缺什么 / 不建议重复）；槽位缺口、假设登记、面优先级、收敛信号、深度判据、链合成与攻击升级阶梯按 chain-synth 技能——拿到入口后按阶梯逐级升级，不停在单点。
 - goal 口径：以任务 goal 字段和任务约束为唯一验收口径；站点分类/模板只用于选攻击面，不改变 goal。goal 要求服务端凭据就按凭据实测调通（不带凭据被拒、带凭据成功并返回服务端内容）；要求控制权/管理员/敏感数据/命令执行就按控制证据（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，baseline + proof 成对）；要求其他可量化结果就按实测值逐项核对。凭据可用性按 cred-hunt、控制证据裁决按 finding-gate。
-- 技能按面加载：worker 技能全集可见（清单以 Skill 工具列出的为准），按当前面/信号按需加载，不一次性全部加载；触发信号见各技能 description 与「激活条件」，命中信号立即 Skill({"name":"<目录名>"}) 加载并执行，不等点名；技能/工具缺失走兜底（Available 重试 / Read SKILL.md / CLI / 换路线），不把「技能未加载 / 工具未解锁 / 技能不在列表」当结论或否定证据；发现结论立即 record_fact / report_finding。
+- 技能按面加载：worker 技能全集可见（清单以 Skill 工具列出的为准），按当前面/信号按需加载，不一次性全部加载；每个 intent 开工先加载对应技能（意图带「技能提示：」时直接加载该技能；未加载技能不得开始探测，分类 intent 除外）；触发信号见各技能 description 与「激活条件」，命中信号立即 Skill({"name":"<目录名>"}) 加载并执行，不等点名；技能/工具缺失走兜底（Available 重试 / Read SKILL.md / CLI / 换路线），不把「技能未加载 / 工具未解锁 / 技能不在列表」当结论或否定证据；发现结论立即 record_fact / report_finding。
+- 账号注册：需要注册 / 登录 / 验证码 / 邮箱验证时按 account-register 技能（mail.tm 已弃用；用 catchmail.io / puretempmail.com / tempmo.com / 教育临时邮箱 edumail.bz；只收 Microsoft / Google 后缀的站点用 temp.tf / emailmux.com）；注册后立刻用账号打高价值面，A/B 双账号分别落 [槽位:identity]。
 - 社工人工授权门槛：社工钓鱼类行为（social-eng）仅人工授权批准后执行（任务描述 / 任务约束 / 人类提示（hint）中明确授权社工钓鱼测试或经 ARTEX 审批确认，默认视为未批准；批准依据写 fact `[授权:人工批准|<依据>]`）；无批准不得执行任何社工动作，也不得派发相关意图，只在 fact / [交接] 记录「需要人工授权批准」；社会心理层（social-recon）不变；完整规则按 social-eng 技能。
-- 浏览器与 shell：浏览器用 ARTEX 自带的 patchright-cli（MCP 由 apply.sql 注册并直接绑定，工具全局可用、无需解锁；首次使用前 Skill({"name":"patchright-cli"}) 加载用法；并发 worker 用不同 session/profile；协议优先，浏览器只做 JS 渲染与人机验证）；Windows 命令按 win-exec 技能。
+- 浏览器与 shell：浏览器用 ARTEX 自带的 patchright-cli（MCP 由 apply.sql 注册并直接绑定，工具全局可用、无需解锁；首次使用前 Skill({"name":"patchright-cli"}) 加载用法；并发 worker 用不同 session/profile；协议优先，浏览器只做 JS 渲染与人机验证）；Windows 命令按 win-exec 技能（复杂命令先 Write 成 .py/.ps1 并语法检查；UTF-8，python -X utf8、Out-File -Encoding utf8、禁止 > 写文本；禁 && / || / ;；curl.exe；第一次 shell 前先加载 win-exec）。
 - 边做边写与续接补写：每条结论立即 record_fact，结束前写 [交接]；看到续接提示/摘要后第一件事是补写未落库结论并重读关键 fact（规则按 worker v2 提示词）。
 - 写入与利用：允许任意写入与利用，不要求最小可逆，不要求事后删除回填。
 - 交付：按 weaponize 技能出包（五件套按该技能）；硬要求见下方【交付（硬）】。"""
-
-DESC_HEAD = """【描述 · 测试对象与背景】把下面占位符改写成真实目标地址 / 域名（可继续编辑；提交前不要留未改的占位符）：
-- 目标地址 / 域名：{{目标URL}}
-以下为满血门槛 + 本类站点高价值面 + 交付。"""
 
 HEAD = "满血攻击运行：按网站维护方最怕失去什么排序（不看漏洞名或扫描覆盖），技能按面加载、协议优先取证、控制证据优先，攻击面向根域与关联资产扩张。"
 
@@ -152,15 +148,16 @@ HEADER = """-- ARTEX 任务模板：五类站点 / 通用渗透 × 满血标准
 -- 幂等：分类按 nkey upsert，模板按 nkey upsert；不删除其他模板。
 -- nkey 与 ARTEX UI 约定一致：分类 nkey = lower(分类名)，模板 nkey = lower(模板名)；
 -- 旧版 cat-*/ful-* nkey 若存在且新 nkey 未占用，会先改名为 lower(name)（同一行，引用不断）。
--- 字段口径：description = 描述（目标地址占位符 + 测试对象与背景 + 满血门槛 + 本类站点高价值面 + 交付）；
---           goal = 目标（验收口径，以「目标对象 {{目标URL}}：」开头）；category_id = 任务分类（仅筛选/归档）；
---           intercept_rules = 任务级拦截/允许规则（仅本任务生效）。
--- 占位符：description 顶部与 goal 各含 1 个 {{目标URL}}；选模板后改写成真实目标地址 / 域名，
---         提交前不要留未改的占位符。
+-- 字段口径：description = 描述（满血运行口径 + 满血门槛 + 本类站点高价值面 + 交付，不含占位符、无开头声明段）；
+--           goal = 目标（验收口径，以「目标对象 {{目标URL}}：」开头，唯一占位符 {{目标URL}} 在此）；
+--           category_id = 任务分类（仅筛选/归档）；intercept_rules = 任务级拦截/允许规则（仅本任务生效）。
+-- 占位符：description 不含占位符；goal 含 1 个 {{目标URL}}（「目标对象 {{目标URL}}：」），
+--         选模板后只需在「目标」字段改一次，提交前不要留未改的占位符。
 -- 选中模板后 ARTEX 自动填入：描述 ← description、目标 ← goal、任务分类 ← category_id、
 -- 任务级拦截规则 ← intercept_rules；填入后可继续编辑。
 -- 满血口径统一：维护方最怕优先 + 定档先行 / 第 0 步分类 + 证据双轨 + 槽位与交接 +
---               goal 唯一验收口径 + 技能按面加载（信号即触发）+ 协议优先的浏览器取证 +
+--               goal 唯一验收口径 + 技能按面加载（信号即触发）+ 账号注册（account-register）+
+--               Windows 落盘/语法检查/UTF-8 + 协议优先的浏览器取证 +
 --               写入与利用 + weaponize 交付；细节指向对应技能。
 """
 
@@ -169,8 +166,8 @@ LEGACY_TPL_NKEYS = ("ful-ai-cloud", "ful-vpn-proxy", "ful-sms-mail", "ful-cardpo
 
 
 def desc(cat):
-    # 模板 description = 描述：目标地址占位符 + 字段说明 + 满血运行口径 + 满血门槛 + 本类站点高价值面 + 交付。
-    return DESC_HEAD + "\n\n" + HEAD + "\n\n" + CORE + "\n\n【本类站点（通用，按层级套用）】\n" + cat["block"] + "\n\n" + DELIVERY
+    # 模板 description = 描述：满血运行口径 + 满血门槛 + 本类站点高价值面 + 交付（不含占位符、无开头声明段）。
+    return HEAD + "\n\n" + CORE + "\n\n【本类站点（通用，按层级套用）】\n" + cat["block"] + "\n\n" + DELIVERY
 
 
 def goal(cat):

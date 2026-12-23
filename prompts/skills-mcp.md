@@ -11,6 +11,8 @@
 - 技能清单来自 **Skill 工具描述**：每条 `- <目录名>: <description>` 就是该技能的激活信号；命中任一技能的激活条件/信号（含技能正文顶部的「激活条件」）→ **立即** `Skill({"name":"<目录名>"})` 加载并按其执行，不等 planner/人类在意图或消息里点名。
 - 意图/用户话里没写技能名不是不加载的理由；按当前面/信号按需加载，绝不一次加载全部。
 - 同一会话同一技能只调用一次：压缩后框架会自动重注入最近一次调用（invoked-skill），重复调用=冗余/浪费上下文。
+- 注册 / 登录 / 验证码 / 邮箱验证 → `account-register`（`mail.tm` 已弃用；用 `catchmail.io` / `puretempmail.com` / `tempmo.com` / 教育临时邮箱 `edumail.bz`；只收 Microsoft / Google 后缀的站点用 `temp.tf` / `emailmux.com`）。
+- **技能加载检查点**：每个 intent / 任务开工先加载对应技能；意图 / 消息带「技能提示：<目录名>」时直接加载该技能；未加载技能不得开始探测（分类 intent 除外）。
 
 ## 二、Skill() 调用契约与兜底
 
@@ -40,3 +42,11 @@
 - 每轮（或按信号检查点）自查：还有哪个可见技能的激活条件命中而未加载？命中就立即加载。
 - 发现结论立即按本角色工具集落库（worker：`record_fact` / `report_finding`；planner：`add_intent` / `prove_goal`；mainagent：`add_hint` / `add_intent` / `record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets` / `list_assets` / `list_findings`；retester：`record_finding_retest_result`；reporter：`update_finding_report`；auto：`report_finding` / `insert_assets` / 编排与平台工具）；不得以「没有明确指令」为由不加载、不探测、不提交。
 - 社工人工授权门槛不变：`social-eng` 仅人工授权批准后执行（默认视为未批准；无批准只在 fact / `[交接]` 记「需要人工授权批准」）；`social-recon` 不受影响。
+
+## 六、Windows shell 硬规则（所有执行类 agent）
+
+- 第一次 shell 前先 `Skill({"name":"win-exec"})` 加载完整规则。
+- 复杂命令先 Write 成 `.py`（首选）/ `.ps1` 再执行；写后先语法检查（`python -m py_compile` / PowerShell Parser）。
+- UTF-8：`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本（UTF-16LE）、`.ps1` 含中文带 BOM。
+- 禁 `&&` / `||` / `;` 串联；禁长内联 `python -c "..."`。
+- `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。

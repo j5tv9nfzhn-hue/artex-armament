@@ -123,7 +123,7 @@ def architecture_svg() -> str:
     parts: list[str] = [
         f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-labelledby="title desc">
   <title id="title">ARTEX 红队攻击武装 · 架构逻辑图</title>
-  <desc id="desc">ARTEX RedTeam：三层结构（SKILLS / MCP / 提示词）、外网 11 / 内网 5 / 通用化 7 技能、5 套任务模板、信号即加载与 patchright-cli 全局直连</desc>
+  <desc id="desc">ARTEX RedTeam：三层结构（SKILLS / MCP / 提示词）、外网 12 / 内网 5 / 通用化 7 技能、5 套任务模板、信号即加载与 patchright-cli 全局直连</desc>
   <defs>
     <radialGradient id="glow" cx=".5" cy="0" r=".9">
       <stop offset="0" stop-color="{RED}" stop-opacity=".16"/>
@@ -150,9 +150,9 @@ def architecture_svg() -> str:
         svg_text(MARGIN + 28, 84, "ARTEX 红队攻击武装", 44, WHITE, 800),
         svg_text(MARGIN + 30, 118, "ARTEX REDTEAM · OFFENSIVE ARMAMENT · ARCHITECTURE", 16, RED, 700,
                  family=MONO, letter_spacing=2.5),
-        svg_text(W - MARGIN, 76, "23 SKILLS · 5 TEMPLATES · 3 LAYERS", 18, WHITE, 700,
+        svg_text(W - MARGIN, 76, "24 SKILLS · 5 TEMPLATES · 3 LAYERS", 18, WHITE, 700,
                  anchor="end", family=MONO, letter_spacing=1),
-        svg_text(W - MARGIN, 106, "外网 11 · 内网 5 · 通用化 7 ｜ AGPL-3.0", 15, SILVER, 400, anchor="end"),
+        svg_text(W - MARGIN, 106, "外网 12 · 内网 5 · 通用化 7 ｜ AGPL-3.0", 15, SILVER, 400, anchor="end"),
         f'<line x1="{MARGIN}" y1="146" x2="{W - MARGIN}" y2="146" stroke="{RED}" stroke-opacity=".6" stroke-width="2"/>',
     ])
 
@@ -161,15 +161,15 @@ def architecture_svg() -> str:
     ty, th, tw, gap = 206, 206, 477, 20
     layers = [
         ("SKILLS / 攻击技能", RED, [
-            "23 武装技能 + 官方 3 技能（26 条可见性）",
-            "外网 11 · 内网 5 · 通用化 7",
+            "24 武装技能 + 官方 3 技能（27 条可见性）",
+            "外网 12 · 内网 5 · 通用化 7",
             "description + 激活条件 = 激活信号",
             "按面加载 · 命中即 Skill() · 不等点名",
         ]),
         ("MCP / 攻击执行", RED_MID, [
             "patchright-cli（ARTEX 自带）",
             "db/apply.sql 注册 stdio MCP 并直接绑定",
-            "全局工具 · 无需解锁 · 117 个工具",
+            "全局工具 · 无需解锁 · 119 个工具",
             "真实 Chrome + Patchright 反检测",
         ]),
         ("提示词 / 攻击编排", RED_DARK, [
@@ -191,11 +191,12 @@ def architecture_svg() -> str:
     parts.append(band("02", "覆盖分区 / SKILL ZONES", "外网 → 内网 → 通用化渗透", 462))
     zy, zh, zw, zgap = 484, 342, 477, 20
     zones = [
-        ("外网", "11", "WEB / API / 协议 / 暴露面", RED, [
+        ("外网", "12", "WEB / API / 协议 / 暴露面", RED, [
             ("idor-hunt", "越权枚举 · 引用点矩阵"),
             ("hidden-surface", "隐藏接口验证 · 四象限"),
             ("auth-bypass", "401/403 绕过 · JWT/会话"),
             ("business-logic", "价格 / 状态机 / 并发双花"),
+            ("account-register", "注册 / 邮箱验证 / A/B 双账号"),
             ("cred-hunt", "服务端密钥与凭证泄露"),
             ("inject-hunt", "SQLi / NoSQLi / XXE / CRLF"),
             ("rce-hunt", "命令注入 / SSTI / 反序列化"),
@@ -229,9 +230,9 @@ def architecture_svg() -> str:
         parts.append(svg_text(x + 196, zy + 48, "SKILLS", 13, DIM, 700, family=MONO, letter_spacing=2))
         parts.append(svg_text(x + 22, zy + 74, sub, 13, SILVER, 400))
         parts.append(f'<line x1="{x + 22}" y1="{zy + 88}" x2="{x + zw - 22}" y2="{zy + 88}" stroke="{BORDER}" stroke-width="1.4"/>')
-        parts.append(skill_lines(x + 22, zy + 114, rows, 14, 22))
+        parts.append(skill_lines(x + 22, zy + 114, rows, 14, 20))
         if len(rows) < 9:
-            note_y = zy + 114 + len(rows) * 22 + 16
+            note_y = zy + 114 + len(rows) * 20 + 16
             notes = {
                 "内网": ["适用：拿到内网可达点 / [槽位:network] 之后", "升级阶梯：入口 → 身份 → 执行/控制 → 凭据/数据"],
                 "通用化": ["纪律：证据闭环 + 派单纪律", "合成：槽位模型 + 武器化交付"],
@@ -257,8 +258,8 @@ def architecture_svg() -> str:
         ]),
         ("03", "可见性分配", RED_MID, [
             "agent_skill_visibility",
-            "worker 26 项 · planner 3 项",
-            "listing 3,334 / 8,000（41%）",
+            "worker 27 项 · planner 3 项",
+            "listing 3,566 / 8,000（44%）",
         ]),
         ("04", "MCP 直连执行", RED_DARK, [
             "patchright-cli 全局直连",
@@ -281,7 +282,7 @@ def architecture_svg() -> str:
             parts.append(arrow(x + cw + 4, cy + ch // 2, x + cw + cgap - 4, cy + ch // 2))
 
     # ---------- 04 Mission templates ----------
-    parts.append(band("04", "任务模板 / MISSION TEMPLATES", "选中即填 描述 / 目标 / 分类 · 改完占位符再提交", 1126))
+    parts.append(band("04", "任务模板 / MISSION TEMPLATES", "选中即填 描述 / 目标 / 分类 · 改目标里的占位符再提交", 1126))
     my, mh, mw, mgap = 1148, 130, 280, 18
     templates = [
         ("T1", "AI 多模型对话 / 云构建", ["满血标准", "最怕：上游模型凭证 · 数据密钥"]),
@@ -300,7 +301,7 @@ def architecture_svg() -> str:
     # placeholder strip
     py, ph = my + mh + 14, 44
     parts.append(f'<rect x="{MARGIN}" y="{py}" width="{INNER}" height="{ph}" rx="10" fill="{PANEL_2}" stroke="{SILVER}" stroke-opacity=".35" stroke-width="1.2"/>')
-    parts.append(svg_text(MARGIN + 18, py + 28, "占位符：", 15, SILVER, 700))
+    parts.append(svg_text(MARGIN + 18, py + 28, "目标占位符：", 15, SILVER, 700))
     chips = [
         ("{{目标URL}}", 112),
     ]
@@ -308,7 +309,7 @@ def architecture_svg() -> str:
     for label, w in chips:
         parts.append(pill(cx, py + 8, w, 28, label, RED, size=13, mono=True, text_fill=WHITE))
         cx += w + 10
-    parts.append(svg_text(W - MARGIN - 18, py + 28, "选模板 → 改 {{目标URL}} → 附件 → 提交", 15, RED, 700, anchor="end"))
+    parts.append(svg_text(W - MARGIN - 18, py + 28, "选模板 → 改目标里的 {{目标URL}} → 附件 → 提交", 15, RED, 700, anchor="end"))
 
     # ---------- 05 Attack loop ----------
     parts.append(band("05", "攻击循环与证据闭环 / ATTACK LOOP", "攻击性 = 打网站维护方最怕失去的东西", 1386))
@@ -337,7 +338,7 @@ def architecture_svg() -> str:
     # ---------- Footer ----------
     parts.extend([
         f'<line x1="{MARGIN}" y1="1552" x2="{W - MARGIN}" y2="1552" stroke="{RED}" stroke-opacity=".4" stroke-width="1.5"/>',
-        svg_text(MARGIN, 1578, "ARTEX 红队攻击武装 · 外网 / 内网 / 通用化 · 23 技能 · 5 套模板 · 3 层架构", 13.5, SILVER, 600),
+        svg_text(MARGIN, 1578, "ARTEX 红队攻击武装 · 外网 / 内网 / 通用化 · 24 技能 · 5 套模板 · 3 层架构", 13.5, SILVER, 600),
         svg_text(W - MARGIN, 1578, "BRAND: ARTEX ORIGINAL · #0B0C0F / #7C828B / #E6E8EC / #F0332F", 12, DIM, 600,
                  anchor="end", family=MONO),
         '</svg>\n',
