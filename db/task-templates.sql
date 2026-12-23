@@ -3,11 +3,11 @@
 -- 幂等：分类按 nkey upsert，模板按 nkey upsert；不删除其他模板。
 -- nkey 与 ARTEX UI 约定一致：分类 nkey = lower(分类名)，模板 nkey = lower(模板名)；
 -- 旧版 cat-*/ful-* nkey 若存在且新 nkey 未占用，会先改名为 lower(name)（同一行，引用不断）。
--- 字段口径：description = 描述（占位符清单 + 测试对象与背景 + 满血门槛 + 本类站点高价值面 + 交付）；
+-- 字段口径：description = 描述（目标地址占位符 + 测试对象与背景 + 满血门槛 + 本类站点高价值面 + 交付）；
 --           goal = 目标（验收口径，以「目标对象 {{目标URL}}：」开头）；category_id = 任务分类（仅筛选/归档）；
 --           intercept_rules = 任务级拦截/允许规则（仅本任务生效）。
--- 占位符：description 顶部含 {{目标URL}} / {{资产范围}} / {{站点类型}} / {{已知线索与凭据}}，
---         goal 含 {{目标URL}}；选模板后改写成真实对象，提交前不要留未改的占位符。
+-- 占位符：description 顶部与 goal 各含 1 个 {{目标URL}}；选模板后改写成真实目标地址 / 域名，
+--         提交前不要留未改的占位符。
 -- 选中模板后 ARTEX 自动填入：描述 ← description、目标 ← goal、任务分类 ← category_id、
 -- 任务级拦截规则 ← intercept_rules；填入后可继续编辑。
 -- 满血口径统一：维护方最怕优先 + 定档先行 / 第 0 步分类 + 证据双轨 + 槽位与交接 +
@@ -33,11 +33,8 @@ INSERT INTO task_categories(name, nkey) VALUES ($c$网络安全渗透通用$c$, 
 
 -- ② 五类满血模板（nkey = lower(模板名)，与 ARTEX UI 约定一致）
 INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept_rules)
-SELECT $n$AI 多模型对话 / 云构建 · 满血标准$n$, 'ai 多模型对话 / 云构建 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实测试对象（可继续编辑；提交前不要留未改的占位符）：
+SELECT $n$AI 多模型对话 / 云构建 · 满血标准$n$, 'ai 多模型对话 / 云构建 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实目标地址 / 域名（可继续编辑；提交前不要留未改的占位符）：
 - 目标地址 / 域名：{{目标URL}}
-- 资产 / 范围：{{资产范围}}
-- 站点类型 / 层级：{{站点类型}}
-- 已知线索与凭据：{{已知线索与凭据}}
 以下为满血门槛 + 本类站点高价值面 + 交付。
 
 满血攻击运行：按网站维护方最怕失去什么排序（不看漏洞名或扫描覆盖），技能按面加载、协议优先取证、控制证据优先，攻击面向根域与关联资产扩张。
@@ -76,11 +73,8 @@ FROM task_categories category WHERE category.nkey = 'ai 多模型 / 云构建'
 ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
   goal = EXCLUDED.goal, category_id = EXCLUDED.category_id, updated_at = now();
 INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept_rules)
-SELECT $n$VPN / 代理 · 满血标准$n$, 'vpn / 代理 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实测试对象（可继续编辑；提交前不要留未改的占位符）：
+SELECT $n$VPN / 代理 · 满血标准$n$, 'vpn / 代理 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实目标地址 / 域名（可继续编辑；提交前不要留未改的占位符）：
 - 目标地址 / 域名：{{目标URL}}
-- 资产 / 范围：{{资产范围}}
-- 站点类型 / 层级：{{站点类型}}
-- 已知线索与凭据：{{已知线索与凭据}}
 以下为满血门槛 + 本类站点高价值面 + 交付。
 
 满血攻击运行：按网站维护方最怕失去什么排序（不看漏洞名或扫描覆盖），技能按面加载、协议优先取证、控制证据优先，攻击面向根域与关联资产扩张。
@@ -119,11 +113,8 @@ FROM task_categories category WHERE category.nkey = 'vpn / 代理'
 ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
   goal = EXCLUDED.goal, category_id = EXCLUDED.category_id, updated_at = now();
 INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept_rules)
-SELECT $n$手机号 / 邮箱接码 · 满血标准$n$, '手机号 / 邮箱接码 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实测试对象（可继续编辑；提交前不要留未改的占位符）：
+SELECT $n$手机号 / 邮箱接码 · 满血标准$n$, '手机号 / 邮箱接码 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实目标地址 / 域名（可继续编辑；提交前不要留未改的占位符）：
 - 目标地址 / 域名：{{目标URL}}
-- 资产 / 范围：{{资产范围}}
-- 站点类型 / 层级：{{站点类型}}
-- 已知线索与凭据：{{已知线索与凭据}}
 以下为满血门槛 + 本类站点高价值面 + 交付。
 
 满血攻击运行：按网站维护方最怕失去什么排序（不看漏洞名或扫描覆盖），技能按面加载、协议优先取证、控制证据优先，攻击面向根域与关联资产扩张。
@@ -162,11 +153,8 @@ FROM task_categories category WHERE category.nkey = '手机号 / 邮箱接码'
 ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
   goal = EXCLUDED.goal, category_id = EXCLUDED.category_id, updated_at = now();
 INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept_rules)
-SELECT $n$卡网 / 号池 · 满血标准$n$, '卡网 / 号池 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实测试对象（可继续编辑；提交前不要留未改的占位符）：
+SELECT $n$卡网 / 号池 · 满血标准$n$, '卡网 / 号池 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实目标地址 / 域名（可继续编辑；提交前不要留未改的占位符）：
 - 目标地址 / 域名：{{目标URL}}
-- 资产 / 范围：{{资产范围}}
-- 站点类型 / 层级：{{站点类型}}
-- 已知线索与凭据：{{已知线索与凭据}}
 以下为满血门槛 + 本类站点高价值面 + 交付。
 
 满血攻击运行：按网站维护方最怕失去什么排序（不看漏洞名或扫描覆盖），技能按面加载、协议优先取证、控制证据优先，攻击面向根域与关联资产扩张。
@@ -206,11 +194,8 @@ FROM task_categories category WHERE category.nkey = '卡网 / 号池'
 ON CONFLICT (nkey) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
   goal = EXCLUDED.goal, category_id = EXCLUDED.category_id, updated_at = now();
 INSERT INTO task_templates(name, nkey, description, goal, category_id, intercept_rules)
-SELECT $n$网络安全渗透通用 · 满血标准$n$, '网络安全渗透通用 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实测试对象（可继续编辑；提交前不要留未改的占位符）：
+SELECT $n$网络安全渗透通用 · 满血标准$n$, '网络安全渗透通用 · 满血标准', $d$【描述 · 测试对象与背景】把下面占位符改写成真实目标地址 / 域名（可继续编辑；提交前不要留未改的占位符）：
 - 目标地址 / 域名：{{目标URL}}
-- 资产 / 范围：{{资产范围}}
-- 站点类型 / 层级：{{站点类型}}
-- 已知线索与凭据：{{已知线索与凭据}}
 以下为满血门槛 + 本类站点高价值面 + 交付。
 
 满血攻击运行：按网站维护方最怕失去什么排序（不看漏洞名或扫描覆盖），技能按面加载、协议优先取证、控制证据优先，攻击面向根域与关联资产扩张。

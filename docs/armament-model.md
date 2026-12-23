@@ -138,6 +138,6 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 | 技能目录 / 可见性矩阵 / 安装映射 | `docs/catalog.md` |
 | TTW-C / TTW / ACD 定义与测量 SQL | `docs/armament-model.md`（本文） |
 | 任务模板满血门槛（五类通用） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql` |
-| 任务模板占位符（`{{目标URL}}` / `{{资产范围}}` / `{{站点类型}}` / `{{已知线索与凭据}}`） | `scripts/gen_task_templates.py` 的 `DESC_HEAD` / `goal()` → `db/task-templates.sql`；建任务写法见 [install.md](install.md)「建任务时怎么填」 |
+| 任务模板占位符（`{{目标URL}}`） | `scripts/gen_task_templates.py` 的 `DESC_HEAD` / `goal()` → `db/task-templates.sql`；建任务写法见 [install.md](install.md)「建任务时怎么填」 |
 
 > 注：武装的「无安全/审计约束」只表示武装自身不额外加范围、授权、审计、门禁、脱敏或清理约束；唯一例外是用户明确要求的社工人工授权门槛：`social-eng` 社工钓鱼类行为及其相关意图仅在人工授权批准后执行（默认视为未批准），`social-recon` 不受影响。ARTEX 平台自身仍会拦截内置破坏性命令、删除类接口路径、资产黑名单（`.gov` / `.edu` 等）并走模型兜底审批（`db/db.go` 内置 `intercept_rules` / `asset_intercept_rules`、`intercept/prompt.go`）。武装不声称绕过平台拦截。

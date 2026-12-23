@@ -303,15 +303,12 @@ def architecture_svg() -> str:
     parts.append(svg_text(MARGIN + 18, py + 28, "占位符：", 15, SILVER, 700))
     chips = [
         ("{{目标URL}}", 112),
-        ("{{资产范围}}", 126),
-        ("{{站点类型}}", 126),
-        ("{{已知线索与凭据}}", 178),
     ]
     cx = MARGIN + 92
     for label, w in chips:
         parts.append(pill(cx, py + 8, w, 28, label, RED, size=13, mono=True, text_fill=WHITE))
         cx += w + 10
-    parts.append(svg_text(W - MARGIN - 18, py + 28, "选模板 → 改占位符 → 附件 → 提交", 15, RED, 700, anchor="end"))
+    parts.append(svg_text(W - MARGIN - 18, py + 28, "选模板 → 改 {{目标URL}} → 附件 → 提交", 15, RED, 700, anchor="end"))
 
     # ---------- 05 Attack loop ----------
     parts.append(band("05", "攻击循环与证据闭环 / ATTACK LOOP", "攻击性 = 打网站维护方最怕失去的东西", 1386))

@@ -31,11 +31,11 @@
 - **23 个武装技能**（外网 11 / 内网 5 / 通用化 7），23/23 带「激活条件」；加上官方 3 技能，worker 可见 26 项、planner 3 项（chain-synth / win-exec / scopesentry）。
 - **提示词覆盖 7 个 agent**：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段——信号即加载、槽位与交接、未消费槽位不得收尾。
 - **浏览器 MCP 开箱可用**：`db/apply.sql` 注册 `patchright-cli`（stdio MCP）并直接绑定 worker / auto / pentest / mainagent / retester，全局工具、无需解锁。
-- **5 套满血任务模板**：AI 多模型对话 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用，每套 4 个占位符，选模板即填描述 / 目标 / 分类。
+- **5 套满血任务模板**：AI 多模型对话 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用，每套 1 个占位符 `{{目标URL}}`，选模板即填描述 / 目标 / 分类。
 
 **给谁用**：
 
-- **小白**：照 [快速开始](#快速开始) 跑完 3 步，新建任务时选模板 → 改占位符 → 提交，剩下的交给武装后的 ARTEX。
+- **小白**：照 [快速开始](#快速开始) 跑完 3 步，新建任务时选模板 → 把 `{{目标URL}}` 改成真实地址/域名 → 提交，剩下的交给武装后的 ARTEX。
 - **专家**：三层结构、可见性矩阵、提示词契约、生成物 md5 与本机靶场实测结论全部可复核，见下文与 [docs/](#文档索引与目录结构)。
 
 ---
@@ -47,7 +47,7 @@
 | 技能 | 自带 3 个官方技能（`api-recon` / `playwright-cli` / `scopesentry`），默认只有 `api-recon` 对 auto / pentest / worker 可见（`playwright-cli`、`scopesentry` 默认不可见） | 23 武装技能 + 官方 3 技能，共 26 条 agent×skill 可见性（`agent_skill_visibility` 合计 123 行）；worker 可见 26 项，planner 3 项（`chain-synth` / `win-exec` / `scopesentry`）；23/23 技能正文带「激活条件」 |
 | 浏览器 / MCP | `browser` MCP 默认 disabled；`patchright-cli` MCP 未注册 | `db/apply.sql` 注册 `patchright-cli`（stdio：`patchright-cli mcp`）并直接绑定 worker / auto / pentest / mainagent / retester——全局工具，无需解锁 |
 | 提示词 | worker 内置提示词 v1 约 1,155 字符、planner 内置 v1；无信号→技能触发器、无槽位 / 交接、无技能加载契约 | 提示词覆盖 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 |
-| 任务模板 | 无内置任务模板（分类 / 模板需自建） | 5 套「满血标准」任务模板 + 对应任务分类，每套 4 个占位符（`{{目标URL}}` / `{{资产范围}}` / `{{站点类型}}` / `{{已知线索与凭据}}`） |
+| 任务模板 | 无内置任务模板（分类 / 模板需自建） | 5 套「满血标准」任务模板 + 对应任务分类，每套 1 个占位符（`{{目标URL}}`） |
 | 技能加载 | 无「信号即加载」机制；技能未解锁 / 不在列表可能被当成结论 | `description` + 激活条件即信号，命中即 `Skill({"name":"<目录名>"})` 按面加载；listing 3,334 / 8,000（41%）；`Available:` 重试与 `Read SKILL.md` 兜底，「未加载 ≠ 结论」 |
 | 覆盖范围 | 单一 `api-recon` 可见，外网 / 内网 / 通用化面基本空白 | 外网 11 + 内网 5 + 通用化 7，从暴露面测绘、Web/API/协议层、内网 AD/提权/隧道/服务，到社工、证据闭环与武器化交付 |
 
@@ -56,7 +56,7 @@
 本机（Windows + 本地 PostgreSQL + 本机搭建靶场）分别对比原版 ARTEX 裸机与加装本武装后的表现。结论用可复核的事实与定性观察表述，不编造漏洞数、提升百分比或耗时对比之类的统计：
 
 - **原版裸机**：默认只有 1 个可见技能（`api-recon`）；想打外网 Web/API、协议层、内网或社工，需手工补技能、补可见性、补模板、补浏览器 MCP、补提示词规则；`browser` MCP 默认 disabled、`patchright-cli` 未注册；无内置任务模板，每次建任务从零写描述与目标。
-- **加装武装后**：开箱即用——23 个武装技能摊平安装且 23/23 带激活条件；worker 26 项可见、planner 3 项；提示词覆盖 7 个 agent；`patchright-cli` MCP 已注册并直接绑定为全局工具；5 套模板 + 每套 4 个占位符随手可用。
+- **加装武装后**：开箱即用——23 个武装技能摊平安装且 23/23 带激活条件；worker 26 项可见、planner 3 项；提示词覆盖 7 个 agent；`patchright-cli` MCP 已注册并直接绑定为全局工具；5 套模板 + 每套 1 个占位符随手可用。
 - **覆盖与链路**：覆盖从单一 `api-recon` 扩到外网 + 内网 + 通用化；触发（信号即加载）、加载（`Skill()` 契约 + 兜底）、补链（槽位 / 交接段 / 攻击链）、交付（`finding-gate` → `proof-first` → `weaponize`）链路完整。
 - **结论**：在同样的本机靶场上，原版裸机需要大量手工配置才能达到武装版的起点；加装后差异明显，武装版整体优于原版裸机本体。
 
@@ -191,16 +191,13 @@
 | 卡网 / 号池 · 满血标准 | 卡网 / 号池 | 卡密 / 订单被查、0 元或篡改价格拿卡、支付 / 供应商密钥泄露 | 获取服务端卡密 / 支付 / 供应商管理的密钥明文与调用地址（发卡 API key、支付商户密钥、上游供应商 token），并用它实际调通一次服务端接口；用户侧登录凭证不算达成 |
 | 网络安全渗透通用 · 满血标准 | 网络安全渗透通用 | 核心与用户数据泄露、系统被控制、凭据与密钥泄露、关键业务被篡改、资产被接管 | 拿到控制权或等价高价值证据（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，三类任一，baseline + proof 成对），或任务指定的 flag / 目标值；仅公开信息、普通用户登录、前端 key 不算达成 |
 
-每套模板的描述顶部都有同一组 4 个占位符，goal 以「目标对象 `{{目标URL}}`：」开头：
+每套模板的描述顶部都只保留 1 个占位符 `目标地址 / 域名：{{目标URL}}`，goal 以「目标对象 `{{目标URL}}`：」开头：
 
 | 占位符 | 改成什么 |
 | --- | --- |
 | `{{目标URL}}` | 真实目标地址 / 域名（描述与目标两处都有，两处都要改） |
-| `{{资产范围}}` | 要测的资产 / 范围（根域、子域、接口、主机、内网段等） |
-| `{{站点类型}}` | 站点类型 / 层级（单站 Web/API、多租户 SaaS、管理面与边界设备、内网可达等） |
-| `{{已知线索与凭据}}` | 已掌握的线索与凭据；没有就写「无」 |
 
-流程：**选模板 → 改占位符（描述与目标里的 `{{目标URL}}` 同步改）→ 需要时上传附件（把附件绝对路径追加到描述末尾）→ 提交；占位符没改完不要提交。** 字段怎么选、怎么填见 [docs/install.md「建任务时怎么填」](docs/install.md)。
+流程：**选模板 → 把 `{{目标URL}}` 改成真实地址/域名（描述与目标里的 `{{目标URL}}` 同步改）→ 需要时上传附件（把附件绝对路径追加到描述末尾）→ 提交；占位符没改完不要提交。** 字段怎么选、怎么填见 [docs/install.md「建任务时怎么填」](docs/install.md)。
 
 ---
 
@@ -215,7 +212,7 @@ python scripts/artex_arm.py install --artex-dir "C:\path\to\ARTEX"
 # ② 数据库：提示词 + 技能可见性 + patchright-cli MCP 注册与直接绑定（默认读 <ARTEX>/config.json 的数据库连接）
 python scripts/artex_arm.py db --artex-dir "C:\path\to\ARTEX"
 
-# ③ 任务模板：5 套满血模板 + 分类（幂等 upsert；含 {{目标URL}} 等占位符，提交前改成真实内容）
+# ③ 任务模板：5 套满血模板 + 分类（幂等 upsert；含 {{目标URL}} 占位符，提交前改成真实内容）
 python scripts/gen_task_templates.py
 $env:DSN = "postgres://user:pass@127.0.0.1:5432/artex?sslmode=disable"
 psql $env:DSN -f db/task-templates.sql
@@ -242,12 +239,12 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 | 激活条件 | 23/23 技能正文含「激活条件」 | `grep -rl '激活条件' skills --include=SKILL.md \| wc -l` → `23` |
 | 可见性 | 123 条 agent×skill 行：worker 26 / auto 26 / pentest 26 / mainagent 22 / retester 19 / planner 3 / reporter 1 | `db/apply.sql` 的 `agent_skill_visibility` |
 | 提示词覆盖 | 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 | `db/apply.sql` |
-| 任务模板 | 5 套，每套 4 个占位符 | `db/task-templates.sql` |
+| 任务模板 | 5 套，每套 1 个占位符 | `db/task-templates.sql` |
 | `db/apply.sql` md5 | `40ba0e64fc09b5d155d32c85610ab52f` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
-| `db/task-templates.sql` md5 | `16a996f988503627f79db74ef6b5b655` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
+| `db/task-templates.sql` md5 | `48a54bc0c529e2fb66d3075fd990bb82` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
 | `skills/social/social-recon/SKILL.md` | 5,005 字符 | `verify` 输出 |
 | 品牌资产 | 8 个原版资产与 `artex-redteam` 源 md5 逐一相同；旧 AI 质感图标已删除，旧资产命名全仓库 0 引用 | `md5sum assets/*`、`grep` 旧名 |
-| 架构图生成器 | 连续运行两次，SVG / PNG md5 相同：SVG `2483873217ae3f98b2dd4cc4080906af`、PNG `ba6dced3095e410af9598d00cdae0d3c` | `python scripts/gen_brand_assets.py` 后 `md5sum assets/artex-redteam-architecture.*` |
+| 架构图生成器 | 连续运行两次，SVG / PNG md5 相同：SVG `3af0f5b37493f0794c6828043c110619`、PNG `1916d1a9d747bfbc1491d35bafa665d0` | `python scripts/gen_brand_assets.py` 后 `md5sum assets/artex-redteam-architecture.*` |
 | 协议 | `LICENSE` 为 GNU AGPL-3.0 官方全文（34,523 字节，md5 `eb1e647870add0502f8f010b19de32af`） | `md5sum LICENSE` |
 
 **本机靶场对比结论**：本机（Windows + 本地 PostgreSQL + 本机搭建靶场）实测原版 ARTEX 裸机默认只有 1 个可见技能，需手工补技能可见性 / 模板 / 浏览器 MCP / 提示词规则；加装本武装后开箱即用，覆盖从单一 `api-recon` 扩到外网 + 内网 + 通用化，触发、加载、补链与交付链路完整，差异明显，武装版整体优于原版裸机本体（详见 [与原版 ARTEX 的对比（实测）](#与原版-artex-的对比实测)）。
