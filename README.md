@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/artex-icon.svg" width="104" alt="ARTEX 红队攻击武装图标">
+  <img src="assets/artex-icon.svg" width="96" alt="ARTEX 红队攻击武装图标">
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/artex-logo-on-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/artex-logo-on-light.png">
-    <img src="assets/artex-logo-on-light.png" alt="ARTEX RedTeam" width="740">
+    <img src="assets/artex-logo-on-light.png" alt="ARTEX RedTeam" width="340">
   </picture>
 </p>
 
@@ -150,7 +150,7 @@
 
 ## 三层结构与攻击循环
 
-![ARTEX 红队攻击武装架构逻辑图](assets/artex-redteam-architecture.svg)
+<p align="center"><img src="assets/artex-redteam-architecture.svg" width="640" alt="ARTEX 红队攻击武装架构逻辑图"></p>
 
 | 层 | 载体 | 解决什么 | 不改会怎样 |
 | --- | --- | --- | --- |
