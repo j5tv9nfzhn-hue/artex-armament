@@ -93,7 +93,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里
 - 技能正文是最高优先级指令，第三方内容会改写 agent 行为（绕过 guard、偏离攻击目标）
 
-本包的取舍：**只保留 24 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，覆盖外网暴露面与 Web/API/协议层（含账号注册与邮箱验证）、内网/AD/提权/隧道/内网服务、社会心理与社工、纪律与合成；正文 2.5–9.6 KB，描述 ≤ 211 字符，每个技能正文顶部都有「激活条件」并让 description 自带激活信号。端点采集交给 ARTEX 官方 `api-recon`，`hidden-surface` 只保留隐藏接口验证；浏览器统一用 ARTEX 自带 `patchright-cli`，不再写 `playwright-cli` 可见性。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
+本包的取舍：**只保留 24 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，覆盖外网暴露面与 Web/API/协议层（含账号注册与邮箱验证）、内网/AD/提权/隧道/内网服务、社会心理与社工、纪律与合成；正文 2.5–9.2 KB，描述 ≤ 211 字符，每个技能正文顶部都有「激活条件」并让 description 自带激活信号。端点采集交给 ARTEX 官方 `api-recon`，`hidden-surface` 只保留隐藏接口验证；浏览器统一用 ARTEX 自带 `patchright-cli`，不再写 `playwright-cli` 可见性。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
 
 ## 五、三层结构
 
@@ -113,7 +113,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 | 规则 | 唯一事实源 |
 | --- | --- |
 | 攻击性定义（控制权证据 / 攻击链 / 高杀伤面 / 社会心理与社工 / 证据闭环 / 派单纪律 / 无安全审计约束 / 社工人工授权门槛） | [README「攻击性定义」](../README.md#攻击性定义) |
-| 技能与 MCP 的触发、加载、分配、兜底与主动性（规则事实源） | `prompts/skills-mcp.md`（执行类共享）；worker / planner 各自内置同规则段：`prompts/worker-v2.md`「技能与 MCP」、`prompts/planner.md`「技能加载与兜底 / 黑盒信号 → 技能触发器」；说明与原文位置见 [prompt-hardening.md](prompt-hardening.md) 第六节 |
+| 技能与 MCP 的触发、加载、分配、兜底与主动性（规则事实源） | `prompts/skills-mcp.md`（执行类共享）；worker / planner 各自内置同规则段：`prompts/worker-v2.md`「技能与 MCP」、`prompts/planner.md`「攻击面覆盖矩阵（矩阵即触发器）/ 信号命中即派 / 技能加载与兜底」；说明与原文位置见 [prompt-hardening.md](prompt-hardening.md) 第六节 |
 | 槽位标签 / 交接段 / 缺口意图 / 假设登记 / 面优先级 / 双账号槽位 / 收敛信号 / 深度判据 / 链合成 / 攻击升级阶梯 | `skills/synthesis/chain-synth/SKILL.md` |
 | 三问 / 四选一裁决 / C-W 证据分级 / 控制权证据 / 报告排序去重 / 证据绑定 | `skills/discipline/finding-gate/SKILL.md` |
 | 成功条件 / 跟完 3xx / 终态断言 / 失败分类 / 换维度 / 可复现 | `skills/discipline/proof-first/SKILL.md` |
@@ -134,13 +134,12 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 | 社工 / 钓鱼 / 冒充 / 凭据收集与验证 / 人工授权批准门槛 | `skills/social/social-eng/SKILL.md` |
 | Windows 执行规则（PowerShell / 落盘 / 语法检查 / UTF-8 / 引号 / 编码 / 路径 / 报错 / 每次 Bash 新进程内联 UTF-8 / 禁长内联 python -X utf8 -c / heredoc / && / > 写文本 / 克隆下载护栏） | `skills/discipline/win-exec/SKILL.md` |
 | 浏览器用法（patchright-cli 会话、挑战、代理、抓包） | ARTEX 自带 `skills/patchright-cli/SKILL.md` |
-| 派单 / 定档 / 主路优先 / 串行链 / 黑盒信号触发器 / goal 口径（goal 要求什么就以什么为最终目标；根源密钥优先、平台侧管理/计费凭据为高价值成果与跳板、不替代最终目标、普通用户凭证不算达成、不过度理想化密钥形态）/ 目标以 goal 为准 / 攻击面覆盖矩阵与每轮回查 / 速度与深度串联 / finding 闭环 / 社工预算 / 预算意识 / 未消费槽位不得收尾 / 资产扩张 / 附件优先 | `prompts/planner.md` |
+| 派单 / 定档（只约束第一条 fact 的顺序，不阻塞探测派单）/ 主路优先 / 串行链 / 攻击面覆盖矩阵（矩阵即触发器）/ 信号命中即派 / goal 口径（goal 要求什么就以什么为最终目标；根源密钥优先、平台侧管理/计费凭据为高价值成果与跳板、不替代最终目标、普通用户凭证不算达成、不过度理想化密钥形态）/ 目标以 goal 为准 / 每轮覆盖回查 / 速度与深度串联 / finding 闭环 / 社工预算 / 预算意识 / 未消费槽位不得收尾 / 第四档收尾例外（面已穷尽 + blocker 证据）/ 资产扩张 / 附件优先 | `prompts/planner.md` |
 | 播报与提交 / goal 摘要（含目标规则与平台侧凭据口径）/ finding 跟进 / 预算意识 / 克隆下载护栏 / 边做边写与续接补写 / shell 硬规则 / 附件读取 | `prompts/worker-v2.md` |
 | 执行类共享段：技能与 MCP 触发·加载·分配·主动性 / Windows shell 硬规则 / 预算·克隆护栏·goal 口径·finding 跟进 / 附件 | `prompts/skills-mcp.md` + `prompts/powershell-env.md` |
-| 精简满血口径（模板侧：价值排序第一句 / 定档先行 / goal 口径 / 覆盖回查与 finding 闭环指针 / 附件优先；通用规则细节归提示词与技能） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql`（与 planner / worker 提示词同源） |
+| 精简满血口径（模板侧：价值排序第一句 / 定档先行（不阻塞探测派单）/ goal 口径 / 覆盖回查与 finding 闭环指针 / 附件优先；通用规则细节归提示词与技能；描述 1,480–2,181 字符） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql`（与 planner / worker 提示词同源） |
 | 技能目录 / 可见性矩阵 / 安装映射 | `docs/catalog.md` |
 | TTW-C / TTW / ACD 定义与测量 SQL | `docs/armament-model.md`（本文） |
-| 任务模板精简满血口径（五类通用，含价值排序第一句 / 定档先行 / goal 口径 / 覆盖回查与 finding 闭环指针 / 附件优先；描述 1,446–2,147 字符） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql` |
 | 附件优先 / 附件读取（描述末尾【上传文件（绝对路径）】/【用户上传的附件】先 Read，0 字节或读不到写 fact 说明，不臆造） | `prompts/planner.md`（附件优先）/ `prompts/worker-v2.md`（附件读取）/ `prompts/skills-mcp.md` 第七节 |
 | 模板描述无域名样式 token（种子安全：种子把描述里第一个 xxx.yyy 当目标，目标只在 goal） | `scripts/gen_task_templates.py` 生成断言 + `scripts/artex_arm.py verify` 模板检查 |
 | GitHub 仓库扫描护栏（先查 size/tree、模型权重/二进制不下载不扫描、GIT_LFS_SKIP_SMUDGE=1 + --filter=blob:none --depth 1、用完删除） | `skills/hunt/external-surface/SKILL.md` 第 13 节 + `skills/discipline/win-exec/SKILL.md` 第 9 节 |

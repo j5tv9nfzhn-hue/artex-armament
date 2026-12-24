@@ -77,7 +77,7 @@ INSERT INTO tools (key, system, description, schema, agents, enabled, kind, exec
 VALUES (
   'powershell',
   false,
-  $tool$Windows PowerShell 5.1+（本机默认执行环境）。Bash 工具的外层执行器就是 PowerShell：命令直接按 PowerShell 语法写，不要套 bash.exe / git-bash.exe，也不要写 /c/... POSIX 路径。路径用 C:\\...；字符串优先单引号，双引号注意 $ 插值与反引号转义；禁用 && / || / ; 串联（一条命令只做一件事；多步逻辑落 .ps1/.py，用 if ($LASTEXITCODE -eq 0) 判断）；curl 用 curl.exe，grep 用 Select-String；复杂命令先 Write 成 .py/.ps1 并语法检查（python -m py_compile / PowerShell Parser）；禁止用 > 写文本（UTF-16LE）；python 用 -X utf8；.ps1 含中文带 UTF-8 BOM；curl.exe 请求体用 --data-binary @file；大输出落盘再读（Get-Content / Select-String）。每次 Bash 都是新的 PowerShell 进程（编码设置不跨调用）：需要中文输出时在命令内联 chcp 65001 | Out-Null; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8;，或走 .py / run.py；禁止长内联 python -X utf8 -c（超过一行 / 含引号嵌套 → 写 .py）、禁止 heredoc（<<）、禁止 && / || / ;、禁止 > 写文本；one-liner vs script 判据：含引号嵌套 / 分号 / 多行 / -c / 多步 → 落 .py。$tool$,
+  $tool$Windows PowerShell 5.1+（本机默认执行环境）。Bash 工具的外层执行器就是 PowerShell：命令直接按 PowerShell 语法写，不要套 bash.exe / git-bash.exe，也不要写 /c/... POSIX 路径。路径用 C:\\...；字符串优先单引号，双引号注意 $ 插值与反引号转义；禁用 && / || / ; 串联（一条命令只做一件事；多步逻辑落 .ps1/.py，用 if ($LASTEXITCODE -eq 0) 判断）；curl 用 curl.exe，grep 用 Select-String；复杂命令先 Write 成 .py/.ps1 并语法检查（python -m py_compile / PowerShell Parser）；禁止用 > 写文本（UTF-16LE）；python 用 -X utf8；.ps1 含中文带 UTF-8 BOM；curl.exe 请求体用 --data-binary @file；大输出落盘再读（Get-Content / Select-String）。每次 Bash 都是新的 PowerShell 进程（编码设置不跨调用）：需要中文输出时在命令内联 chcp 65001 | Out-Null; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8;，或走 .py / run.py；禁止长内联 python -X utf8 -c（超过一行 / 含引号嵌套 → 写 .py）、禁止 heredoc（<<）；one-liner vs script 判据：含引号嵌套 / 分号 / 多行 / -c / 多步 → 落 .py。$tool$,
   '{}'::jsonb,
   '["goals", "planner", "mainagent", "worker", "auto", "pentest", "reporter", "retester"]'::jsonb,
   true,
@@ -311,8 +311,18 @@ BEGIN
      OR position('预算纪律' in p) = 0 OR position('证据纪律' in p) = 0 THEN
     RAISE EXCEPTION 'planner prompt missing the resilience rules';
   END IF;
-  IF position('非第四档、目标未 met、预算耗尽' in p) = 0 THEN
-    RAISE EXCEPTION 'planner prompt missing the non-fourth-tier unmet delivery form';
+  IF position('目标未 met、预算耗尽' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the unmet/budget-exhausted delivery form';
+  END IF;
+  IF position('不是放弃档' in p) = 0 OR position('面已穷尽 + 证据' in p) = 0
+     OR position('不空耗在同一挑战上' in p) = 0 OR position('定档只约束第一条 fact 的顺序' in p) = 0
+     OR position('矩阵即触发器' in p) = 0 OR position('信号命中即派' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the hardened fourth-tier / non-blocking classification / matrix-as-trigger rules';
+  END IF;
+  IF position('允许直接收尾' in p) > 0 OR position('只做低成本探测' in p) > 0
+     OR position('不硬刚' in p) > 0 OR position('禁止全量枚举' in p) > 0
+     OR position('是合格结论' in p) > 0 OR position('定档完成前' in p) > 0 THEN
+    RAISE EXCEPTION 'planner prompt still contains give-up / blocking-gate wording';
   END IF;
   IF position('goal 是唯一验收口径' in p) = 0 THEN
     RAISE EXCEPTION 'planner prompt missing the goal-authority rule';
@@ -350,6 +360,12 @@ BEGIN
   END IF;
   IF position('唯一验收口径' in w) = 0 THEN
     RAISE EXCEPTION 'worker prompt missing the goal-authority rule';
+  END IF;
+  IF position('定档完成后' in w) > 0 THEN
+    RAISE EXCEPTION 'worker prompt still gates skill loading on classification completion';
+  END IF;
+  IF position('分类 intent 只落分类 fact' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the non-blocking classification rule';
   END IF;
   IF position('chain-synth' in w) = 0 OR position('finding-gate' in w) = 0 THEN
     RAISE EXCEPTION 'worker prompt missing skill pointers';

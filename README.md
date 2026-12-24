@@ -44,11 +44,11 @@
 
 | 维度 | 原版 ARTEX 裸机 | 加装红队武装后 |
 | --- | --- | --- |
-| 技能 | 自带 3 个官方技能（`api-recon` / `playwright-cli` / `scopesentry`），默认只有 `api-recon` 对 auto / pentest / worker 可见（`playwright-cli`、`scopesentry` 默认不可见） | 24 武装技能 + 官方 3 技能，共 27 条 agent×skill 可见性（`agent_skill_visibility` 合计 128 行）；worker 可见 27 项，planner 3 项（`chain-synth` / `win-exec` / `scopesentry`）；24/24 技能正文带「激活条件」 |
+| 技能 | 自带 3 个官方技能（`api-recon` / `playwright-cli` / `scopesentry`），默认只有 `api-recon` 对 auto / pentest / worker 可见（`playwright-cli`、`scopesentry` 默认不可见） | 24 武装技能 + 官方 3 技能（27 个技能名，`agent_skill_visibility` 合计 128 行）；worker 可见 27 项，planner 3 项（`chain-synth` / `win-exec` / `scopesentry`）；24/24 技能正文带「激活条件」 |
 | 浏览器 / MCP | `browser` MCP 默认 disabled；`patchright-cli` MCP 未注册 | `db/apply.sql` 注册 `patchright-cli`（stdio：`patchright-cli mcp`）并直接绑定 worker / auto / pentest / mainagent / retester——全局工具，无需解锁 |
 | 提示词 | worker 内置提示词 v1 约 1,155 字符、planner 内置 v1；无信号→技能触发器、无槽位 / 交接、无技能加载契约 | 提示词覆盖 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 |
 | 任务模板 | 无内置任务模板（分类 / 模板需自建） | 5 套「满血标准」任务模板 + 对应任务分类，每套 1 个占位符（`{{目标URL}}`，仅在目标字段） |
-| 技能加载 | 无「信号即加载」机制；技能未解锁 / 不在列表可能被当成结论 | `description` + 激活条件即信号，命中即 `Skill({"name":"<目录名>"})` 按面加载；listing 3,566 / 8,000（44%）；`Available:` 重试与 `Read SKILL.md` 兜底，「未加载 ≠ 结论」；planner 每轮按攻击面覆盖矩阵回查未覆盖面、finding 闭环、社工预算（单线推进、受阻换面） |
+| 技能加载 | 无「信号即加载」机制；技能未解锁 / 不在列表可能被当成结论 | `description` + 激活条件即信号，命中即 `Skill({"name":"<目录名>"})` 按面加载；listing 3,555 / 8,000（44%）；`Available:` 重试与 `Read SKILL.md` 兜底，「未加载 ≠ 结论」；planner 每轮按攻击面覆盖矩阵回查未覆盖面、finding 闭环、社工预算（单线推进、受阻换面） |
 | 覆盖范围 | 单一 `api-recon` 可见，外网 / 内网 / 通用化面基本空白 | 外网 12 + 内网 5 + 通用化 7，从暴露面测绘、Web/API/协议层、内网 AD/提权/隧道/服务，到社工、证据闭环与武器化交付 |
 
 ### 本机靶场实测
@@ -110,7 +110,7 @@
 
 - **任务模板（5 套）**：AI 多模型对话 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用——把该类的「维护方最怕」、精简满血口径、高价值面、交付与附件指针写成模板，选中即填描述 / 目标 / 分类。
 - **社会心理与社工（2）**：`social-recon`（公开渠道收集 + 维护方换位思考 → 攻击面清单、维护方画像、切入点优先级）、`social-eng`（钓鱼 / 冒充 / pretexting / 凭证收集页 / OAuth 同意钓鱼 / MFA / 帮助台 / 供应链 / 招聘诱饵；社工钓鱼类行为仅人工授权批准后执行）。
-- **纪律（3）**：`finding-gate`（三问 + PASS / CHAIN-REQUIRED / DOWNGRADE / KILL，C/W 证据分级，控制权证据，报告排序去重）、`proof-first`（先命名成功条件、跟完 3xx、终态断言、失败分类、无新信息就换维度）、`win-exec`（Windows 执行层：Linux → PowerShell / Git Bash / Python 命令映射、引号 / UTF-8 / 路径规则、常见报错修复）。
+- **纪律（3）**：`finding-gate`（三问 + PASS / CHAIN-REQUIRED / DOWNGRADE / KILL，C/W 证据分级，控制权证据，报告排序去重）、`proof-first`（先命名成功条件、跟完 3xx、终态断言、失败分类、无新信息就换维度）、`win-exec`（Windows 执行层：Linux → PowerShell / Python 命令映射、引号 / UTF-8 / 路径规则、常见报错修复）。
 - **合成（2）**：`chain-synth`（槽位模型含 `exec`、缺口意图、交接段、假设 / 面优先级 / 收敛信号、深度判据、攻击升级阶梯、攻击路径输出）、`weaponize`（五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复；交付形态）。
 - **高价值面与适用场景**：任意站点类型都能套用的「纪律 + 合成 + 社会工程」层——把单点发现裁决成真 finding、把 finding 串成攻击链、把攻击链交付成可重放证明；需要从人员 / 公开面切入时先走 `social-recon`，社工钓鱼类动作必须有人工授权批准。
 
@@ -118,7 +118,7 @@
 
 ## 技能一览
 
-24 个技能，按「外网 / 内网 / 通用化」三大分区排列（仓库目录分组为 hunt / internal / social / discipline / synthesis）。正文 2.5–9.6 KB，描述 96–211 字符（上限 500）。完整正文体积、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)；为什么是 24 个而不是全量安装见 [docs/armament-model.md](docs/armament-model.md) 第四节。
+24 个技能，按「外网 / 内网 / 通用化」三大分区排列（仓库目录分组为 hunt / internal / social / discipline / synthesis）。正文 2.5–9.2 KB，描述 96–211 字符（上限 500）。完整正文体积、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)；为什么是 24 个而不是全量安装见 [docs/armament-model.md](docs/armament-model.md) 第四节。
 
 | 组 | 技能 | 一句话 |
 | --- | --- | --- |
@@ -172,7 +172,7 @@
 四个问题摘要（完整规则、原文位置与检查点见 [docs/prompt-hardening.md 第六节](docs/prompt-hardening.md)）：
 
 1. **何时触发**：每个技能的 `description` 就是激活信号（`Skill` 工具描述逐条列出 `- <目录名>: <description>`），正文顶部有「激活条件（黑盒信号 → 立即加载，不等阶段推进）」。命中任一信号 → 立即 `Skill({"name":"<目录名>"})` 加载并执行，不等 planner / 人类点名；planner 侧用「黑盒信号 → 技能触发器」派单，worker 按信号自加载。MCP 只在需要 JS 渲染、人机验证、登录态、抓包 / 前端逆向细节时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。
-2. **如何无人工加载与分配**：`db/apply.sql` 预置 `agent_skill_visibility(agent_id, skill_name, enabled)`（`skill_name` 必须等于技能目录名）；运行时 ARTEX 把可见技能打包成一个 `Skill` 元工具并自动列出描述。24 技能全可见 listing 3,566 / 8,000（44%），worker 可见 27 项、planner 3 项。`patchright-cli` MCP 由 `db/apply.sql` 注册并直接绑定给 worker / auto / pentest / mainagent / retester，未被技能 gating，属于全局工具（session 开始即解锁、无需解锁）；`Skill({"name":"patchright-cli"})` 只加载用法。调用报 `unknown skill` 时用 `Available:` 列表重试，失败或不在列表时直接 `Read <ARTEX>/skills/<name>/SKILL.md` 兜底。
+2. **如何无人工加载与分配**：`db/apply.sql` 预置 `agent_skill_visibility(agent_id, skill_name, enabled)`（`skill_name` 必须等于技能目录名）；运行时 ARTEX 把可见技能打包成一个 `Skill` 元工具并自动列出描述。24 技能全可见 listing 3,555 / 8,000（44%），worker 可见 27 项、planner 3 项。`patchright-cli` MCP 由 `db/apply.sql` 注册并直接绑定给 worker / auto / pentest / mainagent / retester，未被技能 gating，属于全局工具（session 开始即解锁、无需解锁）；`Skill({"name":"patchright-cli"})` 只加载用法。调用报 `unknown skill` 时用 `Available:` 列表重试，失败或不在列表时直接 `Read <ARTEX>/skills/<name>/SKILL.md` 兜底。
 3. **如何避免冗余、部分无效使用与「未加载」**：按面按需加载（每个面只有一个归属技能，边界按技能正文指针走，绝不一次加载全部）；同一会话同一技能只调用一次（压缩后框架自动重注入最近一次 `<invoked-skill>`）；MCP 工具名先发现再 `ExecuteExtraTool`，连接 / 调用失败降级 CLI，仍失败写 `[交接]` 换路线；不得把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact。
 4. **AI 层主动性（硬规则与检查点）**：信号出现立即加载并执行；技能 / 工具 / 权限不可用不是停止或跳过的理由；每轮（或按信号检查点）自查「还有哪个可见技能的激活条件命中而未加载」；发现结论立即按本角色工具集落库（worker：`record_fact` / `report_finding`；planner：`add_intent` / `prove_goal` 等）；不得以「没有明确指令」为由不加载、不探测、不提交。`db/apply.sql` 的 `VERIFY_SQL` 对 7 个 agent 的当前提示词断言上述契约词。
 
@@ -182,7 +182,7 @@
 
 ## 任务模板
 
-5 套「满血标准」模板随 `db/task-templates.sql` 幂等 upsert（按 `nkey`），同时创建 5 个任务分类。选中模板后 ARTEX 自动填入：**描述 ← description、目标 ← goal、任务分类 ← category_id、任务级拦截规则 ← intercept_rules**；填入后可继续编辑，不与模板保持关联。描述不含占位符、无开头声明段（直接以「满血攻击运行：」开头）、**不含任何域名样式 token**（种子会把描述里第一个 `xxx.yyy` 当目标），以【附件】行结尾；唯一占位符 `{{目标URL}}` 在目标字段。描述长度：AI 2,147 / VPN 1,498 / 手机号·邮箱接码 1,503 / 卡网·号池 1,446 / 通用 2,067 字符（原 4,299–5,000；通用规则细节已归 planner / worker 提示词与技能正文，描述只留任务特有规则与指针）。
+5 套「满血标准」模板随 `db/task-templates.sql` 幂等 upsert（按 `nkey`），同时创建 5 个任务分类。选中模板后 ARTEX 自动填入：**描述 ← description、目标 ← goal、任务分类 ← category_id、任务级拦截规则 ← intercept_rules**；填入后可继续编辑，不与模板保持关联。描述不含占位符、无开头声明段（直接以「满血攻击运行：」开头）、**不含任何域名样式 token**（种子会把描述里第一个 `xxx.yyy` 当目标），以【附件】行结尾；唯一占位符 `{{目标URL}}` 在目标字段。描述长度：AI 2,181 / VPN 1,532 / 手机号·邮箱接码 1,537 / 卡网·号池 1,480 / 通用 2,101 字符（原 4,299–5,000；通用规则细节已归 planner / worker 提示词与技能正文，描述只留任务特有规则与指针）。
 
 | 模板 | 分类 | 维护方最怕 | 目标（验收口径） |
 | --- | --- | --- | --- |
@@ -237,23 +237,23 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 
 ## 实测数据与验收（可复核）
 
-当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,566 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 18,329 字符；worker 追加段 11,038 字符；执行类合并段 5,168 字符；goals 追加段 823 字符）。
+当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,555 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 17,917 字符；worker 追加段 9,883 字符；执行类合并段 5,132 字符；goals 追加段 797 字符）。
 
 | 项 | 结果 | 复核方式 |
 | --- | --- | --- |
 | 技能数 / name 一致 | 24 个技能，`name` 与目录一致 24/24（外网 12 / 内网 5 / 通用化 7） | `python -X utf8 scripts/artex_arm.py verify` |
-| listing | 3,566 / 8,000（44%） | 同上 |
-| 激活条件 | 24/24 技能正文含「激活条件」 | `grep -rl '激活条件' skills --include=SKILL.md \| wc -l` → `24` |
+| listing | 3,555 / 8,000（44%） | 同上 |
+| 激活条件 | 24/24 技能正文含「激活条件」（verify 已内置检查） | `verify` 输出 |
 | 可见性 | 128 条 agent×skill 行：worker 27 / auto 27 / pentest 27 / mainagent 23 / retester 20 / planner 3 / reporter 1 | `db/apply.sql` 的 `agent_skill_visibility` |
 | 提示词覆盖 | 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 | `db/apply.sql` |
-| 任务模板 | 5 套，每套 1 个占位符（仅在目标字段）；描述 1,446–2,147 字符，0 域名样式 token，以【附件】行结尾 | `db/task-templates.sql` + `verify` 模板检查 |
+| 任务模板 | 5 套，每套 1 个占位符（仅在目标字段）；描述 1,480–2,181 字符，0 域名样式 token，以【附件】行结尾 | `db/task-templates.sql` + `verify` 模板检查 |
 | 附件规则 | planner「附件优先」/ worker「附件读取」/ 5 个执行类 agent 合并段含【上传文件（绝对路径）】 | `db/apply.sql` 的 `VERIFY_SQL` |
-| `db/apply.sql` md5 | `b4f4078e959fac7beb78bdd0c335676e` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
-| `db/task-templates.sql` md5 | `e294fe9ec0cddb8de8a64b7adc971cd0` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
+| `db/apply.sql` md5 | `84b2f47eaf0b2240f889eb47bfa4c430` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
+| `db/task-templates.sql` md5 | `0031d010fa901cc4a0bfe620151bb314` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
 | `skills/social/social-recon/SKILL.md` | 5,005 字符 | `verify` 输出 |
-| 技能正文字符（本轮变更） | win-exec 9,600 / account-register 4,211 / external-surface 5,202 / social-eng 5,339（正文 2.5–9.6 KB） | `verify` 输出 |
+| 技能正文字符（本轮变更） | win-exec 9,213 / proof-first 3,393 / cred-hunt 3,999 / external-surface 4,859 / upload-hunt 3,853 / internal-recon 4,539 / account-register 4,211 / social-eng 5,339（正文 2.5–9.2 KB） | `verify` 输出 |
 | 品牌资产 | 8 个原版资产与 `artex-redteam` 源 md5 逐一相同；旧 AI 质感图标已删除，旧资产命名全仓库 0 引用 | `md5sum assets/*`、`grep` 旧名 |
-| 架构图生成器 | 连续运行两次，SVG / PNG md5 相同：SVG `6c8b9b8d371f2a3a7db0ca6988bb504b`、PNG `b3b83a505409529bf80414bd2cd37c88` | `python scripts/gen_brand_assets.py` 后 `md5sum assets/artex-redteam-architecture.*` |
+| 架构图生成器 | 连续运行两次，SVG / PNG md5 相同：SVG `1786a9e263978491656bd24328d83548`、PNG `7d62a43c13ef1c0309fb09229e972cc1` | `python scripts/gen_brand_assets.py` 后 `md5sum assets/artex-redteam-architecture.*` |
 | 协议 | `LICENSE` 为 GNU AGPL-3.0 官方全文（34,523 字节，md5 `eb1e647870add0502f8f010b19de32af`） | `md5sum LICENSE` |
 
 **本机靶场对比结论**：本机（Windows + 本地 PostgreSQL + 本机搭建靶场）实测原版 ARTEX 裸机默认只有 1 个可见技能，需手工补技能可见性 / 模板 / 浏览器 MCP / 提示词规则；加装本武装后开箱即用，覆盖从单一 `api-recon` 扩到外网 + 内网 + 通用化，触发、加载、补链与交付链路完整，差异明显，武装版整体优于原版裸机本体（详见 [与原版 ARTEX 的对比（实测）](#与原版-artex-的对比实测)）。

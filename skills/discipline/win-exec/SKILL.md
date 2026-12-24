@@ -1,6 +1,6 @@
 ---
 name: win-exec
-description: Windows 执行层：把 Linux 命令映射到 PowerShell / Git Bash / Python，处理引号、UTF-8 编码、路径与常见报错。任何 shell 命令在 Windows 上执行前先读本技能，避免 At line:1 char / 字符串未闭合 / 找不到文件 / 中文乱码这类踩雷。
+description: Windows 执行层：把 Linux 命令映射到 PowerShell / Python，处理引号、UTF-8 编码、路径与常见报错。任何 shell 命令在 Windows 上执行前先读本技能，避免 At line:1 char / 字符串未闭合 / 找不到文件 / 中文乱码这类踩雷。
 ---
 
 # Windows 执行层（先落文件，再语法检查，最后执行）
@@ -11,7 +11,7 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 ## 激活条件（黑盒信号 → 立即加载，不等阶段推进）
 
 - 在 Windows 上执行任何 shell 命令之前（Bash 工具外层即 PowerShell）。
-- 需要把 Linux 命令映射到 PowerShell / Git Bash / Python，或遇到引号、UTF-8、路径、`At line:1 char`、找不到文件、中文乱码、`&&` 报错、`ParserError`。
+- 需要把 Linux 命令映射到 PowerShell / Python，或遇到引号、UTF-8、路径、`At line:1 char`、找不到文件、中文乱码、`&&` 报错、`ParserError`。
 - 复杂命令（多行 / 管道 / 引号嵌套 / 循环 / JSON 解析 / HTTP 请求体 / 编码转换）。
 
 ## 硬规则（先做再跑）
@@ -24,7 +24,7 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 6. **禁止长内联 `python -X utf8 -c` / `python -c "..."`**（引号地狱）→ 超过一行 / 含引号嵌套 → 写 `.py` 文件；`python -c` 只用于无引号嵌套的一行。**禁止 heredoc（`<<`）**（PowerShell 不支持，用 Write 成 `.py` / `.ps1` 或 PowerShell here-string `@'...'@`）。**禁止 `>` 写文本**（用 `Out-File -Encoding utf8` 或 Python 写文件）。
 7. **`curl` → `curl.exe`**；请求体写文件用 `--data-binary @body.json`（JSON 用 Python `json.dump` 生成，不要手拼引号）；输出用 `-o out.json -w "%{http_code}"` 而不是 `>`；`grep` / `sed` / `awk` / `head` / `tail` → `Select-String` / `Get-Content` 或 Python。
 8. **执行方式**：`python -X utf8 C:\path\script.py`；`powershell -NoProfile -ExecutionPolicy Bypass -File C:\path\script.ps1`。
-9. **大输出落盘再读**：`... | Out-File -Encoding utf8 out.txt` 或 Python 写文件，再 `Get-Content -Encoding utf8 -TotalCount 100` / `Select-String`。
+9. **大输出落盘再读**：`... *> out.txt` 或 `... | Out-File -Encoding utf8 out.txt`（或 Python 写文件），再 `Get-Content -Encoding utf8 -TotalCount 100` / `Select-String`。
 10. **每条命令前写一行预期输出**；报错先归类（语法 / 编码 / 路径 / 引号 / 权限 / 网络），不要原样重试。
 
 ## 1. 选 shell（按优先级）
@@ -32,11 +32,11 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 | 场景 | 用什么 | 说明 |
 | --- | --- | --- |
 | 单条命令、Windows 原生工具 | PowerShell 5.1+ | 默认；先 `Get-Command` 确认工具存在 |
-| 需要 POSIX 管道 / `grep` / `sed` / `awk` | Git Bash（`bash -lc`） | 仅当工具确实存在；路径用 `/c/...` |
+| 需要 POSIX 工具（`grep` / `sed` / `awk`） | PowerShell 等价（`Select-String` / `Get-Content`）或 Python | 不要套 `bash.exe` / `git-bash.exe`，不要写 `/c/...` 路径 |
 | 多行、引号复杂、要跨平台 | Python（`python -X utf8`） | 最稳；先 `Write` 成 `.py` 再跑，先 `py_compile` |
 | 需要 WSL | `wsl -e bash -lc` | 仅当 WSL 已装且目标在 WSL 内 |
 
-**不要混写**：PowerShell 里不要用 `&&` / `||` / `;` 串联、`/c/...`、`grep`；Git Bash 里不要用 `Get-ChildItem`。
+**不要混写**：PowerShell 里不要用 `&&` / `||` / `;` 串联、`/c/...`、`grep`；不要套 `bash.exe` / `git-bash.exe` 当外层 shell。
 
 ## 2. 命令映射
 
@@ -76,22 +76,17 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 
 - 传给原生程序（`curl.exe`、`python`）的参数含 `&`、`|`、`;` 时，用单引号包住，或 `--%` 停止解析。
 - 不要把多行 here-string 塞进一条 `bash -c`；先 `Write` 成 `.ps1` / `.py` 再执行。
-- **heredoc（`<<`）禁止**：PowerShell 不支持 `cat > file << 'EOF'`；多行内容用 Write 工具落 `.py` / `.ps1`，或 PowerShell here-string `@'...'@`。
 
 ## 4. 编码（中文 / UTF-8）
 
-- **每次 Bash 都是新的 PowerShell 进程**：编码设置不跨调用；需要中文输出时在命令内联 `chcp 65001 | Out-Null; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8;`，或直接走 `.py` / 本技能目录 `run.py run -- '...'`
-- Python：`$env:PYTHONIOENCODING='utf-8'; $env:PYTHONUTF8='1'; python -X utf8 script.py`
-- 写文件：`Out-File -Encoding utf8`（不要用 `>`，默认 UTF-16）；Python 写 `encoding='utf-8'`，读 PowerShell 写的文件用 `encoding='utf-8-sig'`
-- 读文件：`Get-Content -Encoding utf8`
-- 大输出落盘：`... *> out.txt` 后用 `Get-Content -Encoding utf8` 读，或 `... | Out-File -Encoding utf8 out.txt`
+完整规则见上方硬规则第 3 条（每次 Bash 新进程内联 `chcp 65001` + `OutputEncoding`，或走 `.py` / `run.py`；`python -X utf8`，PowerShell 里 `$env:PYTHONIOENCODING='utf-8'; $env:PYTHONUTF8='1'`；写文件 `Out-File -Encoding utf8`，禁 `>`；读 `Get-Content -Encoding utf8`；大输出 `*> out.txt` 或 `| Out-File -Encoding utf8` 后读）。
 
 ## 5. 路径
 
 - 用 `C:\Users\...`；`Set-Location` 前先 `Test-Path`。
 - 不要 `Set-Location` 到不存在的目录（会报 `does not exist`）。
 - 路径含空格用引号；`Join-Path` 拼接。
-- 不要写 `/c/...`（那是 Git Bash 的路径）。
+- 不要写 `/c/...`（POSIX 路径，PowerShell 不认）。
 
 ## 6. 常见报错 → 修复
 
@@ -121,7 +116,6 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 
 ```powershell
 python -X utf8 <技能目录>\run.py run -- "Get-ChildItem C:\path"          # 默认 powershell
-python -X utf8 <技能目录>\run.py run --shell bash -- "rg -n foo ."
 python -X utf8 <技能目录>\run.py map "grep -r foo ."
 python -X utf8 <技能目录>\run.py check rg curl.exe python
 ```

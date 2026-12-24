@@ -47,10 +47,12 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 输出会列出每个技能的描述长度、正文字符、`mcps` 声明，以及：
 
 - `name` 与目录名是否一致（不一致会在 ARTEX 里静默失效）
-- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 44%）
+- 24/24 技能正文含「激活条件」；social-eng 人工授权门槛完整（`仅人工授权批准后执行` + `默认视为未批准`）；`scripts/win_exec.py` 与 `skills/discipline/win-exec/run.py` md5 一致
+- 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 44%，listing 3,555 / 8,000）
+- 模板检查：5 套描述无 `{{` / 无 `169.254.169.254` / 无域名样式 token / 以「满血攻击运行：」开头 / 含【附件】/ 含「不阻塞探测派单」；5 套目标各 1 个 `{{目标URL}}`、前缀正确、含「不算达成」口径
 - 目标目录已安装 / 未安装清单
 
-`db/apply.sql` 末尾的 `VERIFY_SQL` 会在应用时硬断言：7 个 agent（planner / worker / auto / pentest / mainagent / retester / reporter）当前提示词含技能/MCP 契约词（`Skill({` / `Available` / `Read` / `/skills/` / `SearchExtraTools` / `ExecuteExtraTool` / `available-deferred-tools` / `激活条件` / `按需加载` / `不等` / `兜底` / `降级` / `not unlocked` / `unknown skill` / `params` / `arguments` / `仅人工授权批准后执行` / `account-register` / `技能提示：` / `win-exec` / `py_compile`）、goals 与 5 个执行类 agent 的 PowerShell/合并段存在、提示词无写死运营上限、social-eng 门槛保留、`playwright-cli` 无启用可见性行、worker/执行类 agent 可见性覆盖（含 `account-register` 对 5 个执行类 agent 可见）、`tools.powershell` 描述含 Windows 执行硬规则、patchright-cli MCP 注册且直接绑定。任何一项失败都会让 `db/apply.sql` 事务回滚并报错。
+`db/apply.sql` 末尾的 `VERIFY_SQL` 会在应用时硬断言：7 个 agent（planner / worker / auto / pentest / mainagent / retester / reporter）当前提示词含技能/MCP 契约词（`Skill({` / `Available` / `Read` / `/skills/` / `SearchExtraTools` / `ExecuteExtraTool` / `available-deferred-tools` / `激活条件` / `按需加载` / `不等` / `兜底` / `降级` / `not unlocked` / `unknown skill` / `params` / `arguments` / `仅人工授权批准后执行` / `account-register` / `技能提示：` / `win-exec` / `py_compile`）、goals 与 5 个执行类 agent 的 PowerShell/合并段存在、提示词无写死运营上限、social-eng 门槛保留、`playwright-cli` 无启用可见性行、worker/执行类 agent 可见性覆盖（含 `account-register` 对 5 个执行类 agent 可见）、`tools.powershell` 描述含 Windows 执行硬规则、patchright-cli MCP 注册且直接绑定、planner 第四档/定档/矩阵即触发器新措辞（`不是放弃档` / `面已穷尽 + 证据` / `不空耗在同一挑战上` / `定档只约束第一条 fact 的顺序` / `矩阵即触发器` / `信号命中即派`）且旧削弱措辞为 0（`允许直接收尾` / `只做低成本探测` / `不硬刚` / `禁止全量枚举` / `是合格结论` / `定档完成前`）、worker 含 `分类 intent 只落分类 fact` 且 `定档完成后` 为 0。任何一项失败都会让 `db/apply.sql` 事务回滚并报错。
 
 再启动一次 ARTEX，日志里应出现 `[mcp] patchright-cli 发现 N 个工具并已缓存`（`db/apply.sql` 已清空其 `mcp_tools_cache`，启动自动发现会重新缓存）。可用下面的 SQL 核对 MCP 注册与直接绑定：
 
@@ -119,7 +121,7 @@ ARTEX 新建任务表单里，**选择项决定「怎么打、带什么上下文
 | 卡网 / 号池 · 满血标准 | 卡网 / 号池 | 卡密售卖、供应商聚合、分销分站 |
 | 网络安全渗透通用 · 满血标准 | 网络安全渗透通用 | 单站 Web / API、多租户 SaaS、管理面与边界设备、内网可达 |
 
-五套模板的 `description` 不含占位符、无开头声明段（直接以「满血攻击运行：」开头）、不含任何域名样式 token、以【附件】行结尾，`goal` 都以「目标对象 {{目标URL}}：」开头且只含 1 个 `{{目标URL}}`；选模板后只需在「目标」字段把 `{{目标URL}}` 改成真实地址 / 域名，占位符没改完不要提交。**替换时只替换占位符本身，不要保留花括号**（如写成 `{https://...}` 会让目标解析异常）。描述长度：AI 2,147 / VPN 1,498 / 手机号·邮箱接码 1,503 / 卡网·号池 1,446 / 通用 2,067 字符（原 4,299–5,000；通用规则细节已归 planner / worker 提示词与技能正文）。
+五套模板的 `description` 不含占位符、无开头声明段（直接以「满血攻击运行：」开头）、不含任何域名样式 token、以【附件】行结尾，`goal` 都以「目标对象 {{目标URL}}：」开头且只含 1 个 `{{目标URL}}`；选模板后只需在「目标」字段把 `{{目标URL}}` 改成真实地址 / 域名，占位符没改完不要提交。**替换时只替换占位符本身，不要保留花括号**（如写成 `{https://...}` 会让目标解析异常）。描述长度：AI 2,181 / VPN 1,532 / 手机号·邮箱接码 1,537 / 卡网·号池 1,480 / 通用 2,101 字符（原 4,299–5,000；通用规则细节已归 planner / worker 提示词与技能正文）。
 
 ### 模板描述与种子（种子安全）
 

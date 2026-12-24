@@ -64,11 +64,7 @@ description: 文件上传、路径穿越、文件包含（LFI/RFI）与任意文
 - **下载**：`Content-Disposition` 文件名注入（CRLF）、`X-Sendfile`/`X-Accel-Redirect` 头注入、范围请求读任意文件。
 - **符号链接/压缩包**：ZIP 解压穿越（`../` 条目）、symlink 指向敏感文件；可读写验证。
 
-## 5. 上传型序列化文件入口
-
-上传点接受 `.phar`、`.pickle`、`.ser`、`.zip`、`.xml` 等格式时，本技能只负责发现入口与上传绕过；反序列化指纹、gadget 与触发验证归 `rce-hunt`；XML 外部实体（XXE）归 `inject-hunt`。
-
-## 5.5 文件包含（LFI / RFI）
+## 5. 文件包含（LFI / RFI）
 
 - **入口**：`file`、`page`、`include`、`template`、`lang`、`path`、`view`、`download` 等参数，下载/预览/语言包/日志查看/模板渲染功能。
 - **LFI**：`../../../../etc/passwd`、绝对路径、`..%2f`、双写 `....//`、Windows `..\..\windows\win.ini`；PHP 封装 `php://filter/convert.base64-encode/resource=index.php` 读源码、`php://input`、`data://`、`zip://`、`phar://`。

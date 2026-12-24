@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -51,6 +52,7 @@ def discover() -> list[dict]:
             "description": meta.get("description", "") or "",
             "chars": len(raw),
             "mcps": meta.get("mcps") or meta.get("mcp"),
+            "has_activation": "激活条件" in raw,
         })
     return out
 
@@ -62,8 +64,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
     for s in skills:
         ok = s["name"] == s["dir"]
         bad += 0 if ok else 1
+        act = s["has_activation"]
+        bad += 0 if act else 1
         print(f"{s['category']:<14}{s['dir']:<16}{len(s['description']):<6}{s['chars']:<7}{s['mcps'] or '-'}"
-              + ("" if ok else "  <- name 与目录名不一致"))
+              + ("" if ok else "  <- name 与目录名不一致")
+              + ("" if act else "  <- 缺「激活条件」"))
         if len(s["description"]) > MAX_DESC:
             bad += 1
             print(f"    description 超过 {MAX_DESC} 字符")
@@ -75,6 +80,30 @@ def cmd_verify(args: argparse.Namespace) -> int:
     if used > MAX_LISTING:
         bad += 1
         print("listing 超出预算：部分技能会退化成只有名字")
+
+    se = next((s for s in skills if s["dir"] == "social-eng"), None)
+    if se is None:
+        bad += 1
+        print("缺少 social-eng 技能")
+    else:
+        se_raw = (se["path"] / "SKILL.md").read_text(encoding="utf-8")
+        if "仅人工授权批准后执行" not in se_raw or "默认视为未批准" not in se_raw:
+            bad += 1
+            print("social-eng 人工授权门槛不完整（缺「仅人工授权批准后执行」或「默认视为未批准」）")
+
+    win_exec = ROOT / "scripts" / "win_exec.py"
+    run_py = ROOT / "skills" / "discipline" / "win-exec" / "run.py"
+    if win_exec.is_file() and run_py.is_file():
+        h1 = hashlib.md5(win_exec.read_bytes()).hexdigest()
+        h2 = hashlib.md5(run_py.read_bytes()).hexdigest()
+        if h1 != h2:
+            bad += 1
+            print(f"win_exec.py 与 win-exec/run.py 不一致：{h1} != {h2}")
+        else:
+            print(f"win_exec.py == win-exec/run.py md5 {h1}")
+    else:
+        bad += 1
+        print("缺少 scripts/win_exec.py 或 skills/discipline/win-exec/run.py")
 
     tpl_sql = ROOT / "db" / "task-templates.sql"
     if tpl_sql.is_file():
@@ -101,6 +130,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 problems.append("未以「满血攻击运行：」开头")
             if "【附件】" not in d:
                 problems.append("缺【附件】")
+            if "不阻塞探测派单" not in d:
+                problems.append("缺「不阻塞探测派单」")
             if problems:
                 tpl_bad += 1
                 print(f"模板描述 #{i} 不通过：" + "；".join(problems))
@@ -110,6 +141,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 problems.append(f"{{{{目标URL}}}} 数量为 {g.count('{{目标URL}}')}（应为 1）")
             if not g.startswith("【目标 · 验收口径】目标对象 {{目标URL}}："):
                 problems.append("未以「【目标 · 验收口径】目标对象 {{目标URL}}：」开头")
+            if "不算达成" not in g:
+                problems.append("缺「不算达成」口径")
             if problems:
                 tpl_bad += 1
                 print(f"模板目标 #{i} 不通过：" + "；".join(problems))

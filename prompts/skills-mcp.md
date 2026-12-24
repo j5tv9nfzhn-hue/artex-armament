@@ -49,7 +49,7 @@
 - 复杂命令先 Write 成 `.py`（首选）/ `.ps1` 再执行；写后先语法检查（`python -m py_compile` / PowerShell Parser）；one-liner vs script 判据：含引号嵌套 / 分号 / 多行 / `-c` / 多步 → 落 `.py`。
 - **每次 Bash 都是新的 PowerShell 进程**——编码设置不跨调用；需要中文输出时在命令内联 `chcp 65001 | Out-Null; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8;`，或走 `.py`（`python -X utf8` + `sys.stdout.reconfigure(encoding='utf-8')`）/ `run.py run -- '...'`。
 - UTF-8：`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本（UTF-16LE）、`.ps1` 含中文带 BOM。
-- 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）；禁 `>` 写文本。
+- 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）

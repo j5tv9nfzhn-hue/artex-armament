@@ -31,7 +31,7 @@ description: 内网侦察与横向移动清单：拿到内网可达点或 [槽�
 | ICMP | `ping`、`Test-Connection`、`nmap -sn`（若已装） | 存活，但可能被禁 |
 | TCP 探测 | `Test-NetConnection host -Port 445`、Python socket 并发脚本落 `.py` | 端口存活即主机存活 |
 | NetBIOS | `nbtstat -A <ip>` | 主机名、域/工作组 |
-| mDNS/LLMNR | 监听/响应记录（Responder 思路只做观测） | 主机名与广播线索 |
+| mDNS/LLMNR/NBT-NS | 监听/响应记录 + LLMNR/NBT-NS 投毒捕获 NetNTLMv2（Responder 思路；中继/破解按 `ad-attack` / `cred-hunt`） | 主机名、广播线索、凭据槽位 |
 
 Windows 没有 nmap/masscan 时用 PowerShell `Test-NetConnection` 或 Python 并发脚本（`python -X utf8`，先探测 `Get-Command nmap`）；大网段先按 /24 与网关/常见地址段推进，确认一片再扩一片。发现结果写 `[槽位:network]`。
 

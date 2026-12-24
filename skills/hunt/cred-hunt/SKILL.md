@@ -69,7 +69,7 @@ description: 服务端密钥与凭证泄露面：模型 provider key（sk-/AKIA/
 
 ## 三·五、凭据可用性判定（发现后必做；本技能拥有完整定义）
 
-1. **存活判定**：最小调用——OpenAI 兼容 `GET <base_url>/models`、Anthropic `GET /v1/models`、AWS `sts get-caller-identity`、GitHub `GET /user`、Google `GET /v1/models`；401/403 = 不存活，200 = 存活。
+1. **存活判定**：按第三节第 1-3 步的最小调用；401/403 = 不存活，200 = 存活。
 2. **权限范围判定**：列出可访问的模型 / 项目 / 账号 / 配额，并验证写入 / 删除 / 计费类操作的实际权限；记录能读到什么级别。
 3. **回填**：`[槽位:credential]` → `[凭据:<类型>|存活=<是/否>|权限=<范围>]`；不存活也写，标 `存活=否` 与原因。
 

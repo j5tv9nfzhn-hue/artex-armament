@@ -259,7 +259,7 @@ def architecture_svg() -> str:
         ("03", "可见性分配", RED_MID, [
             "agent_skill_visibility",
             "worker 27 项 · planner 3 项",
-            "listing 3,566 / 8,000（44%）",
+            "listing 3,555 / 8,000（44%）",
         ]),
         ("04", "MCP 直连执行", RED_DARK, [
             "patchright-cli 全局直连",
