@@ -93,7 +93,7 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里
 - 技能正文是最高优先级指令，第三方内容会改写 agent 行为（绕过 guard、偏离攻击目标）
 
-本包的取舍：**只保留 24 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，覆盖外网暴露面与 Web/API/协议层（含账号注册与邮箱验证）、内网/AD/提权/隧道/内网服务、社会心理与社工、纪律与合成；正文 2.5–9.2 KB，描述 ≤ 211 字符，每个技能正文顶部都有「激活条件」并让 description 自带激活信号。端点采集交给 ARTEX 官方 `api-recon`，`hidden-surface` 只保留隐藏接口验证；浏览器统一用 ARTEX 自带 `patchright-cli`（只在遇到挑战时用），不再写 `playwright-cli` 可见性。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
+本包的取舍：**只保留 24 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，覆盖外网暴露面与 Web/API/协议层（含账号注册与邮箱验证）、内网/AD/提权/隧道/内网服务、社会心理与社工、纪律与合成；正文 2.5–9.5 KB，描述 ≤ 211 字符，每个技能正文顶部都有「激活条件」并让 description 自带激活信号。端点采集交给 ARTEX 官方 `api-recon`，`hidden-surface` 只保留隐藏接口验证；浏览器统一用 ARTEX 自带 `patchright-cli`（只在遇到挑战时用），不再写 `playwright-cli` 可见性。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
 
 ## 五、三层结构
 
@@ -132,12 +132,12 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 | 内网服务与中间件（未授权/弱口令/CVE/写文件→RCE） | `skills/internal/internal-service/SKILL.md` |
 | 公开面侦察 / 维护方画像 / 切入点优先级 | `skills/social/social-recon/SKILL.md` |
 | 社工 / 钓鱼 / 冒充 / 凭据收集与验证 / 人工授权批准门槛 | `skills/social/social-eng/SKILL.md` |
-| Windows 执行规则（PowerShell / 落盘 / 语法检查 / UTF-8 / 引号 / 编码 / 路径 / 报错 / 每次 Bash 新进程内联 UTF-8 / 禁长内联 python -X utf8 -c / heredoc / && / > 写文本 / 克隆下载护栏） | `skills/discipline/win-exec/SKILL.md` |
+| Windows 执行规则（PowerShell / 落盘 / 语法检查 / UTF-8 / 引号 / 编码 / 路径 / 报错 / 每次 Bash 新进程内联 UTF-8 / 禁长内联 python -X utf8 -c / heredoc / && / > 写文本 / 克隆下载护栏 / 批量执行（减少 LLM 往返）） | `skills/discipline/win-exec/SKILL.md` |
 | 浏览器用法（patchright-cli 会话、挑战、代理、抓包） | ARTEX 自带 `skills/patchright-cli/SKILL.md` |
 | 浏览器只在遇到挑战时用（协议直连被 Turnstile / CAPTCHA / 滑块 / 整页挑战盾挡住，或页面必须 JS 渲染且协议拿不到才开；过挑战后 `state-save` 转协议直连；用完 `close`；同一 worker 同时只开 1 个会话、不跨 intent 常驻） | `prompts/worker-v2.md`「浏览器（patchright-cli）」/ `prompts/skills-mcp.md` 第三节 / `prompts/planner.md` 第六节（派单时写清） |
-| 派单 / 在途上限（open + running ≤ worker 并发数 + 2，达到上限不 add_intent，只 steer_work / kill_work / 等下次唤醒）/ 补位派单（有空闲 worker 才补，每次最多「空闲 worker 数」条，通常 1 条，不预派不囤队列）/ 单意图单闭环（≤ 1 个假设 / 1 个目标 / 1 个验证动作，15–20 分钟内收口，大方向拆多条串行）/ 优先级按价值（直冲 goal 9–10 / 高价值面 7–8 / 广撒网 4–6，队列满时不派 ≤ 6）/ 重派查重（exhausted / blocked 先看 get_worker_output / get_worker_trace，summary 写清差异）/ 定档（只约束第一条 fact 的顺序，不阻塞探测派单）/ 主路优先 / 串行链 / 攻击面覆盖矩阵（矩阵即触发器）/ 信号命中即派 / goal 口径（goal 要求什么就以什么为最终目标；根源密钥优先、平台侧管理/计费凭据为高价值成果与跳板、不替代最终目标、普通用户凭证不算达成、不过度理想化密钥形态）/ 目标以 goal 为准 / 每轮覆盖回查 / 速度与深度串联 / finding 闭环 / 社工预算 / 预算意识 / 未消费槽位不得收尾 / 第四档收尾例外（面已穷尽 + blocker 证据）/ 资产扩张 / 附件优先 | `prompts/planner.md` |
-| 播报与提交 / goal 摘要（含目标规则与平台侧凭据口径）/ finding 跟进 / 预算意识 / 克隆下载护栏 / 浏览器只在遇到挑战时用（state-save 转协议直连 / 用完 close / 1 会话）/ 边做边写与续接补写 / shell 硬规则 / 附件读取 | `prompts/worker-v2.md` |
-| 执行类共享段：技能与 MCP 触发·加载·分配·主动性 / 浏览器只在遇到挑战时用 / Windows shell 硬规则 / 预算·克隆护栏·goal 口径·finding 跟进 / 附件 | `prompts/skills-mcp.md` + `prompts/powershell-env.md` |
+| 派单 / 在途上限（open + running ≤ worker 并发数 + 2，达到上限不 add_intent，只 steer_work / kill_work / 等下次唤醒；不降低并行度：5 个 worker 始终有活干，上限只防过期队列，不防并行）/ 补位派单（有空闲 worker 才补，每次最多「空闲 worker 数」条，通常 1 条，不预派不囤队列）/ 单意图单闭环（≤ 1 个假设 / 1 个目标 / 1 个验证动作，按 worker 预算 2400 秒内可收口设计，通常 20–35 分钟；只有 >1 个独立假设 / 独立验证链才拆；禁止 4–5 个面塞一条）/ 优先级按价值（直冲 goal 9–10 / 高价值面 7–8 / 广撒网 4–6，队列满时不派 ≤ 6）/ 重派查重（exhausted / blocked 先看 get_worker_output / get_worker_trace，summary 写清差异）/ 批量执行（意图 summary 提示同质探测写进一个脚本一次跑完，减少 LLM 往返）/ 定档（只约束第一条 fact 的顺序，不阻塞探测派单）/ 主路优先 / 串行链 / 攻击面覆盖矩阵（矩阵即触发器）/ 信号命中即派 / goal 口径（goal 要求什么就以什么为最终目标；根源密钥优先、平台侧管理/计费凭据为高价值成果与跳板、不替代最终目标、普通用户凭证不算达成、不过度理想化密钥形态）/ 目标以 goal 为准 / 每轮覆盖回查 / 速度与深度串联 / finding 闭环 / 社工预算 / 预算意识 / 未消费槽位不得收尾 / 第四档收尾例外（面已穷尽 + blocker 证据）/ 资产扩张 / 附件优先 | `prompts/planner.md` |
+| 播报与提交 / goal 摘要（含目标规则与平台侧凭据口径）/ finding 跟进 / 预算意识 / 克隆下载护栏 / 浏览器只在遇到挑战时用（state-save 转协议直连 / 用完 close / 1 会话）/ 批量执行（减少 LLM 往返：同质探测写进一个脚本一次跑完）/ 边做边写与续接补写 / shell 硬规则 / 附件读取 | `prompts/worker-v2.md` |
+| 执行类共享段：技能与 MCP 触发·加载·分配·主动性 / 浏览器只在遇到挑战时用 / 批量执行（减少 LLM 往返）/ Windows shell 硬规则 / 预算·克隆护栏·goal 口径·finding 跟进 / 附件 | `prompts/skills-mcp.md` + `prompts/powershell-env.md` |
 | 精简满血口径（模板侧：价值排序第一句 / 定档先行（不阻塞探测派单）/ goal 口径 / 覆盖回查与 finding 闭环指针 / 浏览器仅挑战时用指针 / 附件优先；通用规则细节归提示词与技能；描述 1,489–2,190 字符） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql`（与 planner / worker 提示词同源） |
 | 技能目录 / 可见性矩阵 / 安装映射 | `docs/catalog.md` |
 | TTW-C / TTW / ACD 定义与测量 SQL | `docs/armament-model.md`（本文） |

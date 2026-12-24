@@ -51,6 +51,7 @@
 - UTF-8：`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本（UTF-16LE）、`.ps1` 含中文带 BOM。
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
+- **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 

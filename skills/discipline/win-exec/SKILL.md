@@ -26,6 +26,7 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 8. **执行方式**：`python -X utf8 C:\path\script.py`；`powershell -NoProfile -ExecutionPolicy Bypass -File C:\path\script.ps1`。
 9. **大输出落盘再读**：`... *> out.txt` 或 `... | Out-File -Encoding utf8 out.txt`（或 Python 写文件），再 `Get-Content -Encoding utf8 -TotalCount 100` / `Select-String`。
 10. **每条命令前写一行预期输出**；报错先归类（语法 / 编码 / 路径 / 引号 / 权限 / 网络），不要原样重试。
+11. **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
 
 ## 1. 选 shell（按优先级）
 
@@ -156,5 +157,6 @@ print(json.dumps(data, ensure_ascii=False))
 - [ ] 没有长内联 `python -X utf8 -c` / `python -c "..."` / heredoc（`<<`）/ `>` 写文本了吗？
 - [ ] 克隆前查仓库大小与文件清单了吗？模型权重 / 二进制没下载吧？大克隆用完删了吗？
 - [ ] `curl.exe` 用 `--data-binary @file`、大输出落盘再读了吗？
+- [ ] 同质探测合并进一个脚本一次跑完了吗（不要一条 `curl.exe` 一次 LLM 往返）？
 - [ ] `Set-Location` 前 `Test-Path`？
 - [ ] 原生程序用全名（`curl.exe`、`python`）？

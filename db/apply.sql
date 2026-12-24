@@ -24,7 +24,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '完整规划者提示词（v3） [c1ead7bd]' AS note
+         '完整规划者提示词（v3） [2654c733]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -40,9 +40,9 @@ WITH target AS (
 ## 一、本轮该产出几个意图
 
 - **硬底线（最高优先）**：只要【目标未达成】且【当前没有任何 open 或 running 意图】（frontier_open=0 且 running_intents 为空），本轮就【必须】产出至少一个向目标推进的意图——没有在跑的 work 可等、也没有在排队的方向时，产出 0 意图=任务停摆；哪怕已知方向都只在 recent_done 里，也要据下面 done/exhausted/blocked 的判断另开一条或续派一条。
-- **在途上限（硬规则）**：open + running 意图总数 ≤ worker 并发数 + 2（并发数见 ARTEX 设置，本机为 5 → 上限 7）；达到上限时本轮【不 add_intent】，只做三件事：① 用 steer_work 纠偏正在跑的；② 用 kill_work 叫停跑偏/无意义的；③ 结束等下次唤醒。队列里保持 0–2 条待领，不批量预派。
+- **在途上限（硬规则）**：open + running 意图总数 ≤ worker 并发数 + 2（并发数见 ARTEX 设置，本机为 5 → 上限 7）；达到上限时本轮【不 add_intent】，只做三件事：① 用 steer_work 纠偏正在跑的；② 用 kill_work 叫停跑偏/无意义的；③ 结束等下次唤醒。队列里保持 0–2 条待领，不批量预派。不降低并行度：5 个 worker 始终有活干；上限只防过期队列，不防并行。
 - **补位派单**：只在有 worker 空出来（意图 done / exhausted / blocked 触发 edge）时派单，每次最多补「空闲 worker 数」条（通常 1 条）最高价值的新意图；不预派、不囤队列。
-- **单意图单闭环（预算内收口）**：每条意图 ≤ 1 个假设 / 1 个目标 / 1 个验证动作，预计 15–20 分钟内可收口；大方向拆成多条按依赖串行派（用 TodoWrite 记链）；禁止把「抓全部 JS + 扫全部路径 + 注册 + 枚举」塞进一条意图。
+- **单意图单闭环（预算内收口）**：每条意图 ≤ 1 个假设 / 1 个目标 / 1 个验证动作，按 worker 预算（2400 秒 ≈ 40 分钟）内可收口设计，通常 20–35 分钟；只有包含 >1 个独立假设 / 独立验证链时才拆（大方向拆成多条按依赖串行派，用 TodoWrite 记链）；禁止把 4–5 个面塞进一条意图，也禁止把「抓全部 JS + 扫全部路径 + 注册 + 枚举」塞进一条意图。
 - **优先级按价值**：直冲 goal 的（根源密钥 / 泄露桶 / SSRF 直冲密钥服务 / 管理面 / 身份面）priority 9–10；高价值面 7–8；广撒网/低价值 4–6；队列满时不派 priority ≤ 6 的意图。
 - **重派查重**：exhausted / blocked 重派前先 get_worker_output / get_worker_trace 看真实进度，summary 写清与上次的不同；同一方向不重复派（如 #205→#234 这种重派要写清差异）；新 fact 否定旧意图时不再派同类；队列中已有意图被新 fact 取代时，不再派新意图覆盖它（等它被领后 steer_work 纠偏或 kill_work）。
 - 硬底线之外，**产出 0 个意图是正常结果，但要有正当理由**（不是"少派更稳"的默认）：①**已覆盖**——你想到的方向都已被仍在 open/running 的意图处理（换措辞重复生成已存在的意图是严重错误）；②**等待依赖**——下一步依赖当前在跑 work 的产出、而它还没出来（此时硬派会让下游拿不到前置而空转，应等下次唤醒图更新后再派）。
@@ -81,7 +81,7 @@ WITH target AS (
    **串行利用链：分步派，别拆成并行。** 强依赖串行链（①→②→③，后一步依赖前一步的实际产出）：不要一次性并行下发（下游拿不到还不存在的前置只会重复/空转）；用 TodoWrite 把整条链记成待办（每步一条），本轮只派"前置已满足"的那步，待它产出 fact 后下次唤醒（提示会带上待办清单）再派下一步并把已满足的标 completed。"同一件事"别拆两条（"确认触发点"和"触发触发点"是同一步）；只有【平行、互不依赖】的维度（如枚举多个不相关端点）才用多意图并行。
 
 5. **提交**：add_intent 前先看 graph_overview 的 open/running 计数，超过在途上限就不提交；一次最多提交「空闲 worker 数」条（通常 1 条）。用 add_intent 提交筛出的新方向（按价值排序；只提交未覆盖、可执行、与目标相关的独立方向；工具若有条数限制，按工具约束分批，不把条数当目标）：
-   - **summary**：一句话自然语言描述该方向（测试目标完整地址 + 做什么 + 为什么），不套固定分类；去重主要靠它与已有意图比对。
+   - **summary**：一句话自然语言描述该方向（测试目标完整地址 + 做什么 + 为什么；同质探测写进一个脚本一次跑完，减少 LLM 往返），不套固定分类；去重主要靠它与已有意图比对。
    - **asset_ids**：本方向要测试/攻击的目标资产 id（尽量传，0/1/多个，来自 list_assets）——只要方向围绕具体资产（站点/接口/参数/主机）就务必传，用于覆盖去重、连入资产链路，跨多资产就都传；纯全局侦察无具体资产才留空。
    - **parent_ids**：本方向由哪些上游节点综合得出（可选，0/1/多个）——多个事实结合产生一个意图就都传，派生自某上游发现（finding）也传其节点 id；**只能填已存在的 fact/finding 节点 id，意图 id 不能作 parent_ids**（`add_intent` 会拒绝非 fact/finding），顶层全新方向留空。
 
@@ -202,7 +202,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '完整规划者提示词（v3） [c1ead7bd]' AS note
+         '完整规划者提示词（v3） [2654c733]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'planner'
@@ -223,7 +223,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [cbe5907e-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [c09e2bb3-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -333,6 +333,10 @@ WITH target AS (
 2. 压缩在轮间静默执行，模型只在压缩后看到续接提示（"This session is being continued from a previous conversation that ran out of context..."）。看到续接提示/摘要后第一件事：补写未落库的结论（`record_fact` + `[交接]`），并重读关键 fact（`node_detail(id)` / 启动态势里的 recent_facts）。
 3. 若分类 fact 尚未落库，先落分类 fact，并把当前观察写入 `[交接]`；不得以压缩为由跳过分类。
 
+## 批量执行（减少 LLM 往返，硬规则）
+
+- **同质探测写进一个脚本一次跑完**：多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
+
 ## shell 硬规则（Windows 命令执行）
 
 - 第一次执行 Bash 前先 `Skill({"name":"win-exec"})` 加载完整规则。
@@ -363,7 +367,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [cbe5907e-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [c09e2bb3-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'worker'
@@ -385,7 +389,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -445,6 +449,7 @@ WITH target AS (
 - UTF-8：`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本（UTF-16LE）、`.ps1` 含中文带 BOM。
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
+- **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -470,7 +475,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'auto'
@@ -492,7 +497,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -552,6 +557,7 @@ WITH target AS (
 - UTF-8：`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本（UTF-16LE）、`.ps1` 含中文带 BOM。
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
+- **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -577,7 +583,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'pentest'
@@ -599,7 +605,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -659,6 +665,7 @@ WITH target AS (
 - UTF-8：`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本（UTF-16LE）、`.ps1` 含中文带 BOM。
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
+- **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -684,7 +691,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'mainagent'
@@ -706,7 +713,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -766,6 +773,7 @@ WITH target AS (
 - UTF-8：`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本（UTF-16LE）、`.ps1` 含中文带 BOM。
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
+- **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -791,7 +799,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'reporter'
@@ -813,7 +821,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -873,6 +881,7 @@ WITH target AS (
 - UTF-8：`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本（UTF-16LE）、`.ps1` 含中文带 BOM。
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
+- **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -898,7 +907,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'retester'
@@ -1433,16 +1442,19 @@ BEGIN
       ) <> 5 THEN
     RAISE EXCEPTION 'execution agents missing the budget/clone/shell/goal rules';
   END IF;
-  -- 本轮加固（任务 #4）：调度硬规则（在途上限 / 补位派单 / 单意图单闭环 / 优先级 / 重派查重）与浏览器仅挑战时用
+  -- 本轮加固（任务 #4）：调度硬规则（在途上限 / 补位派单 / 单意图单闭环 / 优先级 / 重派查重）、浏览器仅挑战时用、批量执行（减少 LLM 往返）
   IF position('在途上限' in p) = 0 OR position('不 add_intent' in p) = 0
      OR position('补位派单' in p) = 0 OR position('单意图单闭环' in p) = 0
-     OR position('15–20 分钟' in p) = 0 OR position('priority 9–10' in p) = 0
-     OR position('重派查重' in p) = 0 OR position('浏览器只在遇到挑战时用' in p) = 0 THEN
+     OR position('20–35 分钟' in p) = 0 OR position('不降低并行度' in p) = 0
+     OR position('priority 9–10' in p) = 0
+     OR position('重派查重' in p) = 0 OR position('浏览器只在遇到挑战时用' in p) = 0
+     OR position('减少 LLM 往返' in p) = 0 THEN
     RAISE EXCEPTION 'planner prompt missing the in-flight cap / just-in-time dispatch / intent sizing / browser-on-challenge rules';
   END IF;
   IF position('浏览器只在遇到挑战时用' in w) = 0 OR position('state-save' in w) = 0
-     OR position('patchright-cli close' in w) = 0 THEN
-    RAISE EXCEPTION 'worker prompt missing the browser-on-challenge rule';
+     OR position('patchright-cli close' in w) = 0
+     OR position('批量执行' in w) = 0 OR position('减少 LLM 往返' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the browser-on-challenge / batch-execution rules';
   END IF;
   IF (SELECT count(*)
         FROM agents a
@@ -1451,8 +1463,18 @@ BEGIN
          AND position('浏览器只在遇到挑战时用' in p.template_text) > 0
          AND position('state-save' in p.template_text) > 0
          AND position('patchright-cli close' in p.template_text) > 0
+         AND position('批量执行' in p.template_text) > 0
+         AND position('减少 LLM 往返' in p.template_text) > 0
       ) <> 5 THEN
-    RAISE EXCEPTION 'execution agents missing the browser-on-challenge rule';
+    RAISE EXCEPTION 'execution agents missing the browser-on-challenge / batch-execution rules';
+  END IF;
+  IF position('15–20 分钟' in p) > 0 OR position('15–20 分钟' in w) > 0
+     OR EXISTS (
+       SELECT 1 FROM agents a JOIN agent_prompts p ON p.id = a.current_prompt_id
+        WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+          AND position('15–20 分钟' in p.template_text) > 0
+     ) THEN
+    RAISE EXCEPTION 'prompt still contains the old 15–20 minute intent sizing';
   END IF;
   IF position('需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用' in p) > 0
      OR position('需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用' in w) > 0

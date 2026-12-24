@@ -27,11 +27,11 @@
 | social | `social-eng` | 5,339 | 131 | 身份/凭据 | 社工与钓鱼冒充（仅人工授权批准后执行）：钓鱼邮件/短信/IM、pretexting、凭证收集页、OAuth 同意钓鱼、MFA 疲劳/中间人、帮助台/密码重置、供应链/招聘诱饵、水坑/二维码/电话社工；以凭据/会话/权限到手为判据；预算与节奏（单线推进、不挤占技术面、受阻换面、不连续续派同一受阻通道） |
 | discipline | `finding-gate` | 4,459 | 163 | 裁决 | 三问 + PASS/CHAIN-REQUIRED/DOWNGRADE/KILL，C/W 证据分级、控制权证据、报告排序去重 |
 | discipline | `proof-first` | 3,393 | 114 | TTV→TTP | 先命名成功条件、跟完 3xx、终态断言、失败分类、无新信息就换维度 |
-| discipline | `win-exec` | 9,213 | 145 | 执行 | Windows 执行层：复杂命令落 .py/.ps1 + 语法检查、每次 Bash 新 PowerShell 进程（内联 chcp 65001 + OutputEncoding 或走 .py/run.py）、UTF-8/禁 `>`/BOM、禁长内联 python -X utf8 -c / heredoc / && / > 写文本、Linux→PowerShell/Python 命令映射、引号/路径规则、常见报错修复、克隆/下载护栏（先查仓库大小、模型权重不下载、GIT_LFS_SKIP_SMUDGE=1） |
+| discipline | `win-exec` | 9,456 | 145 | 执行 | Windows 执行层：复杂命令落 .py/.ps1 + 语法检查、每次 Bash 新 PowerShell 进程（内联 chcp 65001 + OutputEncoding 或走 .py/run.py）、UTF-8/禁 `>`/BOM、禁长内联 python -X utf8 -c / heredoc / && / > 写文本、Linux→PowerShell/Python 命令映射、引号/路径规则、常见报错修复、克隆/下载护栏（先查仓库大小、模型权重不下载、GIT_LFS_SKIP_SMUDGE=1）、批量执行（减少 LLM 往返：同质探测写进一个脚本一次跑完） |
 | synthesis | `chain-synth` | 5,071 | 140 | ACD | 槽位模型（含 exec）、缺口意图、交接段、假设/面优先级/收敛信号、深度判据、攻击升级阶梯、攻击路径输出 |
 | synthesis | `weaponize` | 4,087 | 98 | TTP | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复；交付形态 |
 
-正文 2.5–9.2 KB，描述 96–211 字符（上限 500）。**24 个全部可见时 listing 3,555 / 8,000 字符（44%）**，留 2.2 倍余量（win-exec description 去掉 Git Bash 后 145 字符，listing 3,555）。任务模板描述（`db/task-templates.sql`）为 1,489–2,190 字符且 0 域名样式 token（种子安全），见 [install.md](install.md)「模板描述与种子」。
+正文 2.5–9.5 KB，描述 96–211 字符（上限 500）。**24 个全部可见时 listing 3,555 / 8,000 字符（44%）**，留 2.2 倍余量（win-exec description 去掉 Git Bash 后 145 字符，listing 3,555）。任务模板描述（`db/task-templates.sql`）为 1,489–2,190 字符且 0 域名样式 token（种子安全），见 [install.md](install.md)「模板描述与种子」。
 
 **分组说明**：`hunt` 是清单层（试什么）——Web/API 清单（idor / hidden-surface / auth / logic / account-register / cred / rce / ssrf / upload / inject）+ 外网暴露面测绘（`external-surface`：子域、端口、TLS、指纹、接管、云存储/源码泄露、边界设备、版本 CVE 线索、邮件安全）+ Web 协议与流程层专项（`web-protocol`：请求走私、缓存投毒/欺骗、Host 头、CORS、WebSocket、HTTP/2 降级、OAuth/OIDC/SAML）；`internal` 是内网层（拿到内网可达点后）——内网侦察与横向（`internal-recon`）、AD 域渗透（`ad-attack`）、提权（`privesc`，含容器/K8s/云 IAM）、隧道/代理/端口转发（`tunnel-pivot`）、内网服务与中间件（`internal-service`）；`social` 是社会心理与社工层——`social-recon` 从公开渠道收集网站背景、动向、人员与供应链线索，按维护方画像（个人 / 小团队 / 外包 / 大厂 / 黑产团伙）做成本与反思成本换位思考，排出切入点优先级；`social-eng` 在技术面受阻或需要身份/凭据时，用钓鱼 / 冒充 / pretexting / 凭证收集页 / OAuth / MFA / 帮助台 / 供应链 / 招聘诱饵等把人员线索变成凭据或会话；**社工钓鱼类行为仅人工授权批准后执行**（任务描述 / 任务约束 / 人类提示（hint）中明确授权社工钓鱼测试或经 ARTEX 审批确认，默认视为未批准；无批准不派发也不执行相关意图，只在 fact / `[交接]` 记「需要人工授权批准」），`social-recon`（公开面 / 社会心理侦察）不变。所有技能产出按 `chain-synth` 打槽位、按 `finding-gate` 裁决（公开信息与「发了邮件」本身不是 finding）。
 

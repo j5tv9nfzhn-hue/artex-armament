@@ -92,9 +92,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print("social-eng 人工授权门槛不完整（缺「仅人工授权批准后执行」或「默认视为未批准」）")
 
     prompt_checks = [
-        ("prompts/planner.md", ["在途上限", "不 add_intent", "补位派单", "单意图单闭环", "15–20 分钟", "priority 9–10", "重派查重", "浏览器只在遇到挑战时用"]),
-        ("prompts/worker-v2.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close"]),
-        ("prompts/skills-mcp.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close"]),
+        ("prompts/planner.md", ["在途上限", "不 add_intent", "补位派单", "单意图单闭环", "20–35 分钟", "不降低并行度", "priority 9–10", "重派查重", "浏览器只在遇到挑战时用", "减少 LLM 往返"]),
+        ("prompts/worker-v2.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返"]),
+        ("prompts/skills-mcp.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返"]),
+        ("skills/discipline/win-exec/SKILL.md", ["批量执行", "减少 LLM 往返"]),
     ]
     stale_browser = "需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用"
     for rel, needles in prompt_checks:
@@ -108,9 +109,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
         if missing:
             bad += 1
             print(f"{rel} 缺少规则：{'、'.join(missing)}")
-        elif stale_browser in text or "浏览器只用于 JS 渲染细节与人机验证" in text:
+        elif rel.startswith("prompts/") and (stale_browser in text or "浏览器只用于 JS 渲染细节与人机验证" in text or "15–20 分钟" in text):
             bad += 1
-            print(f"{rel} 仍含旧浏览器措辞")
+            print(f"{rel} 仍含旧措辞（宽泛浏览器 / 15–20 分钟）")
         else:
             print(f"{rel} 规则检查通过：{'、'.join(needles)}")
 
