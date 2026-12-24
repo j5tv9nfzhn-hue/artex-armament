@@ -21,12 +21,12 @@
 
 | agent | 内置 v1 | 本包正文 | 合并后 |
 | --- | --- | --- | --- |
-| planner | 4,343 字符（不再使用） | 完整 v3 17,917 字符 | 17,917 字符 |
+| planner | 4,343 字符（不再使用） | 完整 v3 17,899 字符 | 17,899 字符 |
 | worker | 1,155 字符 | 追加段 9,883 字符（含技能/MCP 契约、技能加载检查点、预算意识、克隆护栏、附件读取与 shell 硬规则） | 11,040 字符 |
 | auto / pentest / mainagent / reporter / retester | 各自内置 v1（不变） | 合并追加 5,132 字符（`powershell-env` 797 + `skills-mcp` 4,333） | 内置 v1 + 5,132 字符 |
 | goals | 904 字符（不变） | 追加段 797 字符（仅 `powershell-env`） | 1,703 字符 |
 
-- 源文件：`prompts/planner.md`（完整提示词，17,917 字符正文）、`prompts/worker-v2.md`（worker 追加段，9,883 字符正文）、`prompts/powershell-env.md`（PowerShell 环境段，797 字符正文：goals 与 5 个执行类 agent 共用）、`prompts/skills-mcp.md`（技能/MCP 共享契约段，4,333 字符正文：auto / pentest / mainagent / reporter / retester）
+- 源文件：`prompts/planner.md`（完整提示词，17,899 字符正文）、`prompts/worker-v2.md`（worker 追加段，9,883 字符正文）、`prompts/powershell-env.md`（PowerShell 环境段，797 字符正文：goals 与 5 个执行类 agent 共用）、`prompts/skills-mcp.md`（技能/MCP 共享契约段，4,333 字符正文：auto / pentest / mainagent / reporter / retester）
 - 合并方式：`scripts/gen_apply_sql.py` 的 `prompt_block` 支持 `files` 列表：5 个执行类 agent 的单个提示词条目按顺序拼接 `powershell-env` + `skills-mcp` 正文，写入同一版本；`note` 记录合并摘要 + 各段摘要（`[合并摘要:段1+段2-base md5]`），幂等并保留 base md5 语义（内置 v1 变化时重跑会自动生成新版本）。`goals` 仍是单条目 `powershell-env`。
 - 生成 SQL：`scripts/gen_apply_sql.py` → `db/apply.sql`
 - 播种逻辑：ARTEX 的 `SeedPromptIfEmpty` 只在 `current_prompt_id IS NULL` 时补版本，所以新版本不会被启动覆盖
@@ -142,4 +142,4 @@ agent 统一在 Windows PowerShell 5.1+ 下执行命令，不使用非 PowerShel
   - 技能正文：`win-exec` 去掉 Git Bash 行与「不要混写」矛盾（description 同步去掉 `/ Git Bash`，listing 3,566 → 3,555）、删除与硬规则第 3 条重复的第 4 节编码段、删除与硬规则第 6 条重复的 heredoc 条目；`proof-first` 终态表合并重复的「盲 SSRF / SSRF 云元数据」「文件上传 / 文件上传·反序列化」两行；`cred-hunt` 三·五存活判定去掉重复端点列表；`external-surface` 第 13 节改为指向 `win-exec` 第 9 节 + 要点；`upload-hunt` 删除与激活条件/第 3 节重复的第 5 节（5.5 顺延为 5）。
   - 文档：`docs/armament-model.md` 规则归属表删除重复的模板 CORE 行；`docs/prompt-hardening.md` 版本表修正 worker 合并后 12,081 → 11,040（1,155 + 2 + 9,883）；README 第 47 行「27 条 agent×skill 可见性（128 行）」改为「27 个技能名（128 行）」。
 - **断言与 verify**：`VERIFY_SQL` 新增第四档/定档/矩阵即触发器断言（planner 含 `不是放弃档` / `面已穷尽 + 证据` / `不空耗在同一挑战上` / `定档只约束第一条 fact 的顺序` / `矩阵即触发器` / `信号命中即派`；旧措辞 `允许直接收尾` / `只做低成本探测` / `不硬刚` / `禁止全量枚举` / `是合格结论` / `定档完成前` 必须为 0；worker 含 `分类 intent 只落分类 fact` 且 `定档完成后` 为 0）；`scripts/artex_arm.py verify` 新增 24/24「激活条件」检查、social-eng 人工授权门槛检查、`win_exec.py == win-exec/run.py` md5 检查、模板描述「不阻塞探测派单」与 goal「不算达成」检查。
-- **新数字**：planner 17,917；worker 追加段 9,883（合并 11,040）；skills-mcp 4,333；powershell-env 797；执行类合并 5,132；goals 797（合并 1,703）；模板描述 AI 2,181 / VPN 1,532 / 接码 1,537 / 卡网 1,480 / 通用 2,101；listing 3,555 / 8,000（44%）；技能正文：win-exec 9,213 / proof-first 3,393 / cred-hunt 3,999 / external-surface 4,859 / upload-hunt 3,853 / internal-recon 4,539（其余不变，social-recon 5,005 / social-eng 5,339）；`db/apply.sql` md5 `84b2f47eaf0b2240f889eb47bfa4c430`；`db/task-templates.sql` md5 `0031d010fa901cc4a0bfe620151bb314`。
+- **新数字**：planner 17,899；worker 追加段 9,883（合并 11,040）；skills-mcp 4,333；powershell-env 797；执行类合并 5,132；goals 797（合并 1,703）；模板描述 AI 2,181 / VPN 1,532 / 接码 1,537 / 卡网 1,480 / 通用 2,101；listing 3,555 / 8,000（44%）；技能正文：win-exec 9,213 / proof-first 3,393 / cred-hunt 3,999 / external-surface 4,859 / upload-hunt 3,853 / internal-recon 4,539（其余不变，social-recon 5,005 / social-eng 5,339）；`db/apply.sql` md5 `9df334448476a5addc6a552dc6eb0018`；`db/task-templates.sql` md5 `0031d010fa901cc4a0bfe620151bb314`。

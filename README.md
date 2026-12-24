@@ -237,7 +237,7 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 
 ## 实测数据与验收（可复核）
 
-当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,555 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 17,917 字符；worker 追加段 9,883 字符；执行类合并段 5,132 字符；goals 追加段 797 字符）。
+当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,555 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 17,899 字符；worker 追加段 9,883 字符；执行类合并段 5,132 字符；goals 追加段 797 字符）。
 
 | 项 | 结果 | 复核方式 |
 | --- | --- | --- |
@@ -248,7 +248,7 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 | 提示词覆盖 | 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 | `db/apply.sql` |
 | 任务模板 | 5 套，每套 1 个占位符（仅在目标字段）；描述 1,480–2,181 字符，0 域名样式 token，以【附件】行结尾 | `db/task-templates.sql` + `verify` 模板检查 |
 | 附件规则 | planner「附件优先」/ worker「附件读取」/ 5 个执行类 agent 合并段含【上传文件（绝对路径）】 | `db/apply.sql` 的 `VERIFY_SQL` |
-| `db/apply.sql` md5 | `84b2f47eaf0b2240f889eb47bfa4c430` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
+| `db/apply.sql` md5 | `9df334448476a5addc6a552dc6eb0018` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
 | `db/task-templates.sql` md5 | `0031d010fa901cc4a0bfe620151bb314` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
 | `skills/social/social-recon/SKILL.md` | 5,005 字符 | `verify` 输出 |
 | 技能正文字符（本轮变更） | win-exec 9,213 / proof-first 3,393 / cred-hunt 3,999 / external-surface 4,859 / upload-hunt 3,853 / internal-recon 4,539 / account-register 4,211 / social-eng 5,339（正文 2.5–9.2 KB） | `verify` 输出 |
