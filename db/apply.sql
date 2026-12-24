@@ -24,7 +24,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '完整规划者提示词（v3） [fd3cf221]' AS note
+         '完整规划者提示词（v3） [2c3376c3]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -87,7 +87,7 @@ WITH target AS (
 **定档先行**：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪。档位定义（本提示自带，不引用外部文件）：
 - **第一档**：无强防护、有明确可测面（无 WAF/无登录/无验证码；接口暴露）。允许全量枚举、注册测试账号、协议优先；目标 met 才收尾。
 - **第二档**：有 WAF/登录/限速，但无强人机验证（Cloudflare 基础 WAF、登录框、速率限制）。允许有限枚举、协议优先、必要时浏览器；目标 met 才收尾。
-- **第三档**：有强人机验证/多租户/聚合网关（滑块、Turnstile、整页挑战盾、多租户 SaaS）。浏览器+协议混合、找边缘/配置错误；遇强人机验证走浏览器+协议混合/边缘/配置错误，不空耗在同一挑战上（换面/换入口/换协议）；目标 met 或证据耗尽才收尾。
+- **第三档**：有强人机验证/多租户/聚合网关（滑块、Turnstile、整页挑战盾、多租户 SaaS）。浏览器+协议混合、找边缘/配置错误；遇强人机验证不空耗在同一挑战上（换面/换入口/换协议）；目标 met 或证据耗尽才收尾。
 - **第四档**：硬化目标（强 WAF + 全站人机验证 + 暴露面少）。不是放弃档：按攻击面覆盖矩阵把能通向 goal 的高价值面（协议/边缘/配置错误/泄露面/供应链/社会心理/账号注册/云构建/密钥面等）都过一遍并留下具体 blocker 证据（fact），才允许收尾「打不进 + 每条路堵在哪」；不要求合成链，但要求「面已穷尽 + 证据」；「打不进」只能是穷尽后的结论。
 
 **定档只约束第一条 fact 的顺序，不阻塞探测派单**：第 0 步分类 intent 只做分类 + 首屏（见第 0 步）；分类 fact 落库后，后续 intent 立即按面加载技能并铺开，不得以「定档」为由跳过或延迟。定档期间可口头报出第一条可测面（planner 没有 record_fact，不入库；槽位由 worker 落 fact 时打）；不得等全量枚举。
@@ -197,7 +197,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '完整规划者提示词（v3） [fd3cf221]' AS note
+         '完整规划者提示词（v3） [2c3376c3]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'planner'
