@@ -50,10 +50,10 @@ ARTEX 红队攻击武装（完全体满血攻击性武装）不是“把扫描�
    按 README「攻击性定义」测绘根域、子域、端口、关联资产与攻击面（外网暴露面按 `external-surface`，内网可达后按 `internal-recon`）；允许公开邮箱 / 一次性邮箱注册 A/B 测试账号（注册流程与邮箱选择按 `account-register` 技能）。  
    被动优先：前端 bundle、sourcemap、路由、API 文档、历史流量。  
    主动枚举：子域、端口、服务、TLS/指纹、端点、参数、身份边界。  
-   浏览器面用 `patchright-cli` 真实渲染，协议面用 `curl.exe` / Python 带 `patchright-cli state-save` 导出的登录态复用会话。
+   协议面用 `curl.exe` / Python 带 `patchright-cli state-save` 导出的登录态复用会话；浏览器只在遇到挑战时用（Turnstile / CAPTCHA / 滑块 / 整页挑战盾，或页面必须 JS 渲染且协议拿不到），过挑战后 `state-save` 转协议直连，用完 `close`，同一 worker 同时只开 1 个会话、不跨 intent 常驻。
 
 2. **意图派发（Intent Dispatch）**  
-   planner 把高价值面拆成 intent，按攻击价值与依赖排序。每个 intent 有明确的成功条件、工具预算、停止条件，不允许“再扫一遍看看”。
+   planner 把高价值面拆成 intent，按攻击价值与依赖排序。每个 intent 有明确的成功条件、工具预算、停止条件，不允许“再扫一遍看看”。调度硬规则：在途上限 open + running ≤ worker 并发数 + 2（本机 5 → 7），达到上限不 `add_intent`（只 `steer_work` / `kill_work` / 等下次唤醒）；补位派单（有 worker 空出来才补，每次最多「空闲 worker 数」条，通常 1 条，不预派不囤队列）；单意图单闭环（≤ 1 个假设 / 1 个目标 / 1 个验证动作，15–20 分钟内收口，大方向拆多条串行）；优先级按价值（直冲 goal 9–10 / 高价值面 7–8 / 广撒网 4–6，队列满时不派 ≤ 6）；重派查重（exhausted / blocked 先看 `get_worker_output` / `get_worker_trace`，summary 写清差异）。
 
 3. **利用执行（Exploit）**
    worker / pentest 等执行类 agent 按信号自加载技能：外网暴露面（external-surface）、Web 协议与流程层（web-protocol）、越权（idor-hunt）、认证绕过（auth-bypass）、业务逻辑（business-logic）、账号注册与邮箱验证（account-register）、凭证泄露（cred-hunt）、隐藏接口验证（hidden-surface）、命令执行（rce-hunt）、SSRF/云元数据（ssrf-hunt）、上传与文件包含（upload-hunt）、注入类（inject-hunt，含 XXE）、内网侦察与横向（internal-recon）、域渗透（ad-attack）、提权（privesc）、隧道/代理/端口转发（tunnel-pivot）、内网服务与中间件（internal-service）、社会心理/公开面（social-recon）、社工/钓鱼冒充（social-eng，仅人工授权批准后执行，social-recon 不变）。触发、加载、兜底、MCP 降级与主动性规则见 `prompts/skills-mcp.md` / `prompts/worker-v2.md` / `prompts/planner.md` 与 [prompt-hardening.md](prompt-hardening.md) 第六节。复杂命令先落 `.py` / `.ps1` 并语法检查，UTF-8 / 禁 `>` / `.ps1` BOM / 禁 `&&` / `curl.exe`；每次 Bash 是新 PowerShell 进程（编码设置不跨调用，中文输出命令内联 `chcp 65001` + `OutputEncoding` 或走 `.py` / `run.py`）；禁长内联 `python -X utf8 -c` / heredoc / `>` 写文本；克隆前查仓库大小与文件清单，模型权重 / 二进制不下载不扫描。
@@ -64,7 +64,7 @@ ARTEX 红队攻击武装（完全体满血攻击性武装）不是“把扫描�
 
 5. **重规划（Replan）**  
    planner 读取 recent facts、槽位、交接段与 finding，判断下一步：继续打、换面、补链、收尾。  
-   每轮对照攻击面覆盖矩阵回查未覆盖面（暴露面与泄露 / 隐藏接口与端点采集 / 会话对象 / 产物与文件 / 密钥与凭证 / 计费与配额 / SSRF 与回调 / 身份面 / 协议与流程层 / 注入面 / 执行面 / 上传与文件面 / 云构建面 / 高杀伤面 / 内网与横向 / 社会心理与社工 / 账号注册 / 执行环境 / 克隆与下载；矩阵即触发器，派单信号命中即派）；hint 是输入不是唯一路线，hint 路线受阻时回退技术面；finding 是最高优先级节点，每条 finding 后下一轮必须派推进意图（利用 / 扩大影响 / 反推根源密钥）直到收口；社工路线单线推进、不挤占技术面、同一卡点受阻即换面。  
+   每轮对照攻击面覆盖矩阵回查未覆盖面（暴露面与泄露 / 隐藏接口与端点采集 / 会话对象 / 产物与文件 / 密钥与凭证 / 计费与配额 / SSRF 与回调 / 身份面 / 协议与流程层 / 注入面 / 执行面 / 上传与文件面 / 云构建面 / 高杀伤面 / 内网与横向 / 社会心理与社工 / 账号注册 / 执行环境 / 克隆与下载；矩阵即触发器，派单信号命中即派）；hint 是输入不是唯一路线，hint 路线受阻时回退技术面；finding 是最高优先级节点，每条 finding 后下一轮必须派推进意图（利用 / 扩大影响 / 反推根源密钥）直到收口；社工路线单线推进、不挤占技术面、同一卡点受阻即换面；在途上限内补位派单（open + running ≤ worker 并发数 + 2，达到上限不 add_intent），单意图单闭环、优先级按价值、重派查重。  
    未被消费的 `[槽位:credential|identity|endpoint|data|write|network|exec]` 是继续攻击的弹药，不允许以“覆盖够了”为由提前收尾。
 
 6. **武器化交付（Weaponize）**  
@@ -80,6 +80,8 @@ planner 不亲自扫站，它负责“打哪里、为什么打、什么时候停
 - 维护 goal / intent / fact 攻击图；
 - 读取 recent facts、槽位与交接段，识别高价值面；
 - 按攻击价值排序，而不是按扫描器清单；
+- 调度硬规则：在途上限（open + running ≤ worker 并发数 + 2，达到上限不 `add_intent`，只 `steer_work` / `kill_work` / 等下次唤醒）、补位派单（有空闲 worker 才补，每次最多「空闲 worker 数」条，通常 1 条，不预派不囤队列）、单意图单闭环（≤ 1 个假设 / 1 个目标 / 1 个验证动作，15–20 分钟内收口，大方向拆多条串行）、优先级按价值（直冲 goal 9–10 / 高价值面 7–8 / 广撒网 4–6，队列满时不派 ≤ 6）、重派查重（exhausted / blocked 先看 `get_worker_output` / `get_worker_trace`，summary 写清差异）；
+- 浏览器只在遇到挑战时用，派单时写清「仅挑战时用浏览器；过挑战后 `state-save` 转协议直连；用完 `close`」，不为静态页 / 接口枚举 / JS bundle 下载派浏览器意图；
 - 判断 goal 是否 met，调用 `prove_goal` 前核对未消费槽位；
 - goal 口径按 planner 提示词第五节（唯一验收口径、凭据实测、控制证据、量化核对；goal 要求什么就以什么为最终目标，若 goal 要求根源上游 provider 密钥明文 + 调用地址则为首选 / 最终目标，平台侧管理 / 计费凭据为高价值成果与跳板、不替代最终目标，普通用户侧登录凭证不算达成，不过度理想化密钥形态）；目标以 goal 字段为准，描述里的示例 IP / 域名不是目标；
 - 附件优先：任务描述末尾的【上传文件（绝对路径）】/【用户上传的附件】是用户资料，开局先用 Bash 读附件并把路径与「先 Read 附件」写进第一个意图 summary；模板描述只留精简满血口径 + 本类站点 + 交付 + 附件指针，不含域名样式 token（种子安全），目标只在 goal；
@@ -123,7 +125,7 @@ worker 的目标是“拿到可复现的控制权证据”，不是“把清单�
 
 ## 7. 执行与证据引擎
 
-- **浏览器**：`patchright-cli`（ARTEX 自带）驱动本机真实 Chrome；只在需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节或浏览器专属流程时用，纯 HTTP/API 协议优先；工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools` 确认，再 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`（`params` 对象）；MCP 失败降级 CLI 或写 `[交接]` 换路线。完整用法按该技能。
+- **浏览器**：`patchright-cli`（ARTEX 自带）驱动本机真实 Chrome；**只在遇到挑战时用（硬规则）**——只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）；过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连，用完立即 `patchright-cli close`，不常驻，同一 worker 同时只开 1 个浏览器会话、不跨 intent 常驻，避免内存/CPU 叠满；工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools` 确认，再 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`（`params` 对象）；MCP 失败降级 CLI 或写 `[交接]` 换路线。完整用法按该技能。
 - **协议**：`curl.exe` / Python（requests / httpx / curl_cffi）带 `patchright-cli state-save` 导出的 Cookie/Authorization 直连源站，适合批量 API 复放。
 - **Shell**：Windows PowerShell 5.1+；完整规则按 `win-exec` 技能；复杂命令先落 `.py` / `.ps1` 并语法检查，UTF-8 / 禁 `>` / `.ps1` BOM / 禁 `&&` / `curl.exe`；每次 Bash 是新 PowerShell 进程（编码设置不跨调用，中文输出命令内联 `chcp 65001` + `OutputEncoding` 或走 `.py` / `run.py`）；禁长内联 `python -X utf8 -c` / heredoc / `>` 写文本；克隆前查仓库大小与文件清单，模型权重 / 二进制不下载不扫描，必须克隆用 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`，用完删除。
 - **流量**：XHR / WS / 请求响应留痕；finding 必须绑定 baseline 与 proof 两条流量，或可复现的命令输出。
@@ -165,6 +167,8 @@ worker 的目标是“拿到可复现的控制权证据”，不是“把清单�
 | 证据缺失 | “可能存在”直接报 finding | Finding Gate 三问；baseline + proof |
 | 脚本冲突 | 多 worker 共用一个脚本 / 端口 | 独立脚本、独立临时目录、端口分配 |
 | 提前收尾 | 有未消费槽位却结束 / 第四档未穷尽就收尾 | 未消费槽位不得收尾；第四档须按覆盖矩阵留下 blocker 证据（面已穷尽 + 证据）才可收尾 |
+| 队列积压 / 过期意图 | planner 批量预派，意图排队 1 小时以上、高价值线索排在低优先级后面、重复重派 | 在途上限（open + running ≤ worker 并发数 + 2，达到上限不 add_intent）+ 补位派单 + 单意图单闭环（15–20 分钟）+ 优先级按价值（9–10 / 7–8 / 4–6）+ 重派查重 |
+| 浏览器常驻叠满内存/CPU | 为静态页 / 接口枚举 / JS bundle 下载开浏览器，会话跨 intent 常驻 | 浏览器只在遇到挑战时用（挑战挡住 / 必须 JS 渲染才开）；过挑战后 state-save 转协议直连；用完 close；同一 worker 同时只开 1 个会话、不跨 intent 常驻 |
 | 环境漂移 | 提示词与工具描述的 shell 口径不一致 | 统一 shell 描述；技能与提示词同源 |
 
 ---

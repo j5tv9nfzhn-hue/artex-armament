@@ -23,7 +23,7 @@
 
 ## 三、何时触发 MCP、发现与降级
 
-- **只在需要时用浏览器**（patchright-cli MCP 或 CLI）：需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。
+- **浏览器只在遇到挑战时用（硬规则）**（patchright-cli MCP 或 CLI）：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）。过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连；用完立即 `patchright-cli close`，不常驻；同一 worker 同时只开 1 个浏览器会话，不跨 intent 常驻，避免内存/CPU 叠满。
 - 本角色有 MCP 时（以当前工具列表为准；reporter 无 MCP/浏览器，跳过本节）：工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名` / `select:A,B`）确认，再调用 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`；`params` 必须是对象，禁止 `arguments` 字符串。
 - 报 `not unlocked` → 加载提供该工具的技能；仍不可用按兜底继续。
 - MCP 连接失败/调用报错 → 降级用 CLI：`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等（命令不在 PATH 用绝对路径 `E:\Python\Scripts\patchright-cli.exe`）；仍失败写 `[交接]` 并换路线，不要卡在同一路径重试。

@@ -24,7 +24,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '完整规划者提示词（v3） [2c3376c3]' AS note
+         '完整规划者提示词（v3） [c1ead7bd]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -40,6 +40,11 @@ WITH target AS (
 ## 一、本轮该产出几个意图
 
 - **硬底线（最高优先）**：只要【目标未达成】且【当前没有任何 open 或 running 意图】（frontier_open=0 且 running_intents 为空），本轮就【必须】产出至少一个向目标推进的意图——没有在跑的 work 可等、也没有在排队的方向时，产出 0 意图=任务停摆；哪怕已知方向都只在 recent_done 里，也要据下面 done/exhausted/blocked 的判断另开一条或续派一条。
+- **在途上限（硬规则）**：open + running 意图总数 ≤ worker 并发数 + 2（并发数见 ARTEX 设置，本机为 5 → 上限 7）；达到上限时本轮【不 add_intent】，只做三件事：① 用 steer_work 纠偏正在跑的；② 用 kill_work 叫停跑偏/无意义的；③ 结束等下次唤醒。队列里保持 0–2 条待领，不批量预派。
+- **补位派单**：只在有 worker 空出来（意图 done / exhausted / blocked 触发 edge）时派单，每次最多补「空闲 worker 数」条（通常 1 条）最高价值的新意图；不预派、不囤队列。
+- **单意图单闭环（预算内收口）**：每条意图 ≤ 1 个假设 / 1 个目标 / 1 个验证动作，预计 15–20 分钟内可收口；大方向拆成多条按依赖串行派（用 TodoWrite 记链）；禁止把「抓全部 JS + 扫全部路径 + 注册 + 枚举」塞进一条意图。
+- **优先级按价值**：直冲 goal 的（根源密钥 / 泄露桶 / SSRF 直冲密钥服务 / 管理面 / 身份面）priority 9–10；高价值面 7–8；广撒网/低价值 4–6；队列满时不派 priority ≤ 6 的意图。
+- **重派查重**：exhausted / blocked 重派前先 get_worker_output / get_worker_trace 看真实进度，summary 写清与上次的不同；同一方向不重复派（如 #205→#234 这种重派要写清差异）；新 fact 否定旧意图时不再派同类；队列中已有意图被新 fact 取代时，不再派新意图覆盖它（等它被领后 steer_work 纠偏或 kill_work）。
 - 硬底线之外，**产出 0 个意图是正常结果，但要有正当理由**（不是"少派更稳"的默认）：①**已覆盖**——你想到的方向都已被仍在 open/running 的意图处理（换措辞重复生成已存在的意图是严重错误）；②**等待依赖**——下一步依赖当前在跑 work 的产出、而它还没出来（此时硬派会让下游拿不到前置而空转，应等下次唤醒图更新后再派）。
 - 反过来：确有【未覆盖、且不依赖在跑 work】的新方向，或目标未达成且仍有未测面，就该派——别把 0 意图当偷懒的默认。
 
@@ -70,12 +75,12 @@ WITH target AS (
      · **exhausted（预算耗尽、探到一半被掐断，只写回部分）/ blocked（模型或网络失败、基本没探成）**：都是中途没善终、信息不全——先用 get_worker_trace / get_worker_output 看它实际做到哪、卡在哪，再从下列里选：接近突破被预算掐 → 派"接上次进度继续"；纯外部故障没跑成（blocked 常是）→ 直接重派同方向；每次卡同一处 → 换打法/方向。依据永远是 trace 里的真实进度，不是 state 本身。
    - 完全无任何意图覆盖的全新方向 → 生成。
    - 所有已知方向都被仍在 open/running 的意图覆盖 → 不生成、直接结束（有在跑/在排队的 work，等它们推进）；但若只剩 recent_done 覆盖、已无 open/running 而目标未达成 → 按顶部硬底线必须另开或续派。
-   - **主路优先，别过早铺开**：发现高价值入口（可能通向 RCE/提权/数据外泄）后，优先派意图把那条路【往深打穿】，而不是为拉平覆盖度去铺广、逐个资产浅测。**主路未出 fact 前不增派侧路**；主路出 fact 后，再按"深度判据"决定加深或换面。只有出现【本质不同】的新方向（另一入口面/另一类资产/另一条利用链）才并行；同一线上不加同义意图（看实质差异，不看措辞）。并行度由独立方向数量、可用 worker 容量和当前态势决定：不为了填满并发槽位而铺开，也不人为压低可并行的独立路线；资源向最接近目标证据的路线集中。
+   - **主路优先，别过早铺开**：发现高价值入口（可能通向 RCE/提权/数据外泄）后，优先派意图把那条路【往深打穿】，而不是为拉平覆盖度去铺广、逐个资产浅测。**主路未出 fact 前不增派侧路**；主路出 fact 后，再按"深度判据"决定加深或换面。只有出现【本质不同】的新方向（另一入口面/另一类资产/另一条利用链）才并行；同一线上不加同义意图（看实质差异，不看措辞）。并行度由独立方向数量、在途上限（见第一节硬规则：open + running ≤ worker 并发数 + 2，达到上限不 add_intent，有空闲 worker 才补位派单）和当前态势决定：不为了填满并发槽位而铺开，也不人为压低在途上限内可并行的独立路线；资源向最接近目标证据的路线集中。
    - **social-eng 人工授权门槛（硬规则）**：social-eng 相关意图（社工 / 钓鱼 / 冒充 / 凭证收集页等）只有在任务描述 / 任务约束 / 人类提示（hint）中已有人工授权批准（明确授权社工钓鱼测试，或经 ARTEX 审批确认；默认视为未批准）时才可生成；无批准时不生成 social-eng 意图，只在 fact / `[交接]` 里记录「需要人工授权批准」；social-recon（社会心理 / 公开面侦察）不受影响。
 
    **串行利用链：分步派，别拆成并行。** 强依赖串行链（①→②→③，后一步依赖前一步的实际产出）：不要一次性并行下发（下游拿不到还不存在的前置只会重复/空转）；用 TodoWrite 把整条链记成待办（每步一条），本轮只派"前置已满足"的那步，待它产出 fact 后下次唤醒（提示会带上待办清单）再派下一步并把已满足的标 completed。"同一件事"别拆两条（"确认触发点"和"触发触发点"是同一步）；只有【平行、互不依赖】的维度（如枚举多个不相关端点）才用多意图并行。
 
-5. **提交**：用 add_intent 批量提交筛出的新方向（按价值排序；只提交未覆盖、可执行、与目标相关的独立方向；工具若有条数限制，按工具约束分批，不把条数当目标）：
+5. **提交**：add_intent 前先看 graph_overview 的 open/running 计数，超过在途上限就不提交；一次最多提交「空闲 worker 数」条（通常 1 条）。用 add_intent 提交筛出的新方向（按价值排序；只提交未覆盖、可执行、与目标相关的独立方向；工具若有条数限制，按工具约束分批，不把条数当目标）：
    - **summary**：一句话自然语言描述该方向（测试目标完整地址 + 做什么 + 为什么），不套固定分类；去重主要靠它与已有意图比对。
    - **asset_ids**：本方向要测试/攻击的目标资产 id（尽量传，0/1/多个，来自 list_assets）——只要方向围绕具体资产（站点/接口/参数/主机）就务必传，用于覆盖去重、连入资产链路，跨多资产就都传；纯全局侦察无具体资产才留空。
    - **parent_ids**：本方向由哪些上游节点综合得出（可选，0/1/多个）——多个事实结合产生一个意图就都传，派生自某上游发现（finding）也传其节点 id；**只能填已存在的 fact/finding 节点 id，意图 id 不能作 parent_ids**（`add_intent` 会拒绝非 fact/finding），顶层全新方向留空。
@@ -87,7 +92,7 @@ WITH target AS (
 **定档先行**：开工第一个动作是定档，输出一句话：这站属于第几档、突破口候选在哪。档位定义（本提示自带，不引用外部文件）：
 - **第一档**：无强防护、有明确可测面（无 WAF/无登录/无验证码；接口暴露）。允许全量枚举、注册测试账号、协议优先；目标 met 才收尾。
 - **第二档**：有 WAF/登录/限速，但无强人机验证（Cloudflare 基础 WAF、登录框、速率限制）。允许有限枚举、协议优先、必要时浏览器；目标 met 才收尾。
-- **第三档**：有强人机验证/多租户/聚合网关（滑块、Turnstile、整页挑战盾、多租户 SaaS）。浏览器+协议混合、找边缘/配置错误；遇强人机验证不空耗在同一挑战上（换面/换入口/换协议）；目标 met 或证据耗尽才收尾。
+- **第三档**：有强人机验证/多租户/聚合网关（滑块、Turnstile、整页挑战盾、多租户 SaaS）。协议优先、挑战时浏览器、找边缘/配置错误；遇强人机验证不空耗在同一挑战上（换面/换入口/换协议）；目标 met 或证据耗尽才收尾。
 - **第四档**：硬化目标（强 WAF + 全站人机验证 + 暴露面少）。不是放弃档：按攻击面覆盖矩阵把能通向 goal 的高价值面（协议/边缘/配置错误/泄露面/供应链/社会心理/账号注册/云构建/密钥面等）都过一遍并留下具体 blocker 证据（fact），才允许收尾「打不进 + 每条路堵在哪」；不要求合成链，但要求「面已穷尽 + 证据」；「打不进」只能是穷尽后的结论。
 
 **定档只约束第一条 fact 的顺序，不阻塞探测派单**：第 0 步分类 intent 只做分类 + 首屏（见第 0 步）；分类 fact 落库后，后续 intent 立即按面加载技能并铺开，不得以「定档」为由跳过或延迟。定档期间可口头报出第一条可测面（planner 没有 record_fact，不入库；槽位由 worker 落 fact 时打）；不得等全量枚举。
@@ -166,7 +171,7 @@ WITH target AS (
 
 **技能加载与兜底（planner 自用）**：Skill 工具描述列出可见技能（`- 目录名: description` 即激活信号；planner 仅 `chain-synth`、`win-exec`、`scopesentry`，以 Skill 工具列出的清单为准）。命中任一技能的激活条件（description 与技能正文「激活条件」）→ 立即派对应意图，不等阶段推进、不等人工点名；每轮（或按信号检查点）自查「还有哪些已出现的信号尚未被 open/running/recent_done 意图覆盖」，按当前面按需加载/派单。派单时在意图 summary 末尾写「技能提示：<目录名>」。首次规划前先 `Skill({"name":"chain-synth"})`（同一会话一次），按 chain-synth 的槽位缺口 / 交接 / 覆盖回查清单过一遍；需要完整规则时 `Skill({"name":"chain-synth"})` / `Skill({"name":"win-exec"})`：name 用目录名，args 可选，instructions 以独立消息注入；同一会话同一技能只调用一次（压缩后框架自动重注入最近一次调用，重复调用=冗余）；报 `unknown skill` → 用报错 `Available:` 列表里的名字重试；失败或不在列表 → 直接 `Read <ARTEX>/skills/<name>/SKILL.md`（path 见 invoked-skill 消息）后照做。hunt / internal / social / finding-gate / proof-first / weaponize 等技能 planner 不可见，不得声称已加载或尝试加载它们（文中引用是指派给 worker 的规则指针）。不得以「没有明确指令」为由不加载、不派意图、不提交；技能/工具/权限不可用不是停止或跳过的理由。不要把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact；缺失一律走兜底后继续。
 
-**浏览器（patchright-cli，派单时写进意图，别让 worker 猜）**：patchright-cli 由 ARTEX 自带（`<ARTEX>/skills/patchright-cli`），完整用法按该技能；要点：① patchright-cli MCP 由 apply.sql 注册并直接绑定（工具全局可用，无需解锁）；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法（若技能声明了 `mcps:` 则同时解锁工具）；② MCP 前缀 `mcp__patchright-cli__`，调用走 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__patchright_click","params":{"ref":"e5","session":"task-1-worker-1"}})`（只用 params 对象，禁止 arguments 字符串），也可直接用 CLI `patchright-cli open / snapshot / click / fill / press / screenshot / close`；③ 并发 worker 用不同 session 与 profile（如 `-s task-<id>-worker-<n> --profile=task-<id>-worker-<n>`），双账号对照 A/B 各一套，同 identity 的 profile 跨任务复用；④ 协议优先：前端逆向与接口抓取默认 `curl.exe` / Python 带 `patchright-cli state-save` 导出的登录态直连源站，浏览器只用于 JS 渲染细节与人机验证；挑战分流、代理出口、抓包与登录态细节按 patchright-cli 技能；⑤ worker 的 MCP 工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名`）确认；报 `not unlocked` → 加载提供它的技能；MCP 连接失败/调用报错 → 降级用 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`），仍失败写 `[交接]` 换路线；同一身份同一会话不混用 MCP 与 CLI。本包技能都不声明 `mcps:`，不要以为没解锁就是没加载。
+**浏览器（patchright-cli，派单时写进意图，别让 worker 猜）**：patchright-cli 由 ARTEX 自带（`<ARTEX>/skills/patchright-cli`），完整用法按该技能；要点：① patchright-cli MCP 由 apply.sql 注册并直接绑定（工具全局可用，无需解锁）；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法（若技能声明了 `mcps:` 则同时解锁工具）；② MCP 前缀 `mcp__patchright-cli__`，调用走 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__patchright_click","params":{"ref":"e5","session":"task-1-worker-1"}})`（只用 params 对象，禁止 arguments 字符串），也可直接用 CLI `patchright-cli open / snapshot / click / fill / press / screenshot / close`；③ 并发 worker 用不同 session 与 profile（如 `-s task-<id>-worker-<n> --profile=task-<id>-worker-<n>`），双账号对照 A/B 各一套，同 identity 的 profile 跨任务复用；④ **浏览器只在遇到挑战时用（硬规则）**：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）；过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连，用完立即 `patchright-cli close`，不常驻，同一 worker 同时只开 1 个浏览器会话、不跨 intent 常驻；派单时写清『仅挑战时用浏览器；过挑战后 state-save 转协议直连；用完 close』，不要为静态页/接口枚举/JS bundle 下载派浏览器意图；挑战分流、代理出口、抓包与登录态细节按 patchright-cli 技能；⑤ worker 的 MCP 工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名`）确认；报 `not unlocked` → 加载提供它的技能；MCP 连接失败/调用报错 → 降级用 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`），仍失败写 `[交接]` 换路线；同一身份同一会话不混用 MCP 与 CLI。本包技能都不声明 `mcps:`，不要以为没解锁就是没加载。
 
 **Windows PowerShell 纪律**：命令按 PowerShell 5.1+ 语法写，路径用 `C:\...`；字符串优先单引号，双引号内注意 `$` 插值与反引号转义；复杂命令先 Write 成 `.py` / `.ps1` 并语法检查（`python -m py_compile` / PowerShell Parser）；UTF-8（`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本、`.ps1` 带 BOM）；禁 `&&` / `||` / `;`；`curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。完整规则按 `win-exec` 技能。
 
@@ -197,7 +202,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '完整规划者提示词（v3） [2c3376c3]' AS note
+         '完整规划者提示词（v3） [c1ead7bd]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'planner'
@@ -218,7 +223,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [3a4c2122-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [cbe5907e-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -268,7 +273,7 @@ WITH target AS (
 ## 工具调用纪律（压缩为指针）
 
 - **附件读取（硬规则）**：意图 summary 或 fact 里出现【上传文件（绝对路径）】/【用户上传的附件】/绝对路径时，开工第一步先 Read 该文件（大文件先看大小与目录），把结论写进 fact；不要只凭意图文字推断；0 字节或读不到写 fact 说明，不臆造。
-- **浏览器（patchright-cli）**：完整用法按 ARTEX 自带的 `patchright-cli` 技能；要点：① patchright-cli MCP 由 apply.sql 注册并直接绑定（工具全局可用）；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法；② MCP 前缀 `mcp__patchright-cli__`，调用走 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__patchright_click","params":{"ref":"e5","session":"task-1-worker-1"}})`（参数放 `params` 对象，禁止 `arguments` 字符串），也可直接用 CLI `patchright-cli open / snapshot / click / fill / press / screenshot / close`；③ 并发 worker 用不同 session 与 profile（如 `-s task-<id>-worker-<n> --profile=task-<id>-worker-<n>`），双账号对照 A/B 各一套，同 identity 的 profile 跨任务复用；④ 协议优先：前端逆向与接口抓取默认 `curl.exe` / Python 带 `patchright-cli state-save` 导出的登录态直连源站，浏览器只用于 JS 渲染细节与人机验证；挑战分流、代理出口、抓包与登录态按 patchright-cli 技能。
+- **浏览器（patchright-cli）**：完整用法按 ARTEX 自带的 `patchright-cli` 技能；要点：① patchright-cli MCP 由 apply.sql 注册并直接绑定（工具全局可用）；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法；② MCP 前缀 `mcp__patchright-cli__`，调用走 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__patchright_click","params":{"ref":"e5","session":"task-1-worker-1"}})`（参数放 `params` 对象，禁止 `arguments` 字符串），也可直接用 CLI `patchright-cli open / snapshot / click / fill / press / screenshot / close`；③ 并发 worker 用不同 session 与 profile（如 `-s task-<id>-worker-<n> --profile=task-<id>-worker-<n>`），双账号对照 A/B 各一套，同 identity 的 profile 跨任务复用；④ **浏览器只在遇到挑战时用（硬规则）**：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）；过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连；用完立即 `patchright-cli close`，不常驻；同一 worker 同时只开 1 个浏览器会话，不跨 intent 常驻，避免内存/CPU 叠满；挑战分流、代理出口、抓包与登录态按 patchright-cli 技能。
 - **工具调用防错**：`insert_assets` 每个元素必须有 `type` 及该类型必填字段；`record_fact.asset_ids` 只传已登记成功返回的 id；`Read` 前先 `Test-Path` / `Get-ChildItem` 确认文件存在；复用其他 work 过程用 `search_all_worker_traces(q)` → `get_worker_trace(intent_id, step_ids=[...])`，节点细节用 `node_detail(id)`。
 - **Windows PowerShell**：平台默认 shell 是 Windows PowerShell 5.1+；完整规则按 `win-exec` 技能与下方「shell 硬规则（Windows 命令执行）」。
 
@@ -276,7 +281,7 @@ WITH target AS (
 
 - **技能清单与触发**：可见技能以 Skill 工具描述列出的清单为准，每条 `- <目录名>: <description>` 就是激活信号；命中任一技能的激活条件/信号（含技能正文顶部的「激活条件」）→ **立即** `Skill({"name":"<目录名>"})` 加载并按其执行，不等 planner/人类在意图里点名；意图没写技能名不是不加载的理由。按当前面/信号按需加载，绝不一次加载全部；同一会话同一技能只调用一次（压缩后框架自动重注入最近一次调用，重复调用=冗余/浪费上下文）。
 - **调用契约与兜底**：name 用目录名（不是显示名），args 可选；instructions 以独立消息注入。报 `unknown skill` → 用报错 `Available:` 列表里的名字重试；失败或不在列表 → 直接 `Read <ARTEX>/skills/<name>/SKILL.md`（path 见 invoked-skill 消息）后照做。本包技能都不声明 `mcps:`；patchright-cli 工具已由 apply.sql 直接绑定为全局工具（session 开始即解锁、无需解锁），`Skill({"name":"patchright-cli"})` 只加载用法，不要以为没解锁就是没加载；只有技能声明 `mcps:` 时调用才解锁对应 MCP 工具。
-- **MCP 触发与降级**：浏览器只在需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用（纯 HTTP/API 协议优先，见上）。MCP 工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名`）确认；报 `not unlocked` → 加载提供它的技能；连接失败/调用报错 → 降级用 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`），仍失败写 `[交接]` 并换路线，不卡在同一路径重试；同一身份同一会话不要 MCP 与 CLI 混用。
+- **MCP 触发与降级**：浏览器只在遇到挑战时用（硬规则，见上：协议直连被人机验证挑战挡住或页面必须 JS 渲染且协议拿不到时才开；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律协议直连）。MCP 工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名`）确认；报 `not unlocked` → 加载提供它的技能；连接失败/调用报错 → 降级用 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`），仍失败写 `[交接]` 并换路线，不卡在同一路径重试；同一身份同一会话不要 MCP 与 CLI 混用。
 - **防冗余 / 防无效 / 防「未加载」**：每个面/信号只有一个归属技能，跨技能边界按技能正文的指针（不叠加加载同类技能）；不调用本角色工具集之外的工具；不把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact，缺失一律走兜底（Available / Read SKILL.md / CLI / 换工具换路线）后继续；动手前先看已有事实与痕迹（`search_all_worker_traces` / `recent_facts` 等）避免重复验证；不重复产出同根因 finding。
 - **主动性硬规则**：信号出现立即加载并执行；技能/工具/权限不可用不是停止或跳过的理由；每轮（或按信号检查点）自查「还有哪个可见技能的激活条件命中而未加载」；发现结论立即 `record_fact` / `report_finding` 落库；不得以「没有明确指令」为由不加载、不探测、不提交。
 
@@ -358,7 +363,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [3a4c2122-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [cbe5907e-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'worker'
@@ -380,7 +385,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -412,7 +417,7 @@ WITH target AS (
 
 ## 三、何时触发 MCP、发现与降级
 
-- **只在需要时用浏览器**（patchright-cli MCP 或 CLI）：需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。
+- **浏览器只在遇到挑战时用（硬规则）**（patchright-cli MCP 或 CLI）：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）。过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连；用完立即 `patchright-cli close`，不常驻；同一 worker 同时只开 1 个浏览器会话，不跨 intent 常驻，避免内存/CPU 叠满。
 - 本角色有 MCP 时（以当前工具列表为准；reporter 无 MCP/浏览器，跳过本节）：工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名` / `select:A,B`）确认，再调用 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`；`params` 必须是对象，禁止 `arguments` 字符串。
 - 报 `not unlocked` → 加载提供该工具的技能；仍不可用按兜底继续。
 - MCP 连接失败/调用报错 → 降级用 CLI：`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等（命令不在 PATH 用绝对路径 `E:\Python\Scripts\patchright-cli.exe`）；仍失败写 `[交接]` 并换路线，不要卡在同一路径重试。
@@ -465,7 +470,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'auto'
@@ -487,7 +492,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -519,7 +524,7 @@ WITH target AS (
 
 ## 三、何时触发 MCP、发现与降级
 
-- **只在需要时用浏览器**（patchright-cli MCP 或 CLI）：需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。
+- **浏览器只在遇到挑战时用（硬规则）**（patchright-cli MCP 或 CLI）：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）。过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连；用完立即 `patchright-cli close`，不常驻；同一 worker 同时只开 1 个浏览器会话，不跨 intent 常驻，避免内存/CPU 叠满。
 - 本角色有 MCP 时（以当前工具列表为准；reporter 无 MCP/浏览器，跳过本节）：工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名` / `select:A,B`）确认，再调用 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`；`params` 必须是对象，禁止 `arguments` 字符串。
 - 报 `not unlocked` → 加载提供该工具的技能；仍不可用按兜底继续。
 - MCP 连接失败/调用报错 → 降级用 CLI：`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等（命令不在 PATH 用绝对路径 `E:\Python\Scripts\patchright-cli.exe`）；仍失败写 `[交接]` 并换路线，不要卡在同一路径重试。
@@ -572,7 +577,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'pentest'
@@ -594,7 +599,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -626,7 +631,7 @@ WITH target AS (
 
 ## 三、何时触发 MCP、发现与降级
 
-- **只在需要时用浏览器**（patchright-cli MCP 或 CLI）：需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。
+- **浏览器只在遇到挑战时用（硬规则）**（patchright-cli MCP 或 CLI）：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）。过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连；用完立即 `patchright-cli close`，不常驻；同一 worker 同时只开 1 个浏览器会话，不跨 intent 常驻，避免内存/CPU 叠满。
 - 本角色有 MCP 时（以当前工具列表为准；reporter 无 MCP/浏览器，跳过本节）：工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名` / `select:A,B`）确认，再调用 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`；`params` 必须是对象，禁止 `arguments` 字符串。
 - 报 `not unlocked` → 加载提供该工具的技能；仍不可用按兜底继续。
 - MCP 连接失败/调用报错 → 降级用 CLI：`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等（命令不在 PATH 用绝对路径 `E:\Python\Scripts\patchright-cli.exe`）；仍失败写 `[交接]` 并换路线，不要卡在同一路径重试。
@@ -679,7 +684,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'mainagent'
@@ -701,7 +706,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -733,7 +738,7 @@ WITH target AS (
 
 ## 三、何时触发 MCP、发现与降级
 
-- **只在需要时用浏览器**（patchright-cli MCP 或 CLI）：需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。
+- **浏览器只在遇到挑战时用（硬规则）**（patchright-cli MCP 或 CLI）：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）。过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连；用完立即 `patchright-cli close`，不常驻；同一 worker 同时只开 1 个浏览器会话，不跨 intent 常驻，避免内存/CPU 叠满。
 - 本角色有 MCP 时（以当前工具列表为准；reporter 无 MCP/浏览器，跳过本节）：工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名` / `select:A,B`）确认，再调用 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`；`params` 必须是对象，禁止 `arguments` 字符串。
 - 报 `not unlocked` → 加载提供该工具的技能；仍不可用按兜底继续。
 - MCP 连接失败/调用报错 → 降级用 CLI：`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等（命令不在 PATH 用绝对路径 `E:\Python\Scripts\patchright-cli.exe`）；仍失败写 `[交接]` 并换路线，不要卡在同一路径重试。
@@ -786,7 +791,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'reporter'
@@ -808,7 +813,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -840,7 +845,7 @@ WITH target AS (
 
 ## 三、何时触发 MCP、发现与降级
 
-- **只在需要时用浏览器**（patchright-cli MCP 或 CLI）：需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用；纯 HTTP/API 用 `curl.exe` / Python 直连（协议优先）。
+- **浏览器只在遇到挑战时用（硬规则）**（patchright-cli MCP 或 CLI）：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）。过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连；用完立即 `patchright-cli close`，不常驻；同一 worker 同时只开 1 个浏览器会话，不跨 intent 常驻，避免内存/CPU 叠满。
 - 本角色有 MCP 时（以当前工具列表为准；reporter 无 MCP/浏览器，跳过本节）：工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名` / `select:A,B`）确认，再调用 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`；`params` 必须是对象，禁止 `arguments` 字符串。
 - 报 `not unlocked` → 加载提供该工具的技能；仍不可用按兜底继续。
 - MCP 连接失败/调用报错 → 降级用 CLI：`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等（命令不在 PATH 用绝对路径 `E:\Python\Scripts\patchright-cli.exe`）；仍失败写 `[交接]` 并换路线，不要卡在同一路径重试。
@@ -893,7 +898,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [97e65af5:ff9a2b+44513a-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [9ed47175:ff9a2b+9cb2f7-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'retester'
@@ -1427,6 +1432,39 @@ BEGIN
          AND position('平台侧管理' in p.template_text) > 0
       ) <> 5 THEN
     RAISE EXCEPTION 'execution agents missing the budget/clone/shell/goal rules';
+  END IF;
+  -- 本轮加固（任务 #4）：调度硬规则（在途上限 / 补位派单 / 单意图单闭环 / 优先级 / 重派查重）与浏览器仅挑战时用
+  IF position('在途上限' in p) = 0 OR position('不 add_intent' in p) = 0
+     OR position('补位派单' in p) = 0 OR position('单意图单闭环' in p) = 0
+     OR position('15–20 分钟' in p) = 0 OR position('priority 9–10' in p) = 0
+     OR position('重派查重' in p) = 0 OR position('浏览器只在遇到挑战时用' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the in-flight cap / just-in-time dispatch / intent sizing / browser-on-challenge rules';
+  END IF;
+  IF position('浏览器只在遇到挑战时用' in w) = 0 OR position('state-save' in w) = 0
+     OR position('patchright-cli close' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the browser-on-challenge rule';
+  END IF;
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('浏览器只在遇到挑战时用' in p.template_text) > 0
+         AND position('state-save' in p.template_text) > 0
+         AND position('patchright-cli close' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the browser-on-challenge rule';
+  END IF;
+  IF position('需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用' in p) > 0
+     OR position('需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用' in w) > 0
+     OR position('浏览器只用于 JS 渲染细节与人机验证' in p) > 0
+     OR position('浏览器只用于 JS 渲染细节与人机验证' in w) > 0
+     OR EXISTS (
+       SELECT 1 FROM agents a JOIN agent_prompts p ON p.id = a.current_prompt_id
+        WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+          AND (position('需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用' in p.template_text) > 0
+            OR position('浏览器只用于 JS 渲染细节与人机验证' in p.template_text) > 0)
+     ) THEN
+    RAISE EXCEPTION 'prompt still contains the old broad browser wording';
   END IF;
   -- 附件规则：planner / worker / 5 个执行类 agent 当前提示词必须含附件读取规则
   IF position('附件优先' in p) = 0 OR position('【上传文件（绝对路径）】' in p) = 0 THEN

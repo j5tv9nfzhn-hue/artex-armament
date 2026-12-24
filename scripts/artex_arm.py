@@ -91,6 +91,29 @@ def cmd_verify(args: argparse.Namespace) -> int:
             bad += 1
             print("social-eng 人工授权门槛不完整（缺「仅人工授权批准后执行」或「默认视为未批准」）")
 
+    prompt_checks = [
+        ("prompts/planner.md", ["在途上限", "不 add_intent", "补位派单", "单意图单闭环", "15–20 分钟", "priority 9–10", "重派查重", "浏览器只在遇到挑战时用"]),
+        ("prompts/worker-v2.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close"]),
+        ("prompts/skills-mcp.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close"]),
+    ]
+    stale_browser = "需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用"
+    for rel, needles in prompt_checks:
+        p = ROOT / rel
+        if not p.is_file():
+            bad += 1
+            print(f"缺少 {rel}")
+            continue
+        text = p.read_text(encoding="utf-8")
+        missing = [n for n in needles if n not in text]
+        if missing:
+            bad += 1
+            print(f"{rel} 缺少规则：{'、'.join(missing)}")
+        elif stale_browser in text or "浏览器只用于 JS 渲染细节与人机验证" in text:
+            bad += 1
+            print(f"{rel} 仍含旧浏览器措辞")
+        else:
+            print(f"{rel} 规则检查通过：{'、'.join(needles)}")
+
     win_exec = ROOT / "scripts" / "win_exec.py"
     run_py = ROOT / "skills" / "discipline" / "win-exec" / "run.py"
     if win_exec.is_file() and run_py.is_file():

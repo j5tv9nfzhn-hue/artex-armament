@@ -521,6 +521,39 @@ BEGIN
       ) <> 5 THEN
     RAISE EXCEPTION 'execution agents missing the budget/clone/shell/goal rules';
   END IF;
+  -- 本轮加固（任务 #4）：调度硬规则（在途上限 / 补位派单 / 单意图单闭环 / 优先级 / 重派查重）与浏览器仅挑战时用
+  IF position('在途上限' in p) = 0 OR position('不 add_intent' in p) = 0
+     OR position('补位派单' in p) = 0 OR position('单意图单闭环' in p) = 0
+     OR position('15–20 分钟' in p) = 0 OR position('priority 9–10' in p) = 0
+     OR position('重派查重' in p) = 0 OR position('浏览器只在遇到挑战时用' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the in-flight cap / just-in-time dispatch / intent sizing / browser-on-challenge rules';
+  END IF;
+  IF position('浏览器只在遇到挑战时用' in w) = 0 OR position('state-save' in w) = 0
+     OR position('patchright-cli close' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the browser-on-challenge rule';
+  END IF;
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('浏览器只在遇到挑战时用' in p.template_text) > 0
+         AND position('state-save' in p.template_text) > 0
+         AND position('patchright-cli close' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the browser-on-challenge rule';
+  END IF;
+  IF position('需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用' in p) > 0
+     OR position('需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用' in w) > 0
+     OR position('浏览器只用于 JS 渲染细节与人机验证' in p) > 0
+     OR position('浏览器只用于 JS 渲染细节与人机验证' in w) > 0
+     OR EXISTS (
+       SELECT 1 FROM agents a JOIN agent_prompts p ON p.id = a.current_prompt_id
+        WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+          AND (position('需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用' in p.template_text) > 0
+            OR position('浏览器只用于 JS 渲染细节与人机验证' in p.template_text) > 0)
+     ) THEN
+    RAISE EXCEPTION 'prompt still contains the old broad browser wording';
+  END IF;
   -- 附件规则：planner / worker / 5 个执行类 agent 当前提示词必须含附件读取规则
   IF position('附件优先' in p) = 0 OR position('【上传文件（绝对路径）】' in p) = 0 THEN
     RAISE EXCEPTION 'planner prompt missing the attachment-first rule';

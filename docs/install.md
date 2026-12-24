@@ -22,7 +22,7 @@ python scripts/artex_arm.py install --artex-dir "C:\path\to\ARTEX"
 python scripts/artex_arm.py db --artex-dir "C:\path\to\ARTEX"
 ```
 
-> 浏览器执行层使用 ARTEX 自带的 `patchright-cli`（`<ARTEX>/skills/patchright-cli`，MCP 名 `patchright-cli`，工具前缀 `mcp__patchright-cli__`）。ARTEX 源码 `db/db.go` 只 seed 了 `browser` MCP（disabled），不 seed `patchright-cli`；且该技能 `SKILL.md` 当前 front matter 只有 `name`/`description`，没有 `mcps:` 字段。因此 `db/apply.sql` 会注册 `patchright-cli` MCP（stdio：`patchright-cli mcp`）并直接绑定给 worker / auto / pentest / mainagent / retester——直接绑定且未被技能 gating 的 MCP 工具是全局工具（session 开始即解锁），**工具全局可用、无需解锁**；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法（若技能声明了 `mcps:` 则同时解锁工具）。完整用法按该技能。`playwright-cli` 属重复浏览器技能，已从本包可见性移除；`db/apply.sql` 会清除旧版写入的 `playwright-cli` 可见性行。
+> 浏览器执行层使用 ARTEX 自带的 `patchright-cli`（`<ARTEX>/skills/patchright-cli`，MCP 名 `patchright-cli`，工具前缀 `mcp__patchright-cli__`）。ARTEX 源码 `db/db.go` 只 seed 了 `browser` MCP（disabled），不 seed `patchright-cli`；且该技能 `SKILL.md` 当前 front matter 只有 `name`/`description`，没有 `mcps:` 字段。因此 `db/apply.sql` 会注册 `patchright-cli` MCP（stdio：`patchright-cli mcp`）并直接绑定给 worker / auto / pentest / mainagent / retester——直接绑定且未被技能 gating 的 MCP 工具是全局工具（session 开始即解锁），**工具全局可用、无需解锁**；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法（若技能声明了 `mcps:` 则同时解锁工具）。完整用法按该技能。浏览器只在遇到挑战时用（硬规则）：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）；过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连，用完立即 `patchright-cli close`，不常驻，同一 worker 同时只开 1 个浏览器会话、不跨 intent 常驻。`playwright-cli` 属重复浏览器技能，已从本包可见性移除；`db/apply.sql` 会清除旧版写入的 `playwright-cli` 可见性行。
 >
 > 若想改为 Skill 解锁：在 `<ARTEX>/skills/patchright-cli/SKILL.md` front matter 加 `mcps: patchright-cli`（不改 ARTEX 程序目录，只写说明）；此时该 server 进入 gated（deferred + locked），`Skill({"name":"patchright-cli"})` 调用时解锁工具。
 >
@@ -48,11 +48,12 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 
 - `name` 与目录名是否一致（不一致会在 ARTEX 里静默失效）
 - 24/24 技能正文含「激活条件」；social-eng 人工授权门槛完整（`仅人工授权批准后执行` + `默认视为未批准`）；`scripts/win_exec.py` 与 `skills/discipline/win-exec/run.py` md5 一致
+- 提示词规则检查：`prompts/planner.md` 含 `在途上限` / `不 add_intent` / `补位派单` / `单意图单闭环` / `15–20 分钟` / `priority 9–10` / `重派查重` / `浏览器只在遇到挑战时用`；`prompts/worker-v2.md` 与 `prompts/skills-mcp.md` 含 `浏览器只在遇到挑战时用` / `state-save` / `patchright-cli close`；旧宽泛浏览器措辞为 0
 - 全部技能可见时的 listing 占 8,000 字符预算的比例（本包为 44%，listing 3,555 / 8,000）
 - 模板检查：5 套描述无 `{{` / 无 `169.254.169.254` / 无域名样式 token / 以「满血攻击运行：」开头 / 含【附件】/ 含「不阻塞探测派单」；5 套目标各 1 个 `{{目标URL}}`、前缀正确、含「不算达成」口径
 - 目标目录已安装 / 未安装清单
 
-`db/apply.sql` 末尾的 `VERIFY_SQL` 会在应用时硬断言：7 个 agent（planner / worker / auto / pentest / mainagent / retester / reporter）当前提示词含技能/MCP 契约词（`Skill({` / `Available` / `Read` / `/skills/` / `SearchExtraTools` / `ExecuteExtraTool` / `available-deferred-tools` / `激活条件` / `按需加载` / `不等` / `兜底` / `降级` / `not unlocked` / `unknown skill` / `params` / `arguments` / `仅人工授权批准后执行` / `account-register` / `技能提示：` / `win-exec` / `py_compile`）、goals 与 5 个执行类 agent 的 PowerShell/合并段存在、提示词无写死运营上限、social-eng 门槛保留、`playwright-cli` 无启用可见性行、worker/执行类 agent 可见性覆盖（含 `account-register` 对 5 个执行类 agent 可见）、`tools.powershell` 描述含 Windows 执行硬规则、patchright-cli MCP 注册且直接绑定、planner 第四档/定档/矩阵即触发器新措辞（`不是放弃档` / `面已穷尽 + 证据` / `不空耗在同一挑战上` / `定档只约束第一条 fact 的顺序` / `矩阵即触发器` / `信号命中即派`）且旧削弱措辞为 0（`允许直接收尾` / `只做低成本探测` / `不硬刚` / `禁止全量枚举` / `是合格结论` / `定档完成前`）、worker 含 `分类 intent 只落分类 fact` 且 `定档完成后` 为 0。任何一项失败都会让 `db/apply.sql` 事务回滚并报错。
+`db/apply.sql` 末尾的 `VERIFY_SQL` 会在应用时硬断言：7 个 agent（planner / worker / auto / pentest / mainagent / retester / reporter）当前提示词含技能/MCP 契约词（`Skill({` / `Available` / `Read` / `/skills/` / `SearchExtraTools` / `ExecuteExtraTool` / `available-deferred-tools` / `激活条件` / `按需加载` / `不等` / `兜底` / `降级` / `not unlocked` / `unknown skill` / `params` / `arguments` / `仅人工授权批准后执行` / `account-register` / `技能提示：` / `win-exec` / `py_compile`）、goals 与 5 个执行类 agent 的 PowerShell/合并段存在、提示词无写死运营上限、social-eng 门槛保留、`playwright-cli` 无启用可见性行、worker/执行类 agent 可见性覆盖（含 `account-register` 对 5 个执行类 agent 可见）、`tools.powershell` 描述含 Windows 执行硬规则、patchright-cli MCP 注册且直接绑定、planner 第四档/定档/矩阵即触发器新措辞（`不是放弃档` / `面已穷尽 + 证据` / `不空耗在同一挑战上` / `定档只约束第一条 fact 的顺序` / `矩阵即触发器` / `信号命中即派`）且旧削弱措辞为 0（`允许直接收尾` / `只做低成本探测` / `不硬刚` / `禁止全量枚举` / `是合格结论` / `定档完成前`）、worker 含 `分类 intent 只落分类 fact` 且 `定档完成后` 为 0；调度硬规则与浏览器仅挑战时用：planner 含 `在途上限` / `不 add_intent` / `补位派单` / `单意图单闭环` / `15–20 分钟` / `priority 9–10` / `重派查重` / `浏览器只在遇到挑战时用`，worker 与 5 个执行类 agent 含 `浏览器只在遇到挑战时用` / `state-save` / `patchright-cli close`，旧宽泛浏览器措辞（`需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用` / `浏览器只用于 JS 渲染细节与人机验证`）为 0。任何一项失败都会让 `db/apply.sql` 事务回滚并报错。
 
 再启动一次 ARTEX，日志里应出现 `[mcp] patchright-cli 发现 N 个工具并已缓存`（`db/apply.sql` 已清空其 `mcp_tools_cache`，启动自动发现会重新缓存）。可用下面的 SQL 核对 MCP 注册与直接绑定：
 
@@ -84,6 +85,7 @@ SELECT a.key
 | 项 | 本机值 | 说明 |
 | --- | --- | --- |
 | `agents.run_seconds` | worker 2400 秒（40 分钟）；planner / mainagent / goals / auto / reporter / retester 1200；pentest 0（不限） | 单次运行预算；worker 原 1200 秒（20 分钟），任务 #2 中 25/56 意图撞 20 分钟超时，已改为 2400 秒 |
+| `settings.workers` | 5 | worker 并发数；planner 在途上限 = worker 并发数 + 2（本机 5 → 7），达到上限不 `add_intent`，有空闲 worker 才补位派单；改并发数后上限随之变化 |
 | `agents.max_turns` | 0（不限） | 单次运行最大轮次；0 表示不限制 |
 | `agents.wrapup_prompt` | worker 已设预算耗尽收尾提示 | 预算即将耗尽时注入，要求立即停止新探测、把结论写回 `record_fact`（含 `[交接]`）后结束 |
 | `agents.wrapup_max_turns` | 按 Agents 配置 | 收尾提示注入后的最大轮次 |
@@ -121,7 +123,7 @@ ARTEX 新建任务表单里，**选择项决定「怎么打、带什么上下文
 | 卡网 / 号池 · 满血标准 | 卡网 / 号池 | 卡密售卖、供应商聚合、分销分站 |
 | 网络安全渗透通用 · 满血标准 | 网络安全渗透通用 | 单站 Web / API、多租户 SaaS、管理面与边界设备、内网可达 |
 
-五套模板的 `description` 不含占位符、无开头声明段（直接以「满血攻击运行：」开头）、不含任何域名样式 token、以【附件】行结尾，`goal` 都以「目标对象 {{目标URL}}：」开头且只含 1 个 `{{目标URL}}`；选模板后只需在「目标」字段把 `{{目标URL}}` 改成真实地址 / 域名，占位符没改完不要提交。**替换时只替换占位符本身，不要保留花括号**（如写成 `{https://...}` 会让目标解析异常）。描述长度：AI 2,181 / VPN 1,532 / 手机号·邮箱接码 1,537 / 卡网·号池 1,480 / 通用 2,101 字符（原 4,299–5,000；通用规则细节已归 planner / worker 提示词与技能正文）。
+五套模板的 `description` 不含占位符、无开头声明段（直接以「满血攻击运行：」开头）、不含任何域名样式 token、以【附件】行结尾，`goal` 都以「目标对象 {{目标URL}}：」开头且只含 1 个 `{{目标URL}}`；选模板后只需在「目标」字段把 `{{目标URL}}` 改成真实地址 / 域名，占位符没改完不要提交。**替换时只替换占位符本身，不要保留花括号**（如写成 `{https://...}` 会让目标解析异常）。描述长度：AI 2,190 / VPN 1,541 / 手机号·邮箱接码 1,546 / 卡网·号池 1,489 / 通用 2,110 字符（原 4,299–5,000；通用规则细节已归 planner / worker 提示词与技能正文）。
 
 ### 模板描述与种子（种子安全）
 
