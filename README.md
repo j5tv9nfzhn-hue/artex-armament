@@ -108,7 +108,7 @@
 
 ### 通用化渗透（7 技能 + 5 套模板）
 
-- **任务模板（5 套）**：AI 多模型对话 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用——把该类的「维护方最怕」、满血门槛、高价值面与交付写成模板，选中即填描述 / 目标 / 分类。
+- **任务模板（5 套）**：AI 多模型对话 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用——把该类的「维护方最怕」、精简满血口径、高价值面、交付与附件指针写成模板，选中即填描述 / 目标 / 分类。
 - **社会心理与社工（2）**：`social-recon`（公开渠道收集 + 维护方换位思考 → 攻击面清单、维护方画像、切入点优先级）、`social-eng`（钓鱼 / 冒充 / pretexting / 凭证收集页 / OAuth 同意钓鱼 / MFA / 帮助台 / 供应链 / 招聘诱饵；社工钓鱼类行为仅人工授权批准后执行）。
 - **纪律（3）**：`finding-gate`（三问 + PASS / CHAIN-REQUIRED / DOWNGRADE / KILL，C/W 证据分级，控制权证据，报告排序去重）、`proof-first`（先命名成功条件、跟完 3xx、终态断言、失败分类、无新信息就换维度）、`win-exec`（Windows 执行层：Linux → PowerShell / Git Bash / Python 命令映射、引号 / UTF-8 / 路径规则、常见报错修复）。
 - **合成（2）**：`chain-synth`（槽位模型含 `exec`、缺口意图、交接段、假设 / 面优先级 / 收敛信号、深度判据、攻击升级阶梯、攻击路径输出）、`weaponize`（五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复；交付形态）。
@@ -182,15 +182,15 @@
 
 ## 任务模板
 
-5 套「满血标准」模板随 `db/task-templates.sql` 幂等 upsert（按 `nkey`），同时创建 5 个任务分类。选中模板后 ARTEX 自动填入：**描述 ← description、目标 ← goal、任务分类 ← category_id、任务级拦截规则 ← intercept_rules**；填入后可继续编辑，不与模板保持关联。描述不含占位符、无开头声明段（直接以「满血攻击运行：」开头）；唯一占位符 `{{目标URL}}` 在目标字段。
+5 套「满血标准」模板随 `db/task-templates.sql` 幂等 upsert（按 `nkey`），同时创建 5 个任务分类。选中模板后 ARTEX 自动填入：**描述 ← description、目标 ← goal、任务分类 ← category_id、任务级拦截规则 ← intercept_rules**；填入后可继续编辑，不与模板保持关联。描述不含占位符、无开头声明段（直接以「满血攻击运行：」开头）、**不含任何域名样式 token**（种子会把描述里第一个 `xxx.yyy` 当目标），以【附件】行结尾；唯一占位符 `{{目标URL}}` 在目标字段。描述长度：AI 2,147 / VPN 1,498 / 手机号·邮箱接码 1,503 / 卡网·号池 1,446 / 通用 2,067 字符（原 4,299–5,000；通用规则细节已归 planner / worker 提示词与技能正文，描述只留任务特有规则与指针）。
 
 | 模板 | 分类 | 维护方最怕 | 目标（验收口径） |
 | --- | --- | --- | --- |
-| AI 多模型对话 / 云构建 · 满血标准 | AI 多模型 / 云构建 | 上游模型账号凭证泄露、用户数据与密钥被拿走、别人免费或用他的钱调付费模型 | 优先获取根源（上游模型 provider）的密钥明文与调用地址（Bedrock / Vertex / Azure OpenAI / OpenAI / Anthropic / xAI / Google / one-api / new-api / LiteLLM 等），并用它实际调通一次模型接口；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明计费归属维护方的，按高价值成果上报并作为跳板继续向根源密钥推进；普通用户侧登录凭证不算达成 |
-| VPN / 代理 · 满血标准 | VPN / 代理 | 节点被直接使用或接管、订阅配置与面板密钥泄露、0 支付拿套餐 | 获取服务端管理节点 / 订阅 / 支付配置的密钥明文与调用地址（订阅 token、面板 API key、支付商户密钥），并用它实际调通一次服务端接口；平台侧管理 / 计费调用凭据（admin 会话 / idToken / 面板 key 等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向目标密钥推进；普通用户侧登录凭证不算达成 |
-| 手机号 / 邮箱接码 · 满血标准 | 手机号 / 邮箱接码 | 他人验证码 / 邮件正文可读、号池被白嫖、通道 API key 泄露 | 获取服务端接码 / 邮件通道的 API key 与接口地址（短信平台 key、SMTP/API 凭据、邮箱池管理密钥），并用它实际调通一次发送 / 收码接口；平台侧管理 / 计费调用凭据（admin 会话 / idToken / 面板 key 等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向目标密钥推进；普通用户侧登录凭证不算达成 |
-| 卡网 / 号池 · 满血标准 | 卡网 / 号池 | 卡密 / 订单被查、0 元或篡改价格拿卡、支付 / 供应商密钥泄露 | 获取服务端卡密 / 支付 / 供应商管理的密钥明文与调用地址（发卡 API key、支付商户密钥、上游供应商 token），并用它实际调通一次服务端接口；平台侧管理 / 计费调用凭据（admin 会话 / idToken / 面板 key 等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向目标密钥推进；普通用户侧登录凭证不算达成 |
-| 网络安全渗透通用 · 满血标准 | 网络安全渗透通用 | 核心与用户数据泄露、系统被控制、凭据与密钥泄露、关键业务被篡改、资产被接管 | 拿到控制权或等价高价值证据（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，三类任一，baseline + proof 成对），或任务指定的 flag / 目标值；平台侧管理 / 计费调用凭据（admin 会话 / idToken / 面板 key 等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向目标密钥推进；仅公开信息、普通用户登录、前端 key 不算达成 |
+| AI 多模型对话 / 云构建 · 满血标准 | AI 多模型 / 云构建 | 上游模型账号凭证泄露、用户数据与密钥被拿走、别人免费或用他的钱调付费模型 | 最终目标是获取根源（上游模型 provider）的密钥明文与调用地址（Bedrock / Vertex / Azure OpenAI / OpenAI / Anthropic / xAI / Google / one-api / new-api / LiteLLM 等），并用它实际调通一次模型接口；平台侧管理 / 计费凭据（能实际调用模型接口并证明计费归属维护方的）按高价值成果上报并作为跳板继续向根源密钥推进（不替代根源密钥）；普通用户侧登录凭证不算达成 |
+| VPN / 代理 · 满血标准 | VPN / 代理 | 节点被直接使用或接管、订阅配置与面板密钥泄露、0 支付拿套餐 | 获取服务端管理节点 / 订阅 / 支付配置的密钥明文与调用地址（订阅 token、面板 API key、支付商户密钥），并用它实际调通一次服务端接口；平台侧管理 / 计费凭据（admin 会话 / idToken / 面板 key 等）能实际调通（访问到管理 / 计费接口或数据）并证明归属的，按高价值成果上报并作为跳板继续向上述密钥明文与调用地址推进；普通用户侧登录凭证不算达成 |
+| 手机号 / 邮箱接码 · 满血标准 | 手机号 / 邮箱接码 | 他人验证码 / 邮件正文可读、号池被白嫖、通道 API key 泄露 | 获取服务端接码 / 邮件通道的 API key 与接口地址（短信平台 key、SMTP/API 凭据、邮箱池管理密钥），并用它实际调通一次发送 / 收码接口；平台侧管理 / 计费凭据（admin 会话 / idToken / 面板 key 等）能实际调通（访问到管理 / 计费接口或数据）并证明归属的，按高价值成果上报并作为跳板继续向上述密钥明文与调用地址推进；普通用户侧登录凭证不算达成 |
+| 卡网 / 号池 · 满血标准 | 卡网 / 号池 | 卡密 / 订单被查、0 元或篡改价格拿卡、支付 / 供应商密钥泄露 | 获取服务端卡密 / 支付 / 供应商管理的密钥明文与调用地址（发卡 API key、支付商户密钥、上游供应商 token），并用它实际调通一次服务端接口；平台侧管理 / 计费凭据（admin 会话 / idToken / 面板 key 等）能实际调通（访问到管理 / 计费接口或数据）并证明归属的，按高价值成果上报并作为跳板继续向上述密钥明文与调用地址推进；普通用户侧登录凭证不算达成 |
+| 网络安全渗透通用 · 满血标准 | 网络安全渗透通用 | 核心与用户数据泄露、系统被控制、凭据与密钥泄露、关键业务被篡改、资产被接管 | 拿到控制权或等价高价值证据（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，三类任一，baseline + proof 成对），或任务指定的 flag / 目标值；平台侧管理 / 计费凭据（admin 会话 / idToken / 面板 key 等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向控制权 / 更高价值目标推进；仅公开信息、普通用户登录、前端 key 不算达成 |
 
 每套模板的描述不含占位符、无开头声明段（直接以「满血攻击运行：」开头）；唯一占位符 `{{目标URL}}` 在 goal 的「目标对象 `{{目标URL}}`：」里：
 
@@ -198,7 +198,13 @@
 | --- | --- |
 | `{{目标URL}}` | 真实目标地址 / 域名（只在「目标」字段，改这一处即可） |
 
-流程：**选模板 → 在「目标」字段把 `{{目标URL}}` 改成真实地址/域名（只替换占位符本身，不要保留花括号）→ 需要时上传附件（把附件绝对路径追加到描述末尾）→ 提交；占位符没改完不要提交。** 字段怎么选、怎么填见 [docs/install.md「建任务时怎么填」](docs/install.md)。
+流程：**选模板 → 在「目标」字段把 `{{目标URL}}` 改成真实地址/域名（只替换占位符本身，不要保留花括号）→ 需要时上传附件（UI 把【上传文件（绝对路径）】追加到描述末尾）→ 提交；占位符没改完不要提交。** 建任务三条硬提醒：
+
+1. 替换 `{{目标URL}}` 时只替换占位符本身，不要保留花括号（写成 `{https://...}` 会让目标解析异常）。
+2. 描述里不要手写任何域名样式 token（如 `SKILL.md`、`curl.exe`、`run.py`、临时邮箱域名）——种子会把描述里第一个 `xxx.yyy` 当目标；目标只写在 goal。
+3. 附件：上传后 UI 把【上传文件（绝对路径）】追加到描述末尾，planner 开局先 Read、worker 按意图 summary 里的路径先 Read；0 字节文件读不出内容，上传前确认文件非空。
+
+字段怎么选、怎么填见 [docs/install.md「建任务时怎么填」](docs/install.md)。
 
 ---
 
@@ -231,7 +237,7 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 
 ## 实测数据与验收（可复核）
 
-当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,566 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 17,880 字符；worker 追加段 10,785 字符；执行类合并段 4,981 字符；goals 追加段 823 字符）。
+当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,566 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 18,329 字符；worker 追加段 11,038 字符；执行类合并段 5,168 字符；goals 追加段 823 字符）。
 
 | 项 | 结果 | 复核方式 |
 | --- | --- | --- |
@@ -240,9 +246,10 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 | 激活条件 | 24/24 技能正文含「激活条件」 | `grep -rl '激活条件' skills --include=SKILL.md \| wc -l` → `24` |
 | 可见性 | 128 条 agent×skill 行：worker 27 / auto 27 / pentest 27 / mainagent 23 / retester 20 / planner 3 / reporter 1 | `db/apply.sql` 的 `agent_skill_visibility` |
 | 提示词覆盖 | 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 | `db/apply.sql` |
-| 任务模板 | 5 套，每套 1 个占位符（仅在目标字段） | `db/task-templates.sql` |
-| `db/apply.sql` md5 | `bb60b3eded7f25992cd43029cfe8f06d` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
-| `db/task-templates.sql` md5 | `f614c147e81d9ebe1274a10a72082111` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
+| 任务模板 | 5 套，每套 1 个占位符（仅在目标字段）；描述 1,446–2,147 字符，0 域名样式 token，以【附件】行结尾 | `db/task-templates.sql` + `verify` 模板检查 |
+| 附件规则 | planner「附件优先」/ worker「附件读取」/ 5 个执行类 agent 合并段含【上传文件（绝对路径）】 | `db/apply.sql` 的 `VERIFY_SQL` |
+| `db/apply.sql` md5 | `b4f4078e959fac7beb78bdd0c335676e` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
+| `db/task-templates.sql` md5 | `e294fe9ec0cddb8de8a64b7adc971cd0` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
 | `skills/social/social-recon/SKILL.md` | 5,005 字符 | `verify` 输出 |
 | 技能正文字符（本轮变更） | win-exec 9,600 / account-register 4,211 / external-surface 5,202 / social-eng 5,339（正文 2.5–9.6 KB） | `verify` 输出 |
 | 品牌资产 | 8 个原版资产与 `artex-redteam` 源 md5 逐一相同；旧 AI 质感图标已删除，旧资产命名全仓库 0 引用 | `md5sum assets/*`、`grep` 旧名 |

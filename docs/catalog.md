@@ -31,7 +31,7 @@
 | synthesis | `chain-synth` | 5,071 | 140 | ACD | 槽位模型（含 exec）、缺口意图、交接段、假设/面优先级/收敛信号、深度判据、攻击升级阶梯、攻击路径输出 |
 | synthesis | `weaponize` | 4,087 | 98 | TTP | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复；交付形态 |
 
-正文 2.5–9.6 KB，描述 96–211 字符（上限 500）。**24 个全部可见时 listing 3,566 / 8,000 字符（44%）**，留 2.2 倍余量（本轮未改任何 description，listing 不变）。
+正文 2.5–9.6 KB，描述 96–211 字符（上限 500）。**24 个全部可见时 listing 3,566 / 8,000 字符（44%）**，留 2.2 倍余量（本轮未改任何 description，listing 不变）。任务模板描述（`db/task-templates.sql`）本轮精简为 1,446–2,147 字符且 0 域名样式 token（种子安全），见 [install.md](install.md)「模板描述与种子」。
 
 **分组说明**：`hunt` 是清单层（试什么）——Web/API 清单（idor / hidden-surface / auth / logic / account-register / cred / rce / ssrf / upload / inject）+ 外网暴露面测绘（`external-surface`：子域、端口、TLS、指纹、接管、云存储/源码泄露、边界设备、版本 CVE 线索、邮件安全）+ Web 协议与流程层专项（`web-protocol`：请求走私、缓存投毒/欺骗、Host 头、CORS、WebSocket、HTTP/2 降级、OAuth/OIDC/SAML）；`internal` 是内网层（拿到内网可达点后）——内网侦察与横向（`internal-recon`）、AD 域渗透（`ad-attack`）、提权（`privesc`，含容器/K8s/云 IAM）、隧道/代理/端口转发（`tunnel-pivot`）、内网服务与中间件（`internal-service`）；`social` 是社会心理与社工层——`social-recon` 从公开渠道收集网站背景、动向、人员与供应链线索，按维护方画像（个人 / 小团队 / 外包 / 大厂 / 黑产团伙）做成本与反思成本换位思考，排出切入点优先级；`social-eng` 在技术面受阻或需要身份/凭据时，用钓鱼 / 冒充 / pretexting / 凭证收集页 / OAuth / MFA / 帮助台 / 供应链 / 招聘诱饵等把人员线索变成凭据或会话；**社工钓鱼类行为仅人工授权批准后执行**（任务描述 / 任务约束 / 人类提示（hint）中明确授权社工钓鱼测试或经 ARTEX 审批确认，默认视为未批准；无批准不派发也不执行相关意图，只在 fact / `[交接]` 记「需要人工授权批准」），`social-recon`（公开面 / 社会心理侦察）不变。所有技能产出按 `chain-synth` 打槽位、按 `finding-gate` 裁决（公开信息与「发了邮件」本身不是 finding）。
 

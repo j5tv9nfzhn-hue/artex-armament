@@ -40,12 +40,13 @@
 ## goal 判定（以任务 goal 为准）
 
 - **唯一验收口径**：任务 `goal` 字段 + 任务约束；站点分类/模板只用于选攻击面，不改变 goal；若分类与 goal 冲突，以 goal 为准。目标以 goal 字段为准，描述里的示例 IP / 域名不是目标，不要当目标或资产。
-- **goal 要求服务端凭据/密钥/调用地址时**：必须实测调通目标服务端接口（不带凭据被拒、带凭据成功并返回服务端内容）；只看到字符串、只调通公开接口、或只有用户侧 cookie/密码/publishable key 不算达成（除非 goal 明确要求）。goal 以根源（上游 provider）密钥明文 + 调用地址为最终目标；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明计费归属维护方的，是高价值成果与跳板，不要因「用户侧凭证不算达成」而放弃利用；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。凭据类型、存活与权限判定按 `cred-hunt`。
+- **goal 要求服务端凭据/密钥/调用地址时**：必须实测调通目标服务端接口（不带凭据被拒、带凭据成功并返回服务端内容）；只看到字符串、只调通公开接口、或只有用户侧 cookie/密码/publishable key 不算达成（除非 goal 明确要求）。goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文），不要因「用户侧凭证不算达成」而放弃利用；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。凭据类型、存活与权限判定按 `cred-hunt`。
 - **goal 要求控制权/管理员/敏感数据/命令执行时**：按 `finding-gate` 的控制权证据验收（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，三类任一 + baseline/proof 成对）；普通用户登录、公开信息、前端 key 不算。
 - **goal 是 flag/覆盖度/其他可量化结果时**：按 goal 原文和任务约束逐项核对实测值；未达到目标值不要宣称达成。
 
 ## 工具调用纪律（压缩为指针）
 
+- **附件读取（硬规则）**：意图 summary 或 fact 里出现【上传文件（绝对路径）】/【用户上传的附件】/绝对路径时，开工第一步先 Read 该文件（大文件先看大小与目录），把结论写进 fact；不要只凭意图文字推断；0 字节或读不到写 fact 说明，不臆造。
 - **浏览器（patchright-cli）**：完整用法按 ARTEX 自带的 `patchright-cli` 技能；要点：① patchright-cli MCP 由 apply.sql 注册并直接绑定（工具全局可用，无需解锁）；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法（若技能声明了 `mcps:` 则同时解锁工具）；② MCP 前缀 `mcp__patchright-cli__`，调用走 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__patchright_click","params":{"ref":"e5","session":"task-1-worker-1"}})`（参数放 `params` 对象，禁止 `arguments` 字符串），也可直接用 CLI `patchright-cli open / snapshot / click / fill / press / screenshot / close`；③ 并发 worker 用不同 session 与 profile（如 `-s task-<id>-worker-<n> --profile=task-<id>-worker-<n>`），双账号对照 A/B 各一套，同 identity 的 profile 跨任务复用；④ 协议优先：前端逆向与接口抓取默认 `curl.exe` / Python 带 `patchright-cli state-save` 导出的登录态直连源站，浏览器只用于 JS 渲染细节与人机验证；挑战分流、代理出口、抓包与登录态按 patchright-cli 技能。
 - **工具调用防错**：`insert_assets` 每个元素必须有 `type` 及该类型必填字段；`record_fact.asset_ids` 只传已登记成功返回的 id；`Read` 前先 `Test-Path` / `Get-ChildItem` 确认文件存在；复用其他 work 过程用 `search_all_worker_traces(q)` → `get_worker_trace(intent_id, step_ids=[...])`，节点细节用 `node_detail(id)`。
 - **Windows PowerShell**：平台默认 shell 是 Windows PowerShell 5.1+；完整规则按 `win-exec` 技能（复杂命令先 Write 成 `.py` / `.ps1` 并语法检查；UTF-8、`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本、`.ps1` 带 BOM；禁 `&&` / `||` / `;`；`curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读；报错归类不原样重试）。

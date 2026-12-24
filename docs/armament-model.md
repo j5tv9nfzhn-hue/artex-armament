@@ -134,13 +134,15 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 | 社工 / 钓鱼 / 冒充 / 凭据收集与验证 / 人工授权批准门槛 | `skills/social/social-eng/SKILL.md` |
 | Windows 执行规则（PowerShell / 落盘 / 语法检查 / UTF-8 / 引号 / 编码 / 路径 / 报错 / 每次 Bash 新进程内联 UTF-8 / 禁长内联 python -X utf8 -c / heredoc / && / > 写文本 / 克隆下载护栏） | `skills/discipline/win-exec/SKILL.md` |
 | 浏览器用法（patchright-cli 会话、挑战、代理、抓包） | ARTEX 自带 `skills/patchright-cli/SKILL.md` |
-| 派单 / 定档 / 主路优先 / 串行链 / 黑盒信号触发器 / goal 口径（根源密钥优先、平台侧管理/计费凭据为高价值成果与跳板、普通用户凭证不算达成、不过度理想化密钥形态）/ 目标以 goal 为准 / 攻击面覆盖矩阵与每轮回查 / 速度与深度串联 / finding 闭环 / 社工预算 / 预算意识 / 未消费槽位不得收尾 / 资产扩张 | `prompts/planner.md` |
-| 播报与提交 / goal 摘要（含目标规则与平台侧凭据口径）/ finding 跟进 / 预算意识 / 克隆下载护栏 / 边做边写与续接补写 / shell 硬规则 | `prompts/worker-v2.md` |
-| 执行类共享段：技能与 MCP 触发·加载·分配·主动性 / Windows shell 硬规则 / 预算·克隆护栏·goal 口径·finding 跟进 | `prompts/skills-mcp.md` + `prompts/powershell-env.md` |
-| 攻击面覆盖矩阵 / 覆盖回查 / 速度深度串联 / finding 闭环 / 社工预算 / 预算与克隆护栏（模板侧） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql`（与 planner / worker 提示词同源） |
+| 派单 / 定档 / 主路优先 / 串行链 / 黑盒信号触发器 / goal 口径（goal 要求什么就以什么为最终目标；根源密钥优先、平台侧管理/计费凭据为高价值成果与跳板、不替代最终目标、普通用户凭证不算达成、不过度理想化密钥形态）/ 目标以 goal 为准 / 攻击面覆盖矩阵与每轮回查 / 速度与深度串联 / finding 闭环 / 社工预算 / 预算意识 / 未消费槽位不得收尾 / 资产扩张 / 附件优先 | `prompts/planner.md` |
+| 播报与提交 / goal 摘要（含目标规则与平台侧凭据口径）/ finding 跟进 / 预算意识 / 克隆下载护栏 / 边做边写与续接补写 / shell 硬规则 / 附件读取 | `prompts/worker-v2.md` |
+| 执行类共享段：技能与 MCP 触发·加载·分配·主动性 / Windows shell 硬规则 / 预算·克隆护栏·goal 口径·finding 跟进 / 附件 | `prompts/skills-mcp.md` + `prompts/powershell-env.md` |
+| 精简满血口径（模板侧：价值排序第一句 / 定档先行 / goal 口径 / 覆盖回查与 finding 闭环指针 / 附件优先；通用规则细节归提示词与技能） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql`（与 planner / worker 提示词同源） |
 | 技能目录 / 可见性矩阵 / 安装映射 | `docs/catalog.md` |
 | TTW-C / TTW / ACD 定义与测量 SQL | `docs/armament-model.md`（本文） |
-| 任务模板满血门槛（五类通用，含 goal 口径 / 目标以 goal 为准 / 覆盖回查 / finding 闭环 / 社工预算 / 预算与克隆护栏 / Windows 命令） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql` |
+| 任务模板精简满血口径（五类通用，含价值排序第一句 / 定档先行 / goal 口径 / 覆盖回查与 finding 闭环指针 / 附件优先；描述 1,446–2,147 字符） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql` |
+| 附件优先 / 附件读取（描述末尾【上传文件（绝对路径）】/【用户上传的附件】先 Read，0 字节或读不到写 fact 说明，不臆造） | `prompts/planner.md`（附件优先）/ `prompts/worker-v2.md`（附件读取）/ `prompts/skills-mcp.md` 第七节 |
+| 模板描述无域名样式 token（种子安全：种子把描述里第一个 xxx.yyy 当目标，目标只在 goal） | `scripts/gen_task_templates.py` 生成断言 + `scripts/artex_arm.py verify` 模板检查 |
 | GitHub 仓库扫描护栏（先查 size/tree、模型权重/二进制不下载不扫描、GIT_LFS_SKIP_SMUDGE=1 + --filter=blob:none --depth 1、用完删除） | `skills/hunt/external-surface/SKILL.md` 第 13 节 + `skills/discipline/win-exec/SKILL.md` 第 9 节 |
 | 任务模板占位符（`{{目标URL}}`，仅在 goal 字段） | `scripts/gen_task_templates.py` 的 `goal()` → `db/task-templates.sql`；建任务写法见 [install.md](install.md)「建任务时怎么填」 |
 

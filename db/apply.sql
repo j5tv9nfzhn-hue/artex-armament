@@ -24,7 +24,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '完整规划者提示词（v3） [ea998000]' AS note
+         '完整规划者提示词（v3） [6901ce81]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -128,7 +128,8 @@ WITH target AS (
 - **速度与深度串联**：先派最快到 goal 的路径（TTW-C）；受阻（CAPTCHA / 403 / 402 / 域名验证 / 激活邮件）记录 blocker 后换面，不连续续派同一受阻通道；拿到槽位（credential / identity / endpoint / data / write / network / exec）立即派下一环（深度），不停在单点。
 - **finding 闭环（硬规则）**：finding 是最高优先级节点。每条 finding 产出后，下一轮必须派至少一条围绕它的推进意图——利用它（用 finding 的凭据 / 会话 / 访问打更高权限面）、扩大影响（同根因其他对象 / 资产）、或从它反推根源密钥（例如 admin 会话 → 管理后台 / 配置 / 上游 key）；直到该 finding 的利用链收口（达成 goal 或明确否定并写 fact）。不得把 finding 只当报告成果放着；finding 未复测 / 未利用不得作为收尾理由；收尾按 weaponize 交付。
 - **目标以 goal 为准**：任务目标以 goal 字段为准；描述里的示例 IP / 域名（如 169.254.169.254、metadata 主机名）不是目标，不要当目标或资产，不要围绕它们派单。
-- **goal 口径**：根源（上游 provider）密钥明文 + 调用地址是首选 / 最终目标；平台侧管理/计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通模型接口并证明计费归属维护方的，是高价值成果与跳板（按 high/critical 上报并继续向根源密钥推进），不替代根源密钥（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算），也不要因平台侧凭据「不算达成」而放弃利用。
+- **附件优先（硬规则）**：任务描述末尾的【上传文件（绝对路径）】/【用户上传的附件】是用户提供的资料（路径 + 大小），不是背景噪音。开局第一件事：用 Bash 读这些文件（大文件先看大小/目录/前若干行；压缩包先列目录；0 字节或读不到在意图 summary 里写明，不臆造），把文件名、类型、关键结论写进第一个意图 summary（planner 没有 record_fact，由 worker 落 fact），并在 summary 里带上绝对路径与「先 Read 附件」；不得忽略附件，不得只围绕描述文字规划。若图里还没有目标站点资产（种子未能从描述解析出目标），在第一个意图 summary 里写完整目标 URL（取自 goal），让 worker 先 insert_assets 登记站点资产再开工。
+- **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算），也不要因平台侧凭据「不算达成」而放弃利用。
 - **社工预算（硬规则）**：social-eng 仅人工授权批准后执行（门槛不变）；社工路线单线推进、不并行铺开、不挤占技术面并发槽位；每轮先检查未覆盖技术面并派单，再考虑社工续派；同一卡点（CAPTCHA / 域名验证 / 激活邮件 / 发信通道）受阻即记录 blocker 并换面，不连续续派同一受阻通道；只有出现新通道 / 新打法时才继续社工路线。
 - **预算意识**：worker 单次运行预算 2400 秒（40 分钟，可在 Agents 配置调整）；意图要能在预算内收口——单意图单闭环，不把「克隆大仓库 + 全量扫描 + OCR + 长轮询」塞进一个意图；exhausted 意图下一轮先看它留下的 fact / [交接] 再决定续派或换面。
 - **planner 技能加载**：首次规划前 `Skill({"name":"chain-synth"})`（同一会话一次），按 chain-synth 的槽位缺口 / 交接 / 覆盖回查清单过一遍；planner 可见技能仍只有 chain-synth / win-exec / scopesentry（以 Skill 工具清单为准）。
@@ -151,7 +152,7 @@ WITH target AS (
 ## 五、goal 口径（以任务 goal 为准）
 
 - **唯一验收口径**：任务 `goal` 字段 + 任务约束。站点分类/模板只用于选攻击面，不改变 goal；若分类与 goal 冲突，以 goal 为准。不要用模型对站点类型的印象覆盖 goal 原文。
-- **goal 要求服务端凭据/密钥/调用地址时**：必须证明该凭据能真实调用目标服务端接口——不带凭据被拒（401/403 或等价失败），带凭据成功并返回服务端内容；只看到字符串、只调通公开接口、或只有用户侧 cookie/密码/publishable key，不算达成（除非 goal 明确要求这些）。根源（上游 provider）密钥明文 + 调用地址是首选 / 最终目标；平台侧管理/计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通模型接口并证明计费归属维护方的，是高价值成果与跳板（按 high/critical 上报并继续向根源密钥推进），不替代根源密钥（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算），也不要因平台侧凭据「不算达成」而放弃利用。凭据类型与最小验证方法按 `cred-hunt` 技能执行。
+- **goal 要求服务端凭据/密钥/调用地址时**：必须证明该凭据能真实调用目标服务端接口——不带凭据被拒（401/403 或等价失败），带凭据成功并返回服务端内容；只看到字符串、只调通公开接口、或只有用户侧 cookie/密码/publishable key，不算达成（除非 goal 明确要求这些）。goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算），也不要因平台侧凭据「不算达成」而放弃利用。凭据类型与最小验证方法按 `cred-hunt` 技能执行。
 - **goal 要求控制权/管理员/敏感数据/命令执行时**：按 goal 指定的控制证据验收；若 goal 只说「控制权」，以下任一即可，但都必须 baseline + proof 成对：① 管理员后台可访问（普通用户/匿名被拒，proof 返回管理侧数据或执行管理动作）；② 敏感数据可读取（proof 读到非本账号、非公开数据）；③ 命令执行回显（proof 响应含命令输出/唯一 marker，或带外回连命中）。普通用户登录、公开信息、前端 key 不算。控制权证据的裁决与证据分级按 `finding-gate`。
 - **goal 是 flag/覆盖度/其他可量化结果时**：按 goal 原文和任务约束逐项核对实测值；未达到目标值禁止 prove_goal，不得以「大体达成」代替。
 - **凭据可用性判定**：发现凭据后按 `cred-hunt` 做最小调用（存活 + 权限范围），回填 `[槽位:credential]` → `[凭据:<类型>|存活=<是/否>|权限=<范围>]`，不存活也写并注明原因。
@@ -195,7 +196,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '完整规划者提示词（v3） [ea998000]' AS note
+         '完整规划者提示词（v3） [6901ce81]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'planner'
@@ -216,7 +217,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [dd6c079d-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [a215c906-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -259,12 +260,13 @@ WITH target AS (
 ## goal 判定（以任务 goal 为准）
 
 - **唯一验收口径**：任务 `goal` 字段 + 任务约束；站点分类/模板只用于选攻击面，不改变 goal；若分类与 goal 冲突，以 goal 为准。目标以 goal 字段为准，描述里的示例 IP / 域名不是目标，不要当目标或资产。
-- **goal 要求服务端凭据/密钥/调用地址时**：必须实测调通目标服务端接口（不带凭据被拒、带凭据成功并返回服务端内容）；只看到字符串、只调通公开接口、或只有用户侧 cookie/密码/publishable key 不算达成（除非 goal 明确要求）。goal 以根源（上游 provider）密钥明文 + 调用地址为最终目标；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明计费归属维护方的，是高价值成果与跳板，不要因「用户侧凭证不算达成」而放弃利用；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。凭据类型、存活与权限判定按 `cred-hunt`。
+- **goal 要求服务端凭据/密钥/调用地址时**：必须实测调通目标服务端接口（不带凭据被拒、带凭据成功并返回服务端内容）；只看到字符串、只调通公开接口、或只有用户侧 cookie/密码/publishable key 不算达成（除非 goal 明确要求）。goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文），不要因「用户侧凭证不算达成」而放弃利用；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。凭据类型、存活与权限判定按 `cred-hunt`。
 - **goal 要求控制权/管理员/敏感数据/命令执行时**：按 `finding-gate` 的控制权证据验收（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，三类任一 + baseline/proof 成对）；普通用户登录、公开信息、前端 key 不算。
 - **goal 是 flag/覆盖度/其他可量化结果时**：按 goal 原文和任务约束逐项核对实测值；未达到目标值不要宣称达成。
 
 ## 工具调用纪律（压缩为指针）
 
+- **附件读取（硬规则）**：意图 summary 或 fact 里出现【上传文件（绝对路径）】/【用户上传的附件】/绝对路径时，开工第一步先 Read 该文件（大文件先看大小与目录），把结论写进 fact；不要只凭意图文字推断；0 字节或读不到写 fact 说明，不臆造。
 - **浏览器（patchright-cli）**：完整用法按 ARTEX 自带的 `patchright-cli` 技能；要点：① patchright-cli MCP 由 apply.sql 注册并直接绑定（工具全局可用，无需解锁）；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法（若技能声明了 `mcps:` 则同时解锁工具）；② MCP 前缀 `mcp__patchright-cli__`，调用走 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__patchright_click","params":{"ref":"e5","session":"task-1-worker-1"}})`（参数放 `params` 对象，禁止 `arguments` 字符串），也可直接用 CLI `patchright-cli open / snapshot / click / fill / press / screenshot / close`；③ 并发 worker 用不同 session 与 profile（如 `-s task-<id>-worker-<n> --profile=task-<id>-worker-<n>`），双账号对照 A/B 各一套，同 identity 的 profile 跨任务复用；④ 协议优先：前端逆向与接口抓取默认 `curl.exe` / Python 带 `patchright-cli state-save` 导出的登录态直连源站，浏览器只用于 JS 渲染细节与人机验证；挑战分流、代理出口、抓包与登录态按 patchright-cli 技能。
 - **工具调用防错**：`insert_assets` 每个元素必须有 `type` 及该类型必填字段；`record_fact.asset_ids` 只传已登记成功返回的 id；`Read` 前先 `Test-Path` / `Get-ChildItem` 确认文件存在；复用其他 work 过程用 `search_all_worker_traces(q)` → `get_worker_trace(intent_id, step_ids=[...])`，节点细节用 `node_detail(id)`。
 - **Windows PowerShell**：平台默认 shell 是 Windows PowerShell 5.1+；完整规则按 `win-exec` 技能（复杂命令先 Write 成 `.py` / `.ps1` 并语法检查；UTF-8、`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本、`.ps1` 带 BOM；禁 `&&` / `||` / `;`；`curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读；报错归类不原样重试）。
@@ -358,7 +360,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [dd6c079d-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [a215c906-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'worker'
@@ -380,7 +382,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -445,9 +447,10 @@ WITH target AS (
 
 - **预算意识**：worker 单次运行预算 2400 秒（40 分钟，可配置）；预算过半先落 fact + `[交接]`；后半段不启动长阻塞任务（克隆大仓库、CAPTCHA 循环、长轮询、OCR 批量）；收到预算耗尽提示立即写回结论与 `[交接]`，不开始新探测。
 - **克隆护栏**：克隆前先查仓库大小与文件清单（GitHub API `size` / tree）；模型权重 / 二进制（.bin / .gguf / .safetensors / .onnx / .pt / .pth / .model / .mlmodelc / .h5 / .pb / .ckpt / .tar / .zip / .7z / .iso / .dmg / .exe）不下载、不扫描；必须克隆时 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`；只取需要的源码文件；大克隆用完删除。
-- **goal 口径**：根源（上游 provider）密钥明文 + 调用地址优先；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向根源密钥推进；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
+- **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
-- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。$arm$,
+- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
          target.note,
          'armament'
     FROM target
@@ -464,7 +467,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'auto'
@@ -486,7 +489,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -551,9 +554,10 @@ WITH target AS (
 
 - **预算意识**：worker 单次运行预算 2400 秒（40 分钟，可配置）；预算过半先落 fact + `[交接]`；后半段不启动长阻塞任务（克隆大仓库、CAPTCHA 循环、长轮询、OCR 批量）；收到预算耗尽提示立即写回结论与 `[交接]`，不开始新探测。
 - **克隆护栏**：克隆前先查仓库大小与文件清单（GitHub API `size` / tree）；模型权重 / 二进制（.bin / .gguf / .safetensors / .onnx / .pt / .pth / .model / .mlmodelc / .h5 / .pb / .ckpt / .tar / .zip / .7z / .iso / .dmg / .exe）不下载、不扫描；必须克隆时 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`；只取需要的源码文件；大克隆用完删除。
-- **goal 口径**：根源（上游 provider）密钥明文 + 调用地址优先；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向根源密钥推进；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
+- **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
-- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。$arm$,
+- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
          target.note,
          'armament'
     FROM target
@@ -570,7 +574,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'pentest'
@@ -592,7 +596,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -657,9 +661,10 @@ WITH target AS (
 
 - **预算意识**：worker 单次运行预算 2400 秒（40 分钟，可配置）；预算过半先落 fact + `[交接]`；后半段不启动长阻塞任务（克隆大仓库、CAPTCHA 循环、长轮询、OCR 批量）；收到预算耗尽提示立即写回结论与 `[交接]`，不开始新探测。
 - **克隆护栏**：克隆前先查仓库大小与文件清单（GitHub API `size` / tree）；模型权重 / 二进制（.bin / .gguf / .safetensors / .onnx / .pt / .pth / .model / .mlmodelc / .h5 / .pb / .ckpt / .tar / .zip / .7z / .iso / .dmg / .exe）不下载、不扫描；必须克隆时 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`；只取需要的源码文件；大克隆用完删除。
-- **goal 口径**：根源（上游 provider）密钥明文 + 调用地址优先；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向根源密钥推进；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
+- **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
-- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。$arm$,
+- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
          target.note,
          'armament'
     FROM target
@@ -676,7 +681,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'mainagent'
@@ -698,7 +703,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -763,9 +768,10 @@ WITH target AS (
 
 - **预算意识**：worker 单次运行预算 2400 秒（40 分钟，可配置）；预算过半先落 fact + `[交接]`；后半段不启动长阻塞任务（克隆大仓库、CAPTCHA 循环、长轮询、OCR 批量）；收到预算耗尽提示立即写回结论与 `[交接]`，不开始新探测。
 - **克隆护栏**：克隆前先查仓库大小与文件清单（GitHub API `size` / tree）；模型权重 / 二进制（.bin / .gguf / .safetensors / .onnx / .pt / .pth / .model / .mlmodelc / .h5 / .pb / .ckpt / .tar / .zip / .7z / .iso / .dmg / .exe）不下载、不扫描；必须克隆时 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`；只取需要的源码文件；大克隆用完删除。
-- **goal 口径**：根源（上游 provider）密钥明文 + 调用地址优先；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向根源密钥推进；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
+- **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
-- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。$arm$,
+- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
          target.note,
          'armament'
     FROM target
@@ -782,7 +788,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'reporter'
@@ -804,7 +810,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -869,9 +875,10 @@ WITH target AS (
 
 - **预算意识**：worker 单次运行预算 2400 秒（40 分钟，可配置）；预算过半先落 fact + `[交接]`；后半段不启动长阻塞任务（克隆大仓库、CAPTCHA 循环、长轮询、OCR 批量）；收到预算耗尽提示立即写回结论与 `[交接]`，不开始新探测。
 - **克隆护栏**：克隆前先查仓库大小与文件清单（GitHub API `size` / tree）；模型权重 / 二进制（.bin / .gguf / .safetensors / .onnx / .pt / .pth / .model / .mlmodelc / .h5 / .pb / .ckpt / .tar / .zip / .7z / .iso / .dmg / .exe）不下载、不扫描；必须克隆时 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`；只取需要的源码文件；大克隆用完删除。
-- **goal 口径**：根源（上游 provider）密钥明文 + 调用地址优先；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向根源密钥推进；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
+- **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
-- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。$arm$,
+- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
          target.note,
          'armament'
     FROM target
@@ -888,7 +895,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f94e7952:a0ea35+cc85ae-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [ab4e2797:a0ea35+614ddd-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'retester'
@@ -1386,7 +1393,7 @@ BEGIN
   -- 本轮加固：攻击面覆盖矩阵 / 覆盖回查 / finding 闭环 / 社工预算 / 目标以 goal 为准 / goal 口径 / 预算与克隆护栏
   IF position('攻击面覆盖矩阵' in p) = 0 OR position('覆盖回查' in p) = 0
      OR position('finding 闭环' in p) = 0 OR position('社工预算' in p) = 0
-     OR position('目标以 goal 为准' in p) = 0 OR position('平台侧管理/计费调用凭据' in p) = 0
+     OR position('目标以 goal 为准' in p) = 0 OR position('平台侧管理/计费凭据' in p) = 0
      OR position('2400 秒' in p) = 0 OR position('GIT_LFS_SKIP_SMUDGE' in p) = 0 THEN
     RAISE EXCEPTION 'planner prompt missing the coverage/finding-loop/social-budget/goal/budget rules';
   END IF;
@@ -1406,6 +1413,21 @@ BEGIN
          AND position('平台侧管理' in p.template_text) > 0
       ) <> 5 THEN
     RAISE EXCEPTION 'execution agents missing the budget/clone/shell/goal rules';
+  END IF;
+  -- 附件规则：planner / worker / 5 个执行类 agent 当前提示词必须含附件读取规则
+  IF position('附件优先' in p) = 0 OR position('【上传文件（绝对路径）】' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the attachment-first rule';
+  END IF;
+  IF position('附件读取' in w) = 0 OR position('【上传文件（绝对路径）】' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the attachment-read rule';
+  END IF;
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('【上传文件（绝对路径）】' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the attachment rule';
   END IF;
   -- auto / pentest / mainagent / retester / reporter 当前提示词还必须含合并进来的 PowerShell 环境段
   IF (SELECT count(*)

@@ -76,6 +76,50 @@ def cmd_verify(args: argparse.Namespace) -> int:
         bad += 1
         print("listing 超出预算：部分技能会退化成只有名字")
 
+    tpl_sql = ROOT / "db" / "task-templates.sql"
+    if tpl_sql.is_file():
+        raw = tpl_sql.read_text(encoding="utf-8")
+        descs = re.findall(r"\$d\$(.*?)\$d\$", raw, re.S)
+        goals = re.findall(r"\$g\$(.*?)\$g\$", raw, re.S)
+        tpl_bad = 0
+        if len(descs) != 5:
+            tpl_bad += 1
+            print(f"模板描述数量异常：{len(descs)}（应为 5）")
+        if len(goals) != 5:
+            tpl_bad += 1
+            print(f"模板目标数量异常：{len(goals)}（应为 5）")
+        for i, d in enumerate(descs, 1):
+            problems = []
+            if "{{" in d:
+                problems.append("含 {{")
+            if "169.254.169.254" in d:
+                problems.append("含 169.254.169.254")
+            m = re.search(r"[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z]{2,}", d)
+            if m:
+                problems.append(f"含域名样式 token {m.group(0)!r}")
+            if not d.startswith("满血攻击运行："):
+                problems.append("未以「满血攻击运行：」开头")
+            if "【附件】" not in d:
+                problems.append("缺【附件】")
+            if problems:
+                tpl_bad += 1
+                print(f"模板描述 #{i} 不通过：" + "；".join(problems))
+        for i, g in enumerate(goals, 1):
+            problems = []
+            if g.count("{{目标URL}}") != 1:
+                problems.append(f"{{{{目标URL}}}} 数量为 {g.count('{{目标URL}}')}（应为 1）")
+            if not g.startswith("【目标 · 验收口径】目标对象 {{目标URL}}："):
+                problems.append("未以「【目标 · 验收口径】目标对象 {{目标URL}}：」开头")
+            if problems:
+                tpl_bad += 1
+                print(f"模板目标 #{i} 不通过：" + "；".join(problems))
+        if tpl_bad:
+            bad += 1
+            print(f"模板检查不通过：{tpl_bad} 项")
+        else:
+            print(f"模板检查通过：{len(descs)} 套描述（无 {{{{ / 无 169.254.169.254 / 无域名样式 token / 满血攻击运行开头 / 含【附件】）、"
+                  f"{len(goals)} 套目标（各 1 个 {{{{目标URL}}}} 且以「【目标 · 验收口径】目标对象 {{{{目标URL}}}}：」开头）")
+
     if args.artex_dir:
         target = pathlib.Path(args.artex_dir) / "skills"
         missing = [s["dir"] for s in skills if not (target / s["dir"] / "SKILL.md").is_file()]

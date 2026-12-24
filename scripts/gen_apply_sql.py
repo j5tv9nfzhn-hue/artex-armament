@@ -484,7 +484,7 @@ BEGIN
   -- 本轮加固：攻击面覆盖矩阵 / 覆盖回查 / finding 闭环 / 社工预算 / 目标以 goal 为准 / goal 口径 / 预算与克隆护栏
   IF position('攻击面覆盖矩阵' in p) = 0 OR position('覆盖回查' in p) = 0
      OR position('finding 闭环' in p) = 0 OR position('社工预算' in p) = 0
-     OR position('目标以 goal 为准' in p) = 0 OR position('平台侧管理/计费调用凭据' in p) = 0
+     OR position('目标以 goal 为准' in p) = 0 OR position('平台侧管理/计费凭据' in p) = 0
      OR position('2400 秒' in p) = 0 OR position('GIT_LFS_SKIP_SMUDGE' in p) = 0 THEN
     RAISE EXCEPTION 'planner prompt missing the coverage/finding-loop/social-budget/goal/budget rules';
   END IF;
@@ -504,6 +504,21 @@ BEGIN
          AND position('平台侧管理' in p.template_text) > 0
       ) <> 5 THEN
     RAISE EXCEPTION 'execution agents missing the budget/clone/shell/goal rules';
+  END IF;
+  -- 附件规则：planner / worker / 5 个执行类 agent 当前提示词必须含附件读取规则
+  IF position('附件优先' in p) = 0 OR position('【上传文件（绝对路径）】' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the attachment-first rule';
+  END IF;
+  IF position('附件读取' in w) = 0 OR position('【上传文件（绝对路径）】' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the attachment-read rule';
+  END IF;
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('【上传文件（绝对路径）】' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the attachment rule';
   END IF;
   -- auto / pentest / mainagent / retester / reporter 当前提示词还必须含合并进来的 PowerShell 环境段
   IF (SELECT count(*)

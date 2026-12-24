@@ -21,12 +21,12 @@
 
 | agent | 内置 v1 | 本包正文 | 合并后 |
 | --- | --- | --- | --- |
-| planner | 4,343 字符（不再使用） | 完整 v3 17,880 字符 | 17,880 字符 |
-| worker | 1,155 字符 | 追加段 10,785 字符（含技能/MCP 契约、技能加载检查点、预算意识、克隆护栏与 shell 硬规则） | 11,942 字符 |
-| auto / pentest / mainagent / reporter / retester | 各自内置 v1（不变） | 合并追加 4,981 字符（`powershell-env` 823 + `skills-mcp` 4,156） | 内置 v1 + 4,981 字符 |
+| planner | 4,343 字符（不再使用） | 完整 v3 18,329 字符 | 18,329 字符 |
+| worker | 1,155 字符 | 追加段 11,038 字符（含技能/MCP 契约、技能加载检查点、预算意识、克隆护栏、附件读取与 shell 硬规则） | 12,081 字符 |
+| auto / pentest / mainagent / reporter / retester | 各自内置 v1（不变） | 合并追加 5,168 字符（`powershell-env` 823 + `skills-mcp` 4,343） | 内置 v1 + 5,168 字符 |
 | goals | 904 字符（不变） | 追加段 823 字符（仅 `powershell-env`） | 1,729 字符 |
 
-- 源文件：`prompts/planner.md`（完整提示词，17,880 字符正文）、`prompts/worker-v2.md`（worker 追加段，10,785 字符正文）、`prompts/powershell-env.md`（PowerShell 环境段，823 字符正文：goals 与 5 个执行类 agent 共用）、`prompts/skills-mcp.md`（技能/MCP 共享契约段，4,156 字符正文：auto / pentest / mainagent / reporter / retester）
+- 源文件：`prompts/planner.md`（完整提示词，18,329 字符正文）、`prompts/worker-v2.md`（worker 追加段，11,038 字符正文）、`prompts/powershell-env.md`（PowerShell 环境段，823 字符正文：goals 与 5 个执行类 agent 共用）、`prompts/skills-mcp.md`（技能/MCP 共享契约段，4,343 字符正文：auto / pentest / mainagent / reporter / retester）
 - 合并方式：`scripts/gen_apply_sql.py` 的 `prompt_block` 支持 `files` 列表：5 个执行类 agent 的单个提示词条目按顺序拼接 `powershell-env` + `skills-mcp` 正文，写入同一版本；`note` 记录合并摘要 + 各段摘要（`[合并摘要:段1+段2-base md5]`），幂等并保留 base md5 语义（内置 v1 变化时重跑会自动生成新版本）。`goals` 仍是单条目 `powershell-env`。
 - 生成 SQL：`scripts/gen_apply_sql.py` → `db/apply.sql`
 - 播种逻辑：ARTEX 的 `SeedPromptIfEmpty` 只在 `current_prompt_id IS NULL` 时补版本，所以新版本不会被启动覆盖
@@ -103,7 +103,7 @@ agent 统一在 Windows PowerShell 5.1+ 下执行命令，不使用非 PowerShel
 - **速度与深度串联**（planner）：先派最快到 goal 的路径（TTW-C）；受阻记录 blocker 换面，不连续续派同一受阻通道；拿到槽位立即派下一环。
 - **finding 闭环**（planner / worker / 模板）：finding 是最高优先级节点；每条 finding 后下一轮必须派推进意图（利用 / 扩大影响 / 反推根源密钥），直到利用链收口；finding 未复测 / 未利用不得作为收尾理由；worker 报 finding 时把可利用凭据 / 入口 / 下一步写进 fact + `[交接]`。
 - **社工预算**（planner / social-eng / 模板）：人工授权门槛不变；社工路线单线推进、不挤占技术面；每轮先补未覆盖技术面再考虑社工续派；同一卡点受阻即停手换面，不连续续派同一受阻通道；只有出现新通道 / 新打法才继续。
-- **goal 口径**（planner / worker / 模板 / skills-mcp）：根源（上游 provider）密钥明文 + 调用地址为首选 / 最终目标；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明计费归属维护方的，按高价值成果上报并作为跳板继续向根源密钥推进（不替代根源密钥）；普通用户侧登录凭证不算达成；不过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
+- **goal 口径**（planner / worker / 模板 / skills-mcp）：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理 / 计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理 / 计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **目标以 goal 为准**（planner / worker / 模板）：描述里的示例 IP / 域名不是目标，不要当目标或资产；AI 模板第⑧条去掉字面 IP / 主机名（改为「实例元数据地址 / 云厂商 metadata 主机名」），避免 seed 误判；替换 `{{目标URL}}` 时只替换占位符本身，不要保留花括号。
 - **预算意识**（planner / worker / skills-mcp / 模板）：worker 单次运行预算 2400 秒（40 分钟，可配置）；预算过半先落 fact + `[交接]`；后半段不启动长阻塞任务（克隆大仓库、CAPTCHA 循环、长轮询、OCR 批量）；收到预算耗尽提示立即写回结论与 `[交接]`；意图在预算内收口（单意图单闭环）。
 - **克隆 / 下载护栏**（win-exec / external-surface / worker / skills-mcp / 模板）：克隆前查仓库大小与文件清单（GitHub API `size` / tree）；模型权重 / 二进制不下载不扫描；必须克隆用 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`；只取需要的源码文件；大克隆用完删除。
@@ -112,3 +112,14 @@ agent 统一在 Windows PowerShell 5.1+ 下执行命令，不使用非 PowerShel
 - **account-register 实战补充**：激活邮件迟迟不到（Brevo 在 catchmail 被压制，换 tempmo.com 后 ~90s 到达，fact #181）→ 换 tempmo / puretempmail 再试，不要在同一邮箱服务上反复重注册。
 - **技能 description 未改**：24 技能全可见 listing 仍为 3,566 / 8,000（44%）；`social-recon` 仍 5,005 字符；`win-exec` 9,600 / `account-register` 4,211 / `external-surface` 5,202 / `social-eng` 5,339 字符。
 - **ARTEX 运行时可调项**：`agents.run_seconds`（worker 2400 秒）、`agents.max_turns`、`agents.wrapup_prompt` / `wrapup_max_turns`、`tasks.timeout_seconds`、`tasks.plan_heartbeat_seconds`、`task_llm_profiles` failover 链说明见 [install.md「ARTEX 运行时可调项（本机已配置）」](install.md#artex-运行时可调项本机已配置)。
+
+## 八、本轮加固（2026-12-24，任务 #3 实测后）
+
+任务 #3（freedomgpt.com，描述 5,000 字符 + 0 字节附件）暴露的问题与本轮对应改动：
+
+- **模板描述精简**（`scripts/gen_task_templates.py`）：`CORE` 从 3,516 字符精简为 580 字符，只保留任务特有规则与指针（价值排序第一句「维护方最怕」、定档先行 / 第 0 步分类、通用规则指针、goal 唯一验收口径、覆盖回查与 finding 闭环指针、附件优先）；证据双轨 / 槽位与交接 / 技能按面加载 / 账号注册 / 社工门槛与预算 / 预算与克隆护栏 / Windows shell / 边做边写 / 写入与利用等已在 ARAR-23 写进 planner / worker / skills-mcp / powershell-env 提示词，描述不再重复。`DELIVERY` 末尾追加【附件】指针。描述长度：AI 2,147 / VPN 1,498 / 手机号·邮箱接码 1,503 / 卡网·号池 1,446 / 通用 2,067 字符（原 4,299–5,000）。
+- **种子安全**（`scripts/gen_task_templates.py` + `scripts/artex_arm.py verify`）：任务 #3 种子把描述里的 `SKILL.md` 当成目标 `https://skill.md`。描述现在必须 0 域名样式 token（`[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z]{2,}`，含 `SKILL.md` / `apply.sql` / `curl.exe` / `run.py` / 临时邮箱域名等）、无 `{{`、无 `169.254.169.254`、以「满血攻击运行：」开头、以【附件】行结尾；goal 各含且仅含 1 个 `{{目标URL}}` 且以「【目标 · 验收口径】目标对象 {{目标URL}}：」开头。生成时断言 + `verify` 模板检查双重把关。
+- **附件优先 / 附件读取**（planner / worker / skills-mcp）：planner「附件优先（硬规则）」——描述末尾【上传文件（绝对路径）】/【用户上传的附件】是用户资料，开局第一件事用 Bash 读（大文件先看大小 / 目录 / 前若干行，压缩包先列目录），把文件名、类型、关键结论写进第一个意图 summary 并带上绝对路径与「先 Read 附件」；若图里还没有目标站点资产（种子未解析出目标），在第一个意图 summary 里写完整目标 URL（取自 goal）让 worker 先 `insert_assets`。worker「附件读取（硬规则）」——意图 summary / fact 里出现路径时开工第一步先 Read 并把结论写进 fact；0 字节或读不到写 fact 说明，不臆造。skills-mcp 第七节同步一条。
+- **goal 口径通用化**（模板 5 套 goal + CORE + planner / worker / skills-mcp）：避免非 AI 模板被 AI 专属措辞带偏——「goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标；普通用户侧登录凭证不算达成」。AI goal 开头改为「最终目标是获取根源（上游模型 provider）的密钥明文与调用地址」；VPN / 接码 / 卡网 goal 的平台侧凭据改为「能实际调通（访问到管理/计费接口或数据）并证明归属的，按高价值成果上报并作为跳板继续向上述密钥明文与调用地址推进」；通用 goal 改为「继续向控制权 / 更高价值目标推进」。
+- **断言**：`db/apply.sql` 的 `VERIFY_SQL` 新增附件规则断言（planner 含 `附件优先` 与 `【上传文件（绝对路径）】`；worker 含 `附件读取` 与 `【上传文件（绝对路径）】`；5 个执行类 agent 合并提示词含 `【上传文件（绝对路径）】`），并把平台侧凭据断言同步为 `平台侧管理/计费凭据`；`scripts/artex_arm.py verify` 增加模板检查（5 套描述 / 5 套目标）。
+- **技能 description 未改**：24 技能全可见 listing 仍为 3,566 / 8,000（44%）；`social-recon` 仍 5,005 字符；`win-exec` 9,600 / `account-register` 4,211 / `external-surface` 5,202 / `social-eng` 5,339 字符。
