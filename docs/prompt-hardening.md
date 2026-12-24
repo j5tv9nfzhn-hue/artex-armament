@@ -21,12 +21,12 @@
 
 | agent | 内置 v1 | 本包正文 | 合并后 |
 | --- | --- | --- | --- |
-| planner | 4,343 字符（不再使用） | 完整 v3 14,191 字符 | 14,191 字符 |
-| worker | 1,155 字符 | 追加段 9,291 字符（含技能/MCP 契约、技能加载检查点与 shell 硬规则） | 10,448 字符 |
-| auto / pentest / mainagent / reporter / retester | 各自内置 v1（不变） | 合并追加 3,483 字符（`powershell-env` 500 + `skills-mcp` 2,981） | 内置 v1 + 3,483 字符 |
-| goals | 904 字符（不变） | 追加段 500 字符（仅 `powershell-env`） | 1,406 字符 |
+| planner | 4,343 字符（不再使用） | 完整 v3 17,880 字符 | 17,880 字符 |
+| worker | 1,155 字符 | 追加段 10,785 字符（含技能/MCP 契约、技能加载检查点、预算意识、克隆护栏与 shell 硬规则） | 11,942 字符 |
+| auto / pentest / mainagent / reporter / retester | 各自内置 v1（不变） | 合并追加 4,981 字符（`powershell-env` 823 + `skills-mcp` 4,156） | 内置 v1 + 4,981 字符 |
+| goals | 904 字符（不变） | 追加段 823 字符（仅 `powershell-env`） | 1,729 字符 |
 
-- 源文件：`prompts/planner.md`（完整提示词，14,191 字符正文）、`prompts/worker-v2.md`（worker 追加段，9,291 字符正文）、`prompts/powershell-env.md`（PowerShell 环境段，500 字符正文：goals 与 5 个执行类 agent 共用）、`prompts/skills-mcp.md`（技能/MCP 共享契约段，2,981 字符正文：auto / pentest / mainagent / reporter / retester）
+- 源文件：`prompts/planner.md`（完整提示词，17,880 字符正文）、`prompts/worker-v2.md`（worker 追加段，10,785 字符正文）、`prompts/powershell-env.md`（PowerShell 环境段，823 字符正文：goals 与 5 个执行类 agent 共用）、`prompts/skills-mcp.md`（技能/MCP 共享契约段，4,156 字符正文：auto / pentest / mainagent / reporter / retester）
 - 合并方式：`scripts/gen_apply_sql.py` 的 `prompt_block` 支持 `files` 列表：5 个执行类 agent 的单个提示词条目按顺序拼接 `powershell-env` + `skills-mcp` 正文，写入同一版本；`note` 记录合并摘要 + 各段摘要（`[合并摘要:段1+段2-base md5]`），幂等并保留 base md5 语义（内置 v1 变化时重跑会自动生成新版本）。`goals` 仍是单条目 `powershell-env`。
 - 生成 SQL：`scripts/gen_apply_sql.py` → `db/apply.sql`
 - 播种逻辑：ARTEX 的 `SeedPromptIfEmpty` 只在 `current_prompt_id IS NULL` 时补版本，所以新版本不会被启动覆盖
@@ -54,6 +54,8 @@
 agent 统一在 Windows PowerShell 5.1+ 下执行命令，不使用非 PowerShell 的 shell 环境。完整规则归 `skills/discipline/win-exec/SKILL.md`；worker / planner 提示词各保留要点并指向该技能；`goals` 使用 `prompts/powershell-env.md` 环境段；auto / pentest / mainagent / reporter / retester 在同一提示词条目里按顺序合并 `prompts/powershell-env.md` + `prompts/skills-mcp.md`（单条目多文件拼接，见上节）。patchright-cli 由 ARTEX 自带，安装脚本同样只要求 PowerShell。
 
 本轮加固把 Windows 命令执行写成硬规则（不再只是建议）：复杂命令先 Write 成 `.py`（首选）/ `.ps1` 再执行；写后先语法检查（`python -m py_compile` / PowerShell Parser）；UTF-8（`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本、`.ps1` 含中文带 BOM）；禁 `&&` / `||` / `;`；禁长内联 `python -c`；`curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读；报错归类不原样重试。规则落在 `win-exec` 技能、`prompts/worker-v2.md`「shell 硬规则」、`prompts/planner.md`「Windows PowerShell 纪律」、`prompts/skills-mcp.md` 第六节、`prompts/powershell-env.md` 与 `tools.powershell` 描述；`win-exec` 技能目录同时提供 `run.py`（与仓库 `scripts/win_exec.py` 内容一致，路径见 invoked-skill 消息）。
+
+2026-12-24 再收紧：**每次 Bash 都是新的 PowerShell 进程**（编码设置不跨调用）——需要中文输出时在命令内联 `chcp 65001 | Out-Null; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8;`，或走 `.py` / `run.py`；禁止长内联 `python -X utf8 -c`（超过一行 / 含引号嵌套 → 写 `.py`）、禁止 heredoc（`<<`）、禁止 `&&` / `||` / `;`、禁止 `>` 写文本；one-liner vs script 判据（含引号嵌套 / 分号 / 多行 / `-c` / 多步 → 落 `.py`）。同步落在 `win-exec` 硬规则与常见报错表（`ARTEX�` 路径乱码、heredoc 报错、`-c` 引号解析错）、`worker-v2`「shell 硬规则」、`skills-mcp` 第六节、`powershell-env`、planner「Windows PowerShell 纪律」与模板 `CORE`。
 
 ## 六、技能与 MCP 的触发、加载与分配
 
@@ -92,3 +94,21 @@ agent 统一在 Windows PowerShell 5.1+ 下执行命令，不使用非 PowerShel
   - planner：`prompts/planner.md`「六、工具与浏览器」→「技能加载与兜底（planner 自用）」与「黑盒信号 → 技能触发器（给 worker 的派单信号，worker 按信号自加载）」——命中信号立即派意图，不等阶段推进/人工点名；意图 summary 末尾附「技能提示：<目录名>」；每轮（或按信号检查点）自查未覆盖信号；不得以「没有明确指令」为由不加载、不派意图、不提交。
 - 检查点：每轮（或按信号检查点）自查一次可见技能的激活条件是否命中而未加载；每个 intent 开工先加载对应技能（意图带「技能提示：」直接加载；未加载技能不得开始探测，分类 intent 除外）；第一次 shell 前加载 `win-exec`；发现结论立即落库——worker：`record_fact` / `report_finding`；planner：`add_intent` / `prove_goal`；mainagent：`add_hint` / `add_intent` / `record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets` / `list_assets` / `list_findings`；auto：`report_finding` / `insert_assets` / 编排与平台工具；retester：`record_finding_retest_result`；reporter：`update_finding_report`。
 - `db/apply.sql` 的 `VERIFY_SQL` 对 7 个 agent（planner / worker / auto / pentest / mainagent / retester / reporter）当前提示词断言上述契约词（`Skill({` / `Available` / `Read` / `/skills/` / `SearchExtraTools` / `ExecuteExtraTool` / `available-deferred-tools` / `激活条件` / `按需加载` / `不等` / `兜底` / `降级` / `not unlocked` / `unknown skill` / `params` / `arguments` / `仅人工授权批准后执行` / `account-register` / `技能提示：` / `win-exec` / `py_compile`）存在。
+
+## 七、本轮加固（2026-12-24，任务 #2 实测后）
+
+任务 #2（freedomgpt.com，11.4 小时 / 56 意图）暴露的调度与执行问题与本轮对应改动：
+
+- **攻击面覆盖矩阵与每轮回查**（planner）：新增 11 面矩阵（会话对象 / 产物与文件 / 密钥与凭证 / 计费与配额 / SSRF 与回调 / 身份面 / 云构建面 / 高杀伤面 / 内网与横向 / 社会心理与社工 / 账号注册），每轮规划前逐面回查未覆盖面；hint 是输入不是唯一路线，hint 路线受阻时回退技术面；主线产出 fact 时仍按主路优先加深。
+- **速度与深度串联**（planner）：先派最快到 goal 的路径（TTW-C）；受阻记录 blocker 换面，不连续续派同一受阻通道；拿到槽位立即派下一环。
+- **finding 闭环**（planner / worker / 模板）：finding 是最高优先级节点；每条 finding 后下一轮必须派推进意图（利用 / 扩大影响 / 反推根源密钥），直到利用链收口；finding 未复测 / 未利用不得作为收尾理由；worker 报 finding 时把可利用凭据 / 入口 / 下一步写进 fact + `[交接]`。
+- **社工预算**（planner / social-eng / 模板）：人工授权门槛不变；社工路线单线推进、不挤占技术面；每轮先补未覆盖技术面再考虑社工续派；同一卡点受阻即停手换面，不连续续派同一受阻通道；只有出现新通道 / 新打法才继续。
+- **goal 口径**（planner / worker / 模板 / skills-mcp）：根源（上游 provider）密钥明文 + 调用地址为首选 / 最终目标；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明计费归属维护方的，按高价值成果上报并作为跳板继续向根源密钥推进（不替代根源密钥）；普通用户侧登录凭证不算达成；不过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
+- **目标以 goal 为准**（planner / worker / 模板）：描述里的示例 IP / 域名不是目标，不要当目标或资产；AI 模板第⑧条去掉字面 IP / 主机名（改为「实例元数据地址 / 云厂商 metadata 主机名」），避免 seed 误判；替换 `{{目标URL}}` 时只替换占位符本身，不要保留花括号。
+- **预算意识**（planner / worker / skills-mcp / 模板）：worker 单次运行预算 2400 秒（40 分钟，可配置）；预算过半先落 fact + `[交接]`；后半段不启动长阻塞任务（克隆大仓库、CAPTCHA 循环、长轮询、OCR 批量）；收到预算耗尽提示立即写回结论与 `[交接]`；意图在预算内收口（单意图单闭环）。
+- **克隆 / 下载护栏**（win-exec / external-surface / worker / skills-mcp / 模板）：克隆前查仓库大小与文件清单（GitHub API `size` / tree）；模型权重 / 二进制不下载不扫描；必须克隆用 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`；只取需要的源码文件；大克隆用完删除。
+- **win-exec 新规则**：每次 Bash 新 PowerShell 进程（内联 UTF-8 或走 `.py` / `run.py`）、禁长内联 `python -X utf8 -c` / heredoc / `&&` / `>` 写文本、one-liner vs script 判据、常见报错表与自检清单补齐。
+- **planner 首次加载 chain-synth**：首次规划前 `Skill({"name":"chain-synth"})`（同一会话一次），按 chain-synth 的槽位缺口 / 交接 / 覆盖回查清单过一遍；planner 可见技能仍只有 `chain-synth` / `win-exec` / `scopesentry`。
+- **account-register 实战补充**：激活邮件迟迟不到（Brevo 在 catchmail 被压制，换 tempmo.com 后 ~90s 到达，fact #181）→ 换 tempmo / puretempmail 再试，不要在同一邮箱服务上反复重注册。
+- **技能 description 未改**：24 技能全可见 listing 仍为 3,566 / 8,000（44%）；`social-recon` 仍 5,005 字符；`win-exec` 9,600 / `account-register` 4,211 / `external-surface` 5,202 / `social-eng` 5,339 字符。
+- **ARTEX 运行时可调项**：`agents.run_seconds`（worker 2400 秒）、`agents.max_turns`、`agents.wrapup_prompt` / `wrapup_max_turns`、`tasks.timeout_seconds`、`tasks.plan_heartbeat_seconds`、`task_llm_profiles` failover 链说明见 [install.md「ARTEX 运行时可调项（本机已配置）」](install.md#artex-运行时可调项本机已配置)。

@@ -46,7 +46,16 @@
 ## 六、Windows shell 硬规则（所有执行类 agent）
 
 - 第一次 shell 前先 `Skill({"name":"win-exec"})` 加载完整规则。
-- 复杂命令先 Write 成 `.py`（首选）/ `.ps1` 再执行；写后先语法检查（`python -m py_compile` / PowerShell Parser）。
+- 复杂命令先 Write 成 `.py`（首选）/ `.ps1` 再执行；写后先语法检查（`python -m py_compile` / PowerShell Parser）；one-liner vs script 判据：含引号嵌套 / 分号 / 多行 / `-c` / 多步 → 落 `.py`。
+- **每次 Bash 都是新的 PowerShell 进程**——编码设置不跨调用；需要中文输出时在命令内联 `chcp 65001 | Out-Null; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8;`，或走 `.py`（`python -X utf8` + `sys.stdout.reconfigure(encoding='utf-8')`）/ `run.py run -- '...'`。
 - UTF-8：`python -X utf8`、`Out-File -Encoding utf8`、禁止 `>` 写文本（UTF-16LE）、`.ps1` 含中文带 BOM。
-- 禁 `&&` / `||` / `;` 串联；禁长内联 `python -c "..."`。
+- 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）；禁 `>` 写文本。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
+
+## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
+
+- **预算意识**：worker 单次运行预算 2400 秒（40 分钟，可配置）；预算过半先落 fact + `[交接]`；后半段不启动长阻塞任务（克隆大仓库、CAPTCHA 循环、长轮询、OCR 批量）；收到预算耗尽提示立即写回结论与 `[交接]`，不开始新探测。
+- **克隆护栏**：克隆前先查仓库大小与文件清单（GitHub API `size` / tree）；模型权重 / 二进制（.bin / .gguf / .safetensors / .onnx / .pt / .pth / .model / .mlmodelc / .h5 / .pb / .ckpt / .tar / .zip / .7z / .iso / .dmg / .exe）不下载、不扫描；必须克隆时 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`；只取需要的源码文件；大克隆用完删除。
+- **goal 口径**：根源（上游 provider）密钥明文 + 调用地址优先；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向根源密钥推进；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
+- **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
+- **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。

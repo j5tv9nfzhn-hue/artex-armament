@@ -77,7 +77,7 @@ INSERT INTO tools (key, system, description, schema, agents, enabled, kind, exec
 VALUES (
   'powershell',
   false,
-  $tool$Windows PowerShell 5.1+（本机默认执行环境）。Bash 工具的外层执行器就是 PowerShell：命令直接按 PowerShell 语法写，不要套 bash.exe / git-bash.exe，也不要写 /c/... POSIX 路径。路径用 C:\\...；字符串优先单引号，双引号注意 $ 插值与反引号转义；禁用 && / || / ; 串联（一条命令只做一件事；多步逻辑落 .ps1/.py，用 if ($LASTEXITCODE -eq 0) 判断）；curl 用 curl.exe，grep 用 Select-String；复杂命令先 Write 成 .py/.ps1 并语法检查（python -m py_compile / PowerShell Parser）；禁止用 > 写文本（UTF-16LE）；python 用 -X utf8；.ps1 含中文带 UTF-8 BOM；curl.exe 请求体用 --data-binary @file；大输出落盘再读（Get-Content / Select-String）。$tool$,
+  $tool$Windows PowerShell 5.1+（本机默认执行环境）。Bash 工具的外层执行器就是 PowerShell：命令直接按 PowerShell 语法写，不要套 bash.exe / git-bash.exe，也不要写 /c/... POSIX 路径。路径用 C:\\...；字符串优先单引号，双引号注意 $ 插值与反引号转义；禁用 && / || / ; 串联（一条命令只做一件事；多步逻辑落 .ps1/.py，用 if ($LASTEXITCODE -eq 0) 判断）；curl 用 curl.exe，grep 用 Select-String；复杂命令先 Write 成 .py/.ps1 并语法检查（python -m py_compile / PowerShell Parser）；禁止用 > 写文本（UTF-16LE）；python 用 -X utf8；.ps1 含中文带 UTF-8 BOM；curl.exe 请求体用 --data-binary @file；大输出落盘再读（Get-Content / Select-String）。每次 Bash 都是新的 PowerShell 进程（编码设置不跨调用）：需要中文输出时在命令内联 chcp 65001 | Out-Null; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8;，或走 .py / run.py；禁止长内联 python -X utf8 -c（超过一行 / 含引号嵌套 → 写 .py）、禁止 heredoc（<<）、禁止 && / || / ;、禁止 > 写文本；one-liner vs script 判据：含引号嵌套 / 分号 / 多行 / -c / 多步 → 落 .py。$tool$,
   '{}'::jsonb,
   '["goals", "planner", "mainagent", "worker", "auto", "pentest", "reporter", "retester"]'::jsonb,
   true,
@@ -473,6 +473,37 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM tools WHERE key = 'powershell' AND description LIKE '%py_compile%') THEN
     RAISE EXCEPTION 'powershell tool description missing the Windows exec hard rules';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM tools WHERE key = 'powershell'
+                   AND description LIKE '%每次 Bash%'
+                   AND description LIKE '%chcp 65001%'
+                   AND description LIKE '%heredoc%'
+                   AND description LIKE '%python -X utf8 -c%') THEN
+    RAISE EXCEPTION 'powershell tool description missing the new Windows exec rules';
+  END IF;
+  -- 本轮加固：攻击面覆盖矩阵 / 覆盖回查 / finding 闭环 / 社工预算 / 目标以 goal 为准 / goal 口径 / 预算与克隆护栏
+  IF position('攻击面覆盖矩阵' in p) = 0 OR position('覆盖回查' in p) = 0
+     OR position('finding 闭环' in p) = 0 OR position('社工预算' in p) = 0
+     OR position('目标以 goal 为准' in p) = 0 OR position('平台侧管理/计费调用凭据' in p) = 0
+     OR position('2400 秒' in p) = 0 OR position('GIT_LFS_SKIP_SMUDGE' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the coverage/finding-loop/social-budget/goal/budget rules';
+  END IF;
+  IF position('2400 秒' in w) = 0 OR position('GIT_LFS_SKIP_SMUDGE' in w) = 0
+     OR position('每次 Bash' in w) = 0 OR position('python -X utf8 -c' in w) = 0
+     OR position('heredoc' in w) = 0 OR position('平台侧管理' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the budget/clone/shell/goal rules';
+  END IF;
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('2400 秒' in p.template_text) > 0
+         AND position('GIT_LFS_SKIP_SMUDGE' in p.template_text) > 0
+         AND position('每次 Bash' in p.template_text) > 0
+         AND position('heredoc' in p.template_text) > 0
+         AND position('平台侧管理' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the budget/clone/shell/goal rules';
   END IF;
   -- auto / pentest / mainagent / retester / reporter 当前提示词还必须含合并进来的 PowerShell 环境段
   IF (SELECT count(*)

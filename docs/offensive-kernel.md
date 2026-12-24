@@ -56,7 +56,7 @@ ARTEX 红队攻击武装（完全体满血攻击性武装）不是“把扫描�
    planner 把高价值面拆成 intent，按攻击价值与依赖排序。每个 intent 有明确的成功条件、工具预算、停止条件，不允许“再扫一遍看看”。
 
 3. **利用执行（Exploit）**
-   worker / pentest 等执行类 agent 按信号自加载技能：外网暴露面（external-surface）、Web 协议与流程层（web-protocol）、越权（idor-hunt）、认证绕过（auth-bypass）、业务逻辑（business-logic）、账号注册与邮箱验证（account-register）、凭证泄露（cred-hunt）、隐藏接口验证（hidden-surface）、命令执行（rce-hunt）、SSRF/云元数据（ssrf-hunt）、上传与文件包含（upload-hunt）、注入类（inject-hunt，含 XXE）、内网侦察与横向（internal-recon）、域渗透（ad-attack）、提权（privesc）、隧道/代理/端口转发（tunnel-pivot）、内网服务与中间件（internal-service）、社会心理/公开面（social-recon）、社工/钓鱼冒充（social-eng，仅人工授权批准后执行，social-recon 不变）。触发、加载、兜底、MCP 降级与主动性规则见 `prompts/skills-mcp.md` / `prompts/worker-v2.md` / `prompts/planner.md` 与 [prompt-hardening.md](prompt-hardening.md) 第六节。复杂命令先落 `.py` / `.ps1` 并语法检查，UTF-8 / 禁 `>` / `.ps1` BOM / 禁 `&&` / `curl.exe`。
+   worker / pentest 等执行类 agent 按信号自加载技能：外网暴露面（external-surface）、Web 协议与流程层（web-protocol）、越权（idor-hunt）、认证绕过（auth-bypass）、业务逻辑（business-logic）、账号注册与邮箱验证（account-register）、凭证泄露（cred-hunt）、隐藏接口验证（hidden-surface）、命令执行（rce-hunt）、SSRF/云元数据（ssrf-hunt）、上传与文件包含（upload-hunt）、注入类（inject-hunt，含 XXE）、内网侦察与横向（internal-recon）、域渗透（ad-attack）、提权（privesc）、隧道/代理/端口转发（tunnel-pivot）、内网服务与中间件（internal-service）、社会心理/公开面（social-recon）、社工/钓鱼冒充（social-eng，仅人工授权批准后执行，social-recon 不变）。触发、加载、兜底、MCP 降级与主动性规则见 `prompts/skills-mcp.md` / `prompts/worker-v2.md` / `prompts/planner.md` 与 [prompt-hardening.md](prompt-hardening.md) 第六节。复杂命令先落 `.py` / `.ps1` 并语法检查，UTF-8 / 禁 `>` / `.ps1` BOM / 禁 `&&` / `curl.exe`；每次 Bash 是新 PowerShell 进程（编码设置不跨调用，中文输出命令内联 `chcp 65001` + `OutputEncoding` 或走 `.py` / `run.py`）；禁长内联 `python -X utf8 -c` / heredoc / `>` 写文本；克隆前查仓库大小与文件清单，模型权重 / 二进制不下载不扫描。
 
 4. **证据回传（Evidence）**  
    每条结论带 baseline + proof：请求 / 响应、状态码、关键字段、截图或复放脚本。  
@@ -64,6 +64,7 @@ ARTEX 红队攻击武装（完全体满血攻击性武装）不是“把扫描�
 
 5. **重规划（Replan）**  
    planner 读取 recent facts、槽位、交接段与 finding，判断下一步：继续打、换面、补链、收尾。  
+   每轮对照攻击面覆盖矩阵回查未覆盖面（会话对象 / 产物与文件 / 密钥与凭证 / 计费与配额 / SSRF 与回调 / 身份面 / 云构建面 / 高杀伤面 / 内网与横向 / 社会心理与社工 / 账号注册）；hint 是输入不是唯一路线，hint 路线受阻时回退技术面；finding 是最高优先级节点，每条 finding 后下一轮必须派推进意图（利用 / 扩大影响 / 反推根源密钥）直到收口；社工路线单线推进、不挤占技术面、同一卡点受阻即换面。  
    未被消费的 `[槽位:credential|identity|endpoint|data|write|network|exec]` 是继续攻击的弹药，不允许以“覆盖够了”为由提前收尾。
 
 6. **武器化交付（Weaponize）**  
@@ -80,7 +81,7 @@ planner 不亲自扫站，它负责“打哪里、为什么打、什么时候停
 - 读取 recent facts、槽位与交接段，识别高价值面；
 - 按攻击价值排序，而不是按扫描器清单；
 - 判断 goal 是否 met，调用 `prove_goal` 前核对未消费槽位；
-- goal 口径按 planner 提示词第五节（唯一验收口径、凭据实测、控制证据、量化核对）；
+- goal 口径按 planner 提示词第五节（唯一验收口径、凭据实测、控制证据、量化核对；根源上游 provider 密钥明文 + 调用地址优先，平台侧管理 / 计费调用凭据为高价值成果与跳板、不替代根源密钥，普通用户侧登录凭证不算达成，不过度理想化密钥形态）；目标以 goal 字段为准，描述里的示例 IP / 域名不是目标；
 - 黑盒信号是给 worker 的派单信号：planner 派意图并在 summary 末尾附一行「技能提示：<目录名>」，worker 按提示/信号自加载；planner 自身只可见 `chain-synth` / `win-exec` / `scopesentry`，不可见 hunt 等技能也不尝试加载；
 - 攻击升级阶梯按 `chain-synth`（入口 → 身份 → 执行/控制 → 凭据/数据），拿到 foothold 后继续升级到控制权；
 - 发现 worker 卡住时，先 `get_worker_output` 看实际进度，再决定续派、换打法或收尾；
@@ -96,7 +97,7 @@ worker 是攻击执行单元，不是聊天机器人：
 
 - 每个 worker 领取一条 intent，独立写脚本、独立取证、独立回传；
 - 技能清单来自 `Skill` 工具描述（`- 目录名: description` 即激活信号）：命中激活条件立即 `Skill({"name":"<目录名>"})` 加载并执行，不等 planner/人类点名；每个 intent 开工先加载对应技能（意图带「技能提示：」直接加载；未加载技能不得开始探测，分类 intent 除外）；第一次 shell 前加载 `win-exec`；按面按需加载、同会话不重复调用；Skill 报错按 `Available:` 重试、失败 `Read <ARTEX>/skills/<name>/SKILL.md` 兜底；不把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论；
-- 每个 worker 有工具预算与时间预算；没有新增 fact/槽位且无新可判定信息时先写中间结论或交接，不静默空转；
+- 每个 worker 有工具预算与时间预算（单次运行预算 2400 秒 = 40 分钟，可配置；预算过半先落 fact + `[交接]`；后半段不启动长阻塞任务；收到预算耗尽提示立即写回结论与 `[交接]`）；没有新增 fact/槽位且无新可判定信息时先写中间结论或交接，不静默空转；
 - 结论以 `[槽位:*]` 开头、跨意图线索写 `[交接]`（完整规则按 `chain-synth`）；
 - 确认漏洞立即 `report_finding`（门槛按 `finding-gate`），不把 finding 攒到任务结束。
 
@@ -110,7 +111,7 @@ worker 的目标是“拿到可复现的控制权证据”，不是“把清单�
 
 - **hunt** 覆盖外网 Web/API 清单（含账号注册与邮箱验证）、外网暴露面测绘（子域/端口/TLS/接管/泄露/边界设备/版本线索）与 Web 协议层（走私/缓存/Host/CORS/WebSocket/HTTP2/OAuth/SAML）；`hidden-surface` 只做隐藏接口验证，端点采集按官方 `api-recon`。
 - **internal** 覆盖拿到内网可达点后的侦察与横向（internal-recon）、AD 域渗透（ad-attack）、提权（privesc，含容器/K8s/云 IAM）、隧道/代理/端口转发（tunnel-pivot）、内网服务与中间件（internal-service）；与 ssrf-hunt / rce-hunt / cred-hunt / privesc / ad-attack / tunnel-pivot 用边界指针分工。
-- **social** 组负责公开面侦察 + 维护方换位思考（social-recon）与钓鱼/冒充（social-eng），把人员与公开线索变成身份/凭据槽位；其中 social-eng 社工钓鱼类行为仅在人工授权批准后执行（任务描述 / 任务约束 / 人类提示中明确授权社工钓鱼测试或经 ARTEX 审批确认，默认视为未批准；无批准不派发也不执行相关意图），social-recon 不变。
+- **social** 组负责公开面侦察 + 维护方换位思考（social-recon）与钓鱼/冒充（social-eng），把人员与公开线索变成身份/凭据槽位；其中 social-eng 社工钓鱼类行为仅在人工授权批准后执行（任务描述 / 任务约束 / 人类提示中明确授权社工钓鱼测试或经 ARTEX 审批确认，默认视为未批准；无批准不派发也不执行相关意图），社工路线单线推进、不挤占技术面、同一卡点受阻即停手换面、不连续续派同一受阻通道，social-recon 不变。
 
 完整技能表、正文体积、描述长度与可见性矩阵见 [catalog.md](catalog.md)。
 
@@ -122,7 +123,7 @@ worker 的目标是“拿到可复现的控制权证据”，不是“把清单�
 
 - **浏览器**：`patchright-cli`（ARTEX 自带）驱动本机真实 Chrome；只在需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节或浏览器专属流程时用，纯 HTTP/API 协议优先；工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools` 确认，再 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__<名>","params":{...}})`（`params` 对象）；MCP 失败降级 CLI 或写 `[交接]` 换路线。完整用法按该技能。
 - **协议**：`curl.exe` / Python（requests / httpx / curl_cffi）带 `patchright-cli state-save` 导出的 Cookie/Authorization 直连源站，适合批量 API 复放。
-- **Shell**：Windows PowerShell 5.1+；完整规则按 `win-exec` 技能；复杂命令先落 `.py` / `.ps1` 并语法检查，UTF-8 / 禁 `>` / `.ps1` BOM / 禁 `&&` / `curl.exe`。
+- **Shell**：Windows PowerShell 5.1+；完整规则按 `win-exec` 技能；复杂命令先落 `.py` / `.ps1` 并语法检查，UTF-8 / 禁 `>` / `.ps1` BOM / 禁 `&&` / `curl.exe`；每次 Bash 是新 PowerShell 进程（编码设置不跨调用，中文输出命令内联 `chcp 65001` + `OutputEncoding` 或走 `.py` / `run.py`）；禁长内联 `python -X utf8 -c` / heredoc / `>` 写文本；克隆前查仓库大小与文件清单，模型权重 / 二进制不下载不扫描，必须克隆用 `GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1`，用完删除。
 - **流量**：XHR / WS / 请求响应留痕；finding 必须绑定 baseline 与 proof 两条流量，或可复现的命令输出。
 - **证据仓**：截图、HTML、JSON、脚本、日志；证据保留原文，凭据可直接引用。
 

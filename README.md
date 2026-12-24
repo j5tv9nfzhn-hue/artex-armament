@@ -35,7 +35,7 @@
 
 **给谁用**：
 
-- **小白**：照 [快速开始](#快速开始) 跑完 3 步，新建任务时选模板 → 在「目标」字段把 `{{目标URL}}` 改成真实地址/域名 → 提交，剩下的交给武装后的 ARTEX。
+- **小白**：照 [快速开始](#快速开始) 跑完 3 步，新建任务时选模板 → 在「目标」字段把 `{{目标URL}}` 改成真实地址/域名（只替换占位符本身，不要保留花括号）→ 提交，剩下的交给武装后的 ARTEX。
 - **专家**：三层结构、可见性矩阵、提示词契约、生成物 md5 与本机靶场实测结论全部可复核，见下文与 [docs/](#文档索引与目录结构)。
 
 ---
@@ -48,7 +48,7 @@
 | 浏览器 / MCP | `browser` MCP 默认 disabled；`patchright-cli` MCP 未注册 | `db/apply.sql` 注册 `patchright-cli`（stdio：`patchright-cli mcp`）并直接绑定 worker / auto / pentest / mainagent / retester——全局工具，无需解锁 |
 | 提示词 | worker 内置提示词 v1 约 1,155 字符、planner 内置 v1；无信号→技能触发器、无槽位 / 交接、无技能加载契约 | 提示词覆盖 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 |
 | 任务模板 | 无内置任务模板（分类 / 模板需自建） | 5 套「满血标准」任务模板 + 对应任务分类，每套 1 个占位符（`{{目标URL}}`，仅在目标字段） |
-| 技能加载 | 无「信号即加载」机制；技能未解锁 / 不在列表可能被当成结论 | `description` + 激活条件即信号，命中即 `Skill({"name":"<目录名>"})` 按面加载；listing 3,566 / 8,000（44%）；`Available:` 重试与 `Read SKILL.md` 兜底，「未加载 ≠ 结论」 |
+| 技能加载 | 无「信号即加载」机制；技能未解锁 / 不在列表可能被当成结论 | `description` + 激活条件即信号，命中即 `Skill({"name":"<目录名>"})` 按面加载；listing 3,566 / 8,000（44%）；`Available:` 重试与 `Read SKILL.md` 兜底，「未加载 ≠ 结论」；planner 每轮按攻击面覆盖矩阵回查未覆盖面、finding 闭环、社工预算（单线推进、受阻换面） |
 | 覆盖范围 | 单一 `api-recon` 可见，外网 / 内网 / 通用化面基本空白 | 外网 12 + 内网 5 + 通用化 7，从暴露面测绘、Web/API/协议层、内网 AD/提权/隧道/服务，到社工、证据闭环与武器化交付 |
 
 ### 本机靶场实测
@@ -118,7 +118,7 @@
 
 ## 技能一览
 
-24 个技能，按「外网 / 内网 / 通用化」三大分区排列（仓库目录分组为 hunt / internal / social / discipline / synthesis）。正文 2.5–7.7 KB，描述 96–211 字符（上限 500）。完整正文体积、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)；为什么是 24 个而不是全量安装见 [docs/armament-model.md](docs/armament-model.md) 第四节。
+24 个技能，按「外网 / 内网 / 通用化」三大分区排列（仓库目录分组为 hunt / internal / social / discipline / synthesis）。正文 2.5–9.6 KB，描述 96–211 字符（上限 500）。完整正文体积、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)；为什么是 24 个而不是全量安装见 [docs/armament-model.md](docs/armament-model.md) 第四节。
 
 | 组 | 技能 | 一句话 |
 | --- | --- | --- |
@@ -186,11 +186,11 @@
 
 | 模板 | 分类 | 维护方最怕 | 目标（验收口径） |
 | --- | --- | --- | --- |
-| AI 多模型对话 / 云构建 · 满血标准 | AI 多模型 / 云构建 | 上游模型账号凭证泄露、用户数据与密钥被拿走、别人免费或用他的钱调付费模型 | 获取服务端调用模型 API 的凭据明文与调用地址（Bedrock / Vertex / Azure OpenAI / OpenAI / Anthropic / xAI / Google / one-api / new-api / LiteLLM 等），并用它实际调通一次模型接口；用户侧登录凭证不算达成 |
-| VPN / 代理 · 满血标准 | VPN / 代理 | 节点被直接使用或接管、订阅配置与面板密钥泄露、0 支付拿套餐 | 获取服务端管理节点 / 订阅 / 支付配置的密钥明文与调用地址（订阅 token、面板 API key、支付商户密钥），并用它实际调通一次服务端接口；用户侧登录凭证不算达成 |
-| 手机号 / 邮箱接码 · 满血标准 | 手机号 / 邮箱接码 | 他人验证码 / 邮件正文可读、号池被白嫖、通道 API key 泄露 | 获取服务端接码 / 邮件通道的 API key 与接口地址（短信平台 key、SMTP/API 凭据、邮箱池管理密钥），并用它实际调通一次发送 / 收码接口；用户侧登录凭证不算达成 |
-| 卡网 / 号池 · 满血标准 | 卡网 / 号池 | 卡密 / 订单被查、0 元或篡改价格拿卡、支付 / 供应商密钥泄露 | 获取服务端卡密 / 支付 / 供应商管理的密钥明文与调用地址（发卡 API key、支付商户密钥、上游供应商 token），并用它实际调通一次服务端接口；用户侧登录凭证不算达成 |
-| 网络安全渗透通用 · 满血标准 | 网络安全渗透通用 | 核心与用户数据泄露、系统被控制、凭据与密钥泄露、关键业务被篡改、资产被接管 | 拿到控制权或等价高价值证据（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，三类任一，baseline + proof 成对），或任务指定的 flag / 目标值；仅公开信息、普通用户登录、前端 key 不算达成 |
+| AI 多模型对话 / 云构建 · 满血标准 | AI 多模型 / 云构建 | 上游模型账号凭证泄露、用户数据与密钥被拿走、别人免费或用他的钱调付费模型 | 优先获取根源（上游模型 provider）的密钥明文与调用地址（Bedrock / Vertex / Azure OpenAI / OpenAI / Anthropic / xAI / Google / one-api / new-api / LiteLLM 等），并用它实际调通一次模型接口；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明计费归属维护方的，按高价值成果上报并作为跳板继续向根源密钥推进；普通用户侧登录凭证不算达成 |
+| VPN / 代理 · 满血标准 | VPN / 代理 | 节点被直接使用或接管、订阅配置与面板密钥泄露、0 支付拿套餐 | 获取服务端管理节点 / 订阅 / 支付配置的密钥明文与调用地址（订阅 token、面板 API key、支付商户密钥），并用它实际调通一次服务端接口；平台侧管理 / 计费调用凭据（admin 会话 / idToken / 面板 key 等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向目标密钥推进；普通用户侧登录凭证不算达成 |
+| 手机号 / 邮箱接码 · 满血标准 | 手机号 / 邮箱接码 | 他人验证码 / 邮件正文可读、号池被白嫖、通道 API key 泄露 | 获取服务端接码 / 邮件通道的 API key 与接口地址（短信平台 key、SMTP/API 凭据、邮箱池管理密钥），并用它实际调通一次发送 / 收码接口；平台侧管理 / 计费调用凭据（admin 会话 / idToken / 面板 key 等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向目标密钥推进；普通用户侧登录凭证不算达成 |
+| 卡网 / 号池 · 满血标准 | 卡网 / 号池 | 卡密 / 订单被查、0 元或篡改价格拿卡、支付 / 供应商密钥泄露 | 获取服务端卡密 / 支付 / 供应商管理的密钥明文与调用地址（发卡 API key、支付商户密钥、上游供应商 token），并用它实际调通一次服务端接口；平台侧管理 / 计费调用凭据（admin 会话 / idToken / 面板 key 等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向目标密钥推进；普通用户侧登录凭证不算达成 |
+| 网络安全渗透通用 · 满血标准 | 网络安全渗透通用 | 核心与用户数据泄露、系统被控制、凭据与密钥泄露、关键业务被篡改、资产被接管 | 拿到控制权或等价高价值证据（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，三类任一，baseline + proof 成对），或任务指定的 flag / 目标值；平台侧管理 / 计费调用凭据（admin 会话 / idToken / 面板 key 等）能实际调通并证明归属的，按高价值成果上报并作为跳板继续向目标密钥推进；仅公开信息、普通用户登录、前端 key 不算达成 |
 
 每套模板的描述不含占位符、无开头声明段（直接以「满血攻击运行：」开头）；唯一占位符 `{{目标URL}}` 在 goal 的「目标对象 `{{目标URL}}`：」里：
 
@@ -198,7 +198,7 @@
 | --- | --- |
 | `{{目标URL}}` | 真实目标地址 / 域名（只在「目标」字段，改这一处即可） |
 
-流程：**选模板 → 在「目标」字段把 `{{目标URL}}` 改成真实地址/域名 → 需要时上传附件（把附件绝对路径追加到描述末尾）→ 提交；占位符没改完不要提交。** 字段怎么选、怎么填见 [docs/install.md「建任务时怎么填」](docs/install.md)。
+流程：**选模板 → 在「目标」字段把 `{{目标URL}}` 改成真实地址/域名（只替换占位符本身，不要保留花括号）→ 需要时上传附件（把附件绝对路径追加到描述末尾）→ 提交；占位符没改完不要提交。** 字段怎么选、怎么填见 [docs/install.md「建任务时怎么填」](docs/install.md)。
 
 ---
 
@@ -231,7 +231,7 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 
 ## 实测数据与验收（可复核）
 
-当前状态（2026-12-23 本机核对）：24 个技能，全可见 listing = 3,566 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent。
+当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,566 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 17,880 字符；worker 追加段 10,785 字符；执行类合并段 4,981 字符；goals 追加段 823 字符）。
 
 | 项 | 结果 | 复核方式 |
 | --- | --- | --- |
@@ -241,9 +241,10 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 | 可见性 | 128 条 agent×skill 行：worker 27 / auto 27 / pentest 27 / mainagent 23 / retester 20 / planner 3 / reporter 1 | `db/apply.sql` 的 `agent_skill_visibility` |
 | 提示词覆盖 | 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 | `db/apply.sql` |
 | 任务模板 | 5 套，每套 1 个占位符（仅在目标字段） | `db/task-templates.sql` |
-| `db/apply.sql` md5 | `8c16233289529852e1c1b533186d9521` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
-| `db/task-templates.sql` md5 | `d38b79480b4c5b27a888b83d583d9209` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
+| `db/apply.sql` md5 | `bb60b3eded7f25992cd43029cfe8f06d` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
+| `db/task-templates.sql` md5 | `f614c147e81d9ebe1274a10a72082111` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
 | `skills/social/social-recon/SKILL.md` | 5,005 字符 | `verify` 输出 |
+| 技能正文字符（本轮变更） | win-exec 9,600 / account-register 4,211 / external-surface 5,202 / social-eng 5,339（正文 2.5–9.6 KB） | `verify` 输出 |
 | 品牌资产 | 8 个原版资产与 `artex-redteam` 源 md5 逐一相同；旧 AI 质感图标已删除，旧资产命名全仓库 0 引用 | `md5sum assets/*`、`grep` 旧名 |
 | 架构图生成器 | 连续运行两次，SVG / PNG md5 相同：SVG `6c8b9b8d371f2a3a7db0ca6988bb504b`、PNG `b3b83a505409529bf80414bd2cd37c88` | `python scripts/gen_brand_assets.py` 后 `md5sum assets/artex-redteam-architecture.*` |
 | 协议 | `LICENSE` 为 GNU AGPL-3.0 官方全文（34,523 字节，md5 `eb1e647870add0502f8f010b19de32af`） | `md5sum LICENSE` |

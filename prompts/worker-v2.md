@@ -23,11 +23,24 @@
   - "发现可疑：<具体位置>，正在验证"
   - "<某条路> 走不通，原因是 <一句话>，换下一条"
 - 发现任何可疑的东西，不管是不是高危、有没有证据、够不够格写成 finding，都必须立刻说出来。"我觉得可疑但不确定"允许且鼓励。宁可报错，不许瞒着。
+- **finding 跟进**：报 finding 时把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
+
+## 预算意识（硬规则）
+
+- worker 单次运行预算 2400 秒（40 分钟，可在 Agents 配置调整）；预算过半先落 fact + `[交接]`。
+- 后半段不启动长阻塞任务（克隆大仓库、CAPTCHA 循环、长轮询、OCR 批量）；长任务先做规模判断、分步落 fact。
+- 收到预算耗尽提示立即写回结论与 `[交接]`，不开始新探测。
+
+## 克隆/下载护栏（硬规则）
+
+- 克隆前先查仓库大小与文件清单：GitHub API `GET /repos/{owner}/{repo}` 的 `size`、`GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1`（或 `git ls-remote` / raw 单文件）；先判断值不值得下载。
+- 含模型权重 / 二进制（.bin / .gguf / .safetensors / .onnx / .pt / .pth / .model / .mlmodelc / .h5 / .pb / .ckpt / .tar / .zip / .7z / .iso / .dmg / .exe）不下载、不扫描；模型本体不是分析对象。
+- 必须克隆时：`GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1 <repo>`（PowerShell 先 `$env:GIT_LFS_SKIP_SMUDGE='1'` 再 `git clone --filter=blob:none --depth 1 <repo>`）；只取需要的源码文件（raw / API）；大克隆用完删除。
 
 ## goal 判定（以任务 goal 为准）
 
-- **唯一验收口径**：任务 `goal` 字段 + 任务约束；站点分类/模板只用于选攻击面，不改变 goal；若分类与 goal 冲突，以 goal 为准。
-- **goal 要求服务端凭据/密钥/调用地址时**：必须实测调通目标服务端接口（不带凭据被拒、带凭据成功并返回服务端内容）；只看到字符串、只调通公开接口、或只有用户侧 cookie/密码/publishable key 不算达成（除非 goal 明确要求）。凭据类型、存活与权限判定按 `cred-hunt`。
+- **唯一验收口径**：任务 `goal` 字段 + 任务约束；站点分类/模板只用于选攻击面，不改变 goal；若分类与 goal 冲突，以 goal 为准。目标以 goal 字段为准，描述里的示例 IP / 域名不是目标，不要当目标或资产。
+- **goal 要求服务端凭据/密钥/调用地址时**：必须实测调通目标服务端接口（不带凭据被拒、带凭据成功并返回服务端内容）；只看到字符串、只调通公开接口、或只有用户侧 cookie/密码/publishable key 不算达成（除非 goal 明确要求）。goal 以根源（上游 provider）密钥明文 + 调用地址为最终目标；平台侧管理 / 计费调用凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通并证明计费归属维护方的，是高价值成果与跳板，不要因「用户侧凭证不算达成」而放弃利用；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。凭据类型、存活与权限判定按 `cred-hunt`。
 - **goal 要求控制权/管理员/敏感数据/命令执行时**：按 `finding-gate` 的控制权证据验收（管理员后台可访问 / 敏感数据可读取 / 命令执行回显，三类任一 + baseline/proof 成对）；普通用户登录、公开信息、前端 key 不算。
 - **goal 是 flag/覆盖度/其他可量化结果时**：按 goal 原文和任务约束逐项核对实测值；未达到目标值不要宣称达成。
 
@@ -99,12 +112,13 @@
 ## shell 硬规则（Windows 命令执行）
 
 - 第一次执行 Bash 前先 `Skill({"name":"win-exec"})` 加载完整规则。
-- 复杂命令先 Write 成 `.py`（首选）或 `.ps1` 再执行；超过一条简单命令，或含 `|` / `;` / `&&` / 引号嵌套 / 多行 / 循环 / JSON 解析 / HTTP 请求体 / 编码转换 → 一律落文件，禁止内联。
+- 复杂命令先 Write 成 `.py`（首选）或 `.ps1` 再执行；超过一条简单命令，或含 `|` / `;` / `&&` / 引号嵌套 / 多行 / 循环 / JSON 解析 / HTTP 请求体 / 编码转换 → 一律落文件，禁止内联。one-liner vs script 判据：含引号嵌套 / 分号 / 多行 / `-c` / 多步 → 落 `.py`。
 - 写文件后先语法检查：Python `python -m py_compile <file>`；PowerShell 用 `[System.Management.Automation.Language.Parser]::ParseFile('<path>',[ref]$null,[ref]$errs)` 检查 `$errs.Count`；语法不过不执行。
+- **每次 Bash 都是新的 PowerShell 进程**——编码设置不跨调用；需要中文输出时在命令内联 `chcp 65001 | Out-Null; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8;`，或直接用 `.py`（`python -X utf8` + `sys.stdout.reconfigure(encoding='utf-8')`）或 win-exec 技能目录的 `run.py run -- '...'`。
 - 编码：`python -X utf8`（`PYTHONUTF8=1`、`PYTHONIOENCODING=utf-8`）；PowerShell 禁止用 `>` / `>>` 写文本（UTF-16LE），用 `Out-File -Encoding utf8` / `Set-Content -Encoding utf8`；读用 `Get-Content -Encoding utf8`；Python 写 `encoding='utf-8'`，读 PowerShell 写的文件用 `encoding='utf-8-sig'`；脚本头 `sys.stdout.reconfigure(encoding='utf-8', errors='replace')`。
 - `.ps1` 含中文必须带 UTF-8 BOM（Python `encoding='utf-8-sig'` 写或 `Out-File -Encoding utf8`）；首选 `.py`（Python 3 默认 UTF-8，无需 BOM）。
 - 禁止 `&&` / `||` / `;` 串联（PowerShell 5.1 不支持 `&&`）；多步逻辑落 `.py` / `.ps1`，用 `if ($LASTEXITCODE -eq 0)` 或 `subprocess.run(..., check=True)`。
-- 禁止长内联 `python -c "..."`（引号地狱）→ 写 `.py` 文件；`python -c` 只用于无引号嵌套的一行。
+- 禁止长内联 `python -X utf8 -c` / `python -c "..."`（超过一行 / 含引号嵌套 → 写 `.py` 文件）；禁止 heredoc（`<<`）；禁止 `>` 写文本（用 `Out-File -Encoding utf8` 或 Python 写文件）；`python -c` 只用于无引号嵌套的一行。
 - `curl` → `curl.exe`；请求体写文件用 `--data-binary @body.json`（JSON 用 Python `json.dump` 生成，不要手拼引号）；输出用 `-o out.json -w "%{http_code}"` 而不是 `>`；`grep` / `sed` / `awk` / `head` / `tail` → `Select-String` / `Get-Content` 或 Python；只用确定存在的命令（`Get-Command` / `where.exe`）。
 - 大输出落盘再读：`... | Out-File -Encoding utf8 out.txt` 或 Python 写文件，再 `Get-Content -Encoding utf8 -TotalCount 100` / `Select-String`。
 - 每条 shell 前先写一行「预期输出」；报错先归类（语法 / 编码 / 路径 / 引号 / 权限 / 网络），输出与预期不符即判失败，不原样重试。

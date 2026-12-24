@@ -42,6 +42,7 @@ description: 网站账号注册与邮箱验证：注册/登录/验证码/邮箱�
 | --- | --- |
 | 域名被拒（email domain not allowed / disposable email） | 按顺序换服务：catchmail → tempmo → puretempmail → temp.tf / emailmux（Gmail / Outlook 后缀）→ 教育域；记录被拒域名避免重复 |
 | 验证码收不到 | 等队列延迟、检查地址拼写、重发一次（注意冷却）、换服务、看垃圾箱 |
+| 激活邮件迟迟不到（如 Brevo 在 catchmail 被压制，frgptbrevo / frgptbrv2 未达；换 tempmo.com 后 ~90s 到达，fact #181） | 换 tempmo / puretempmail 再试，不要在同一邮箱服务上反复重注册 |
 | 需要手机号 | 记录 `[交接]`（需要手机号 / 接码），不要卡住；有短信池按「手机号 / 邮箱接码」模板处理，否则换不需要手机号的面 |
 | 人机验证 | patchright-cli 持久 profile，不要硬刷 |
 | 429 / 频率限制 | 退避（`Retry-After`）、换服务 / 换出口 |

@@ -84,6 +84,13 @@ DNS TXT 查 SPF（`Resolve-DnsName -Type TXT` / `nslookup.exe -type=txt`）、DK
 - 悬空 CNAME 未实际接管不算接管；只能注册但未返回 marker 写 `[W级]`。
 - 至少多源交叉（字典 + 证书透明 + 被动 DNS/JS 引用），未饱和要标注原因。
 
+## 13. GitHub 仓库扫描护栏
+
+- **先查大小与文件清单**：GitHub API `GET /repos/{owner}/{repo}` 的 `size`（KB）、`GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1`；先判断值不值得下载，再决定是否克隆。
+- **模型权重 / 二进制不下载、不扫描**：`.bin` / `.gguf` / `.safetensors` / `.onnx` / `.pt` / `.pth` / `.model` / `.mlmodelc` / `.h5` / `.pb` / `.ckpt` / `.tar` / `.zip` / `.7z` / `.iso` / `.dmg` / `.exe` 一律跳过；模型本体不是分析对象。
+- **必须克隆时**：`GIT_LFS_SKIP_SMUDGE=1 git clone --filter=blob:none --depth 1 <repo>`（PowerShell 先 `$env:GIT_LFS_SKIP_SMUDGE='1'`）；只取需要的源码文件（raw / API）；大克隆用完删除。
+- 克隆前把仓库大小、文件清单与取舍理由写进 fact；克隆后清理并写 `[交接]`。
+
 ```
 [ ] 子域多源枚举并去重，新资产已 insert_assets 登记
 [ ] 端口/服务/TLS/证书/指纹结果已落 fact
