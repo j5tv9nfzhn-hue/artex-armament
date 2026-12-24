@@ -634,6 +634,26 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'execution agent prompt still contains a hardcoded operational limit';
   END IF;
+  -- 本轮加固（ARAR-27）：禁止二进制进上下文（防 TokenRouter NUL 400）
+  IF position('二进制' in p) = 0 OR position('NUL' in p) = 0
+     OR position('只提取文本' in p) = 0
+     OR position('上次因二进制输出污染上下文' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the no-binary-in-context (NUL 400) rules';
+  END IF;
+  IF position('禁止二进制进上下文' in w) = 0 OR position('NUL' in w) = 0
+     OR position('不打印 body' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the no-binary-in-context (NUL 400) rule';
+  END IF;
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('禁止二进制进上下文' in p.template_text) > 0
+         AND position('NUL' in p.template_text) > 0
+         AND position('不打印 body' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the no-binary-in-context (NUL 400) rule';
+  END IF;
 END $$;
 """
 

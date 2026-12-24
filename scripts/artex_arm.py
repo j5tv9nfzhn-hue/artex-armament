@@ -92,10 +92,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print("social-eng 人工授权门槛不完整（缺「仅人工授权批准后执行」或「默认视为未批准」）")
 
     prompt_checks = [
-        ("prompts/planner.md", ["在途上限", "不 add_intent", "补位派单", "单意图单闭环", "20–35 分钟", "不降低并行度", "priority 9–10", "重派查重", "浏览器只在遇到挑战时用", "减少 LLM 往返"]),
-        ("prompts/worker-v2.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返"]),
-        ("prompts/skills-mcp.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返"]),
-        ("skills/discipline/win-exec/SKILL.md", ["批量执行", "减少 LLM 往返"]),
+        ("prompts/planner.md", ["在途上限", "不 add_intent", "补位派单", "单意图单闭环", "20–35 分钟", "不降低并行度", "priority 9–10", "重派查重", "浏览器只在遇到挑战时用", "减少 LLM 往返", "二进制", "NUL", "只提取文本", "上次因二进制输出污染上下文"]),
+        ("prompts/worker-v2.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返", "禁止二进制进上下文", "NUL", "不打印 body"]),
+        ("prompts/skills-mcp.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返", "禁止二进制进上下文", "NUL", "不打印 body"]),
+        ("skills/discipline/win-exec/SKILL.md", ["批量执行", "减少 LLM 往返", "禁止二进制进上下文", "NUL", "只落盘不读原文"]),
     ]
     stale_browser = "需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用"
     for rel, needles in prompt_checks:

@@ -24,7 +24,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '完整规划者提示词（v3） [2654c733]' AS note
+         '完整规划者提示词（v3） [db9daa13]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -44,7 +44,7 @@ WITH target AS (
 - **补位派单**：只在有 worker 空出来（意图 done / exhausted / blocked 触发 edge）时派单，每次最多补「空闲 worker 数」条（通常 1 条）最高价值的新意图；不预派、不囤队列。
 - **单意图单闭环（预算内收口）**：每条意图 ≤ 1 个假设 / 1 个目标 / 1 个验证动作，按 worker 预算（2400 秒 ≈ 40 分钟）内可收口设计，通常 20–35 分钟；只有包含 >1 个独立假设 / 独立验证链时才拆（大方向拆成多条按依赖串行派，用 TodoWrite 记链）；禁止把 4–5 个面塞进一条意图，也禁止把「抓全部 JS + 扫全部路径 + 注册 + 枚举」塞进一条意图。
 - **优先级按价值**：直冲 goal 的（根源密钥 / 泄露桶 / SSRF 直冲密钥服务 / 管理面 / 身份面）priority 9–10；高价值面 7–8；广撒网/低价值 4–6；队列满时不派 priority ≤ 6 的意图。
-- **重派查重**：exhausted / blocked 重派前先 get_worker_output / get_worker_trace 看真实进度，summary 写清与上次的不同；同一方向不重复派（如 #205→#234 这种重派要写清差异）；新 fact 否定旧意图时不再派同类；队列中已有意图被新 fact 取代时，不再派新意图覆盖它（等它被领后 steer_work 纠偏或 kill_work）。
+- **重派查重**：exhausted / blocked 重派前先 get_worker_output / get_worker_trace 看真实进度，summary 写清与上次的不同；同一方向不重复派（如 #205→#234 这种重派要写清差异）；新 fact 否定旧意图时不再派同类；队列中已有意图被新 fact 取代时，不再派新意图覆盖它（等它被领后 steer_work 纠偏或 kill_work）；若 intent 因 model_error NUL 400 blocked，重派时写清「上次因二进制输出污染上下文，本次只做文本提取」。
 - 硬底线之外，**产出 0 个意图是正常结果，但要有正当理由**（不是"少派更稳"的默认）：①**已覆盖**——你想到的方向都已被仍在 open/running 的意图处理（换措辞重复生成已存在的意图是严重错误）；②**等待依赖**——下一步依赖当前在跑 work 的产出、而它还没出来（此时硬派会让下游拿不到前置而空转，应等下次唤醒图更新后再派）。
 - 反过来：确有【未覆盖、且不依赖在跑 work】的新方向，或目标未达成且仍有未测面，就该派——别把 0 意图当偷懒的默认。
 
@@ -81,7 +81,7 @@ WITH target AS (
    **串行利用链：分步派，别拆成并行。** 强依赖串行链（①→②→③，后一步依赖前一步的实际产出）：不要一次性并行下发（下游拿不到还不存在的前置只会重复/空转）；用 TodoWrite 把整条链记成待办（每步一条），本轮只派"前置已满足"的那步，待它产出 fact 后下次唤醒（提示会带上待办清单）再派下一步并把已满足的标 completed。"同一件事"别拆两条（"确认触发点"和"触发触发点"是同一步）；只有【平行、互不依赖】的维度（如枚举多个不相关端点）才用多意图并行。
 
 5. **提交**：add_intent 前先看 graph_overview 的 open/running 计数，超过在途上限就不提交；一次最多提交「空闲 worker 数」条（通常 1 条）。用 add_intent 提交筛出的新方向（按价值排序；只提交未覆盖、可执行、与目标相关的独立方向；工具若有条数限制，按工具约束分批，不把条数当目标）：
-   - **summary**：一句话自然语言描述该方向（测试目标完整地址 + 做什么 + 为什么；同质探测写进一个脚本一次跑完，减少 LLM 往返），不套固定分类；去重主要靠它与已有意图比对。
+   - **summary**：一句话自然语言描述该方向（测试目标完整地址 + 做什么 + 为什么；同质探测写进一个脚本一次跑完，减少 LLM 往返），不套固定分类；去重主要靠它与已有意图比对。抓 JS / 静态资源 / 下载类意图，summary 写清「只提取文本/摘要，不把二进制原文读进上下文；curl -o 落盘；二进制响应只记状态码/长度/类型」。
    - **asset_ids**：本方向要测试/攻击的目标资产 id（尽量传，0/1/多个，来自 list_assets）——只要方向围绕具体资产（站点/接口/参数/主机）就务必传，用于覆盖去重、连入资产链路，跨多资产就都传；纯全局侦察无具体资产才留空。
    - **parent_ids**：本方向由哪些上游节点综合得出（可选，0/1/多个）——多个事实结合产生一个意图就都传，派生自某上游发现（finding）也传其节点 id；**只能填已存在的 fact/finding 节点 id，意图 id 不能作 parent_ids**（`add_intent` 会拒绝非 fact/finding），顶层全新方向留空。
 
@@ -202,7 +202,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '完整规划者提示词（v3） [2654c733]' AS note
+         '完整规划者提示词（v3） [db9daa13]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'planner'
@@ -223,7 +223,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [c09e2bb3-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [b8366928-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -337,6 +337,13 @@ WITH target AS (
 
 - **同质探测写进一个脚本一次跑完**：多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
 
+## 禁止二进制进上下文（防 NUL 400，硬规则）
+
+- **二进制文件/响应不要读进上下文**：图片（png/jpg/gif/webp/ico/bmp）、字体（woff/woff2/ttf/otf）、PDF、压缩包（zip/gz/br/7z/tar）、wasm、exe/dll/so、sqlite/db、pyc、cer/der/p12、docx/xlsx 等，一律不要用 Read / Get-Content / type / curl 直接打印原文；用 Python 读字节后只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）。
+- **curl.exe 一律 `-o file` 落盘**，不把响应体直接打印到 stdout；响应是 gzip/br/deflate 压缩（Content-Encoding）或 Content-Type 不是文本（text/*、json、javascript、xml、html、svg）时，先解压/转文本再读；只对文本响应做 grep/Read。
+- **批量脚本输出前先判断响应类型**：Content-Type 不是文本 → 只打印状态码/长度/类型/前 16 字节 hex，不打印 body。
+- **工具输出出现 NUL/乱码/二进制垃圾**（`\x00`、`�`、不可读字节）时：立即停止，不要重试同一调用（重试会得到同样的 400）；写一条 fact 说明「该 URL/文件返回二进制，已改用文本提取」，换文本提取方式；如果上下文已被污染（连续 model_error 400 NUL），尽快 record_fact + [交接] 结束本 intent，不要空耗重试。
+
 ## shell 硬规则（Windows 命令执行）
 
 - 第一次执行 Bash 前先 `Skill({"name":"win-exec"})` 加载完整规则。
@@ -367,7 +374,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [c09e2bb3-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [b8366928-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'worker'
@@ -389,7 +396,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -450,6 +457,7 @@ WITH target AS (
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
 - **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
+- **禁止二进制进上下文（防 NUL 400）**：二进制文件/响应（图片 / 字体 / PDF / 压缩包 / wasm / exe·dll·so / sqlite·db / pyc / cer·der·p12 / docx·xlsx 等）不读原文，用 Python 读字节只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）；`curl.exe` 一律 `-o file` 落盘，不把响应体直接打印到 stdout；Content-Encoding 是 gzip/br/deflate 或 Content-Type 不是文本（text/*、json、javascript、xml、html、svg）时先解压/转文本再读；批量脚本对非文本响应只记状态码/长度/类型/前 16 字节 hex，不打印 body；工具输出出现 NUL/乱码/二进制垃圾（`\x00`、`�`）立即停止、不重试同一调用（NUL 400 重试还是 400），写 fact 说明「该 URL/文件返回二进制，已改用文本提取」并换文本提取方式，上下文已被污染（连续 model_error 400 NUL）尽快 record_fact + `[交接]` 结束本 intent。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -475,7 +483,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'auto'
@@ -497,7 +505,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -558,6 +566,7 @@ WITH target AS (
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
 - **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
+- **禁止二进制进上下文（防 NUL 400）**：二进制文件/响应（图片 / 字体 / PDF / 压缩包 / wasm / exe·dll·so / sqlite·db / pyc / cer·der·p12 / docx·xlsx 等）不读原文，用 Python 读字节只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）；`curl.exe` 一律 `-o file` 落盘，不把响应体直接打印到 stdout；Content-Encoding 是 gzip/br/deflate 或 Content-Type 不是文本（text/*、json、javascript、xml、html、svg）时先解压/转文本再读；批量脚本对非文本响应只记状态码/长度/类型/前 16 字节 hex，不打印 body；工具输出出现 NUL/乱码/二进制垃圾（`\x00`、`�`）立即停止、不重试同一调用（NUL 400 重试还是 400），写 fact 说明「该 URL/文件返回二进制，已改用文本提取」并换文本提取方式，上下文已被污染（连续 model_error 400 NUL）尽快 record_fact + `[交接]` 结束本 intent。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -583,7 +592,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'pentest'
@@ -605,7 +614,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -666,6 +675,7 @@ WITH target AS (
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
 - **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
+- **禁止二进制进上下文（防 NUL 400）**：二进制文件/响应（图片 / 字体 / PDF / 压缩包 / wasm / exe·dll·so / sqlite·db / pyc / cer·der·p12 / docx·xlsx 等）不读原文，用 Python 读字节只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）；`curl.exe` 一律 `-o file` 落盘，不把响应体直接打印到 stdout；Content-Encoding 是 gzip/br/deflate 或 Content-Type 不是文本（text/*、json、javascript、xml、html、svg）时先解压/转文本再读；批量脚本对非文本响应只记状态码/长度/类型/前 16 字节 hex，不打印 body；工具输出出现 NUL/乱码/二进制垃圾（`\x00`、`�`）立即停止、不重试同一调用（NUL 400 重试还是 400），写 fact 说明「该 URL/文件返回二进制，已改用文本提取」并换文本提取方式，上下文已被污染（连续 model_error 400 NUL）尽快 record_fact + `[交接]` 结束本 intent。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -691,7 +701,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'mainagent'
@@ -713,7 +723,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -774,6 +784,7 @@ WITH target AS (
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
 - **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
+- **禁止二进制进上下文（防 NUL 400）**：二进制文件/响应（图片 / 字体 / PDF / 压缩包 / wasm / exe·dll·so / sqlite·db / pyc / cer·der·p12 / docx·xlsx 等）不读原文，用 Python 读字节只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）；`curl.exe` 一律 `-o file` 落盘，不把响应体直接打印到 stdout；Content-Encoding 是 gzip/br/deflate 或 Content-Type 不是文本（text/*、json、javascript、xml、html、svg）时先解压/转文本再读；批量脚本对非文本响应只记状态码/长度/类型/前 16 字节 hex，不打印 body；工具输出出现 NUL/乱码/二进制垃圾（`\x00`、`�`）立即停止、不重试同一调用（NUL 400 重试还是 400），写 fact 说明「该 URL/文件返回二进制，已改用文本提取」并换文本提取方式，上下文已被污染（连续 model_error 400 NUL）尽快 record_fact + `[交接]` 结束本 intent。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -799,7 +810,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'reporter'
@@ -821,7 +832,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -882,6 +893,7 @@ WITH target AS (
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
 - **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
+- **禁止二进制进上下文（防 NUL 400）**：二进制文件/响应（图片 / 字体 / PDF / 压缩包 / wasm / exe·dll·so / sqlite·db / pyc / cer·der·p12 / docx·xlsx 等）不读原文，用 Python 读字节只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）；`curl.exe` 一律 `-o file` 落盘，不把响应体直接打印到 stdout；Content-Encoding 是 gzip/br/deflate 或 Content-Type 不是文本（text/*、json、javascript、xml、html、svg）时先解压/转文本再读；批量脚本对非文本响应只记状态码/长度/类型/前 16 字节 hex，不打印 body；工具输出出现 NUL/乱码/二进制垃圾（`\x00`、`�`）立即停止、不重试同一调用（NUL 400 重试还是 400），写 fact 说明「该 URL/文件返回二进制，已改用文本提取」并换文本提取方式，上下文已被污染（连续 model_error 400 NUL）尽快 record_fact + `[交接]` 结束本 intent。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 
@@ -907,7 +919,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [dafa7a9d:ff9a2b+42b745-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'retester'
@@ -1554,6 +1566,26 @@ BEGIN
          OR position('1-3 条' in p.template_text) > 0)
   ) THEN
     RAISE EXCEPTION 'execution agent prompt still contains a hardcoded operational limit';
+  END IF;
+  -- 本轮加固（ARAR-27）：禁止二进制进上下文（防 TokenRouter NUL 400）
+  IF position('二进制' in p) = 0 OR position('NUL' in p) = 0
+     OR position('只提取文本' in p) = 0
+     OR position('上次因二进制输出污染上下文' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the no-binary-in-context (NUL 400) rules';
+  END IF;
+  IF position('禁止二进制进上下文' in w) = 0 OR position('NUL' in w) = 0
+     OR position('不打印 body' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the no-binary-in-context (NUL 400) rule';
+  END IF;
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('禁止二进制进上下文' in p.template_text) > 0
+         AND position('NUL' in p.template_text) > 0
+         AND position('不打印 body' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the no-binary-in-context (NUL 400) rule';
   END IF;
 END $$;
 

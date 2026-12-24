@@ -52,6 +52,7 @@
 - 禁 `&&` / `||` / `;` 串联；禁长内联 `python -X utf8 -c` / `python -c "..."`；禁 heredoc（`<<`）。
 - `curl.exe` + `--data-binary @file`；`Select-String`；大输出落盘再读。
 - **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
+- **禁止二进制进上下文（防 NUL 400）**：二进制文件/响应（图片 / 字体 / PDF / 压缩包 / wasm / exe·dll·so / sqlite·db / pyc / cer·der·p12 / docx·xlsx 等）不读原文，用 Python 读字节只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）；`curl.exe` 一律 `-o file` 落盘，不把响应体直接打印到 stdout；Content-Encoding 是 gzip/br/deflate 或 Content-Type 不是文本（text/*、json、javascript、xml、html、svg）时先解压/转文本再读；批量脚本对非文本响应只记状态码/长度/类型/前 16 字节 hex，不打印 body；工具输出出现 NUL/乱码/二进制垃圾（`\x00`、`�`）立即停止、不重试同一调用（NUL 400 重试还是 400），写 fact 说明「该 URL/文件返回二进制，已改用文本提取」并换文本提取方式，上下文已被污染（连续 model_error 400 NUL）尽快 record_fact + `[交接]` 结束本 intent。
 
 ## 七、预算 / 克隆护栏 / goal 口径 / finding 跟进（执行类 agent 共用）
 

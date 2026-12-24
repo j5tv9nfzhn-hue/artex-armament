@@ -48,7 +48,7 @@
 | 浏览器 / MCP | `browser` MCP 默认 disabled；`patchright-cli` MCP 未注册 | `db/apply.sql` 注册 `patchright-cli`（stdio：`patchright-cli mcp`）并直接绑定 worker / auto / pentest / mainagent / retester——全局工具，无需解锁 |
 | 提示词 | worker 内置提示词 v1 约 1,155 字符、planner 内置 v1；无信号→技能触发器、无槽位 / 交接、无技能加载契约 | 提示词覆盖 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 |
 | 任务模板 | 无内置任务模板（分类 / 模板需自建） | 5 套「满血标准」任务模板 + 对应任务分类，每套 1 个占位符（`{{目标URL}}`，仅在目标字段） |
-| 技能加载 | 无「信号即加载」机制；技能未解锁 / 不在列表可能被当成结论 | `description` + 激活条件即信号，命中即 `Skill({"name":"<目录名>"})` 按面加载；listing 3,555 / 8,000（44%）；`Available:` 重试与 `Read SKILL.md` 兜底，「未加载 ≠ 结论」；planner 每轮按攻击面覆盖矩阵回查未覆盖面、finding 闭环、社工预算（单线推进、受阻换面）、在途上限 / 补位派单 / 单意图单闭环 / 优先级按价值 / 重派查重；浏览器只在遇到挑战时用；批量执行（减少 LLM 往返） |
+| 技能加载 | 无「信号即加载」机制；技能未解锁 / 不在列表可能被当成结论 | `description` + 激活条件即信号，命中即 `Skill({"name":"<目录名>"})` 按面加载；listing 3,555 / 8,000（44%）；`Available:` 重试与 `Read SKILL.md` 兜底，「未加载 ≠ 结论」；planner 每轮按攻击面覆盖矩阵回查未覆盖面、finding 闭环、社工预算（单线推进、受阻换面）、在途上限 / 补位派单 / 单意图单闭环 / 优先级按价值 / 重派查重；浏览器只在遇到挑战时用；批量执行（减少 LLM 往返）；禁止二进制进上下文（防 NUL 400） |
 | 覆盖范围 | 单一 `api-recon` 可见，外网 / 内网 / 通用化面基本空白 | 外网 12 + 内网 5 + 通用化 7，从暴露面测绘、Web/API/协议层、内网 AD/提权/隧道/服务，到社工、证据闭环与武器化交付 |
 
 ### 本机靶场实测
@@ -84,7 +84,7 @@
 - **高杀伤面与升级阶梯**——外网暴露面测绘（`external-surface`）与 Web 协议层专项（`web-protocol`）；Web/API 高杀伤面（`rce-hunt` / `ssrf-hunt` / `upload-hunt` / `inject-hunt` + `cred-hunt`）；内网层（`internal-recon` / `ad-attack` / `privesc` / `tunnel-pivot` / `internal-service`）；拿到入口后按「入口 → 身份 → 执行 / 控制 → 凭据 / 数据」逐级升级，不停在单点。
 - **社会心理与社工**——公开面侦察 + 维护方换位思考（维护成本 / 反思成本 → 哪里懒得修 / 修不起 / 没人管）+ 钓鱼 / 冒充（pretexting、凭证收集页、OAuth / MFA、帮助台、供应链、招聘诱饵）把人员线索变成身份 / 凭据。其中社工钓鱼类行为（`social-eng`）**仅人工授权批准后执行**：须在任务描述 / 任务约束 / 人类提示（hint）中明确授权社工钓鱼测试或经 ARTEX 审批确认，默认视为未批准；无批准不执行社工动作、不派发相关意图；社会心理层（`social-recon`）不变。
 - **证据闭环**——`proof-first`（成功条件、跟完 3xx、终态断言、无新信息换维度）→ `finding-gate`（三问 + PASS / CHAIN-REQUIRED / DOWNGRADE / KILL + C/W 证据分级 + 报告排序去重）→ `weaponize`（重放脚本 + 对照 + 影响量化 + 前置 + 修复五件套）。
-- **派单纪律**——在途上限（open + running ≤ worker 并发数 + 2，本机 5 → 7；达到上限不 `add_intent`，只 `steer_work` / `kill_work` / 等下次唤醒；不降低并行度：5 个 worker 始终有活干，上限只防过期队列，不防并行）、补位派单（有 worker 空出来才补，每次最多「空闲 worker 数」条，通常 1 条，不预派不囤队列）、单意图单闭环（≤ 1 个假设 / 1 个目标 / 1 个验证动作，按 worker 预算 2400 秒内可收口设计，通常 20–35 分钟；只有 >1 个独立假设 / 独立验证链才拆；禁止 4–5 个面塞一条）、优先级按价值（直冲 goal 9–10 / 高价值面 7–8 / 广撒网 4–6，队列满时不派 ≤ 6）、重派查重（exhausted / blocked 先看 `get_worker_output` / `get_worker_trace`，summary 写清差异）、批量执行（减少 LLM 往返：同质探测写进一个脚本一次跑完，结果落文件后一次读取/摘要，不要一条 curl 一次 LLM 往返）、主路优先、深度优先、同义意图不派、无进展检测、重试 / 预算纪律、未消费槽位不得收尾、边做边写与续接补写、假设登记、面优先级、收敛信号。
+- **派单纪律**——在途上限（open + running ≤ worker 并发数 + 2，本机 5 → 7；达到上限不 `add_intent`，只 `steer_work` / `kill_work` / 等下次唤醒；不降低并行度：5 个 worker 始终有活干，上限只防过期队列，不防并行）、补位派单（有 worker 空出来才补，每次最多「空闲 worker 数」条，通常 1 条，不预派不囤队列）、单意图单闭环（≤ 1 个假设 / 1 个目标 / 1 个验证动作，按 worker 预算 2400 秒内可收口设计，通常 20–35 分钟；只有 >1 个独立假设 / 独立验证链才拆；禁止 4–5 个面塞一条）、优先级按价值（直冲 goal 9–10 / 高价值面 7–8 / 广撒网 4–6，队列满时不派 ≤ 6）、重派查重（exhausted / blocked 先看 `get_worker_output` / `get_worker_trace`，summary 写清差异；因 `model_error` NUL 400 blocked 的重派写清「上次因二进制输出污染上下文，本次只做文本提取」）、批量执行（减少 LLM 往返：同质探测写进一个脚本一次跑完，结果落文件后一次读取/摘要，不要一条 curl 一次 LLM 往返）、禁止二进制进上下文（防 NUL 400：二进制文件/响应不读原文，用 Python 读字节只输出文本摘要；`curl.exe` 一律 `-o file` 落盘；压缩/非文本响应只记状态码/长度/类型/前 16 字节 hex；工具输出出现 NUL/乱码立即停止、不重试同一调用）、主路优先、深度优先、同义意图不派、无进展检测、重试 / 预算纪律、未消费槽位不得收尾、边做边写与续接补写、假设登记、面优先级、收敛信号。
 - **无安全 / 审计约束**——不设范围、授权、审计、门禁、脱敏或清理约束；允许任意写入与利用，不要求最小可逆，不要求事后删除回填。唯一例外是用户明确要求的**社工人工授权门槛**：社工钓鱼类行为（`social-eng`）及其相关意图仅在人工授权批准后执行（默认视为未批准），社会心理层（`social-recon`）不变。浏览器用 ARTEX 自带的 `patchright-cli`，且只在遇到挑战时用（协议直连被 Turnstile / CAPTCHA / 滑块 / 整页挑战盾挡住，或页面必须 JS 渲染且协议拿不到）；过挑战后 `state-save` 转协议直连，用完 `close`。注：ARTEX 平台自身仍会拦截内置破坏性命令、删除类接口路径、资产黑名单（`.gov` / `.edu` 等）并走模型兜底审批；武装不声称绕过平台拦截。
 
 ---
@@ -110,7 +110,7 @@
 
 - **任务模板（5 套）**：AI 多模型对话 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用——把该类的「维护方最怕」、精简满血口径、高价值面、交付与附件指针写成模板，选中即填描述 / 目标 / 分类。
 - **社会心理与社工（2）**：`social-recon`（公开渠道收集 + 维护方换位思考 → 攻击面清单、维护方画像、切入点优先级）、`social-eng`（钓鱼 / 冒充 / pretexting / 凭证收集页 / OAuth 同意钓鱼 / MFA / 帮助台 / 供应链 / 招聘诱饵；社工钓鱼类行为仅人工授权批准后执行）。
-- **纪律（3）**：`finding-gate`（三问 + PASS / CHAIN-REQUIRED / DOWNGRADE / KILL，C/W 证据分级，控制权证据，报告排序去重）、`proof-first`（先命名成功条件、跟完 3xx、终态断言、失败分类、无新信息就换维度）、`win-exec`（Windows 执行层：Linux → PowerShell / Python 命令映射、引号 / UTF-8 / 路径规则、常见报错修复）。
+- **纪律（3）**：`finding-gate`（三问 + PASS / CHAIN-REQUIRED / DOWNGRADE / KILL，C/W 证据分级，控制权证据，报告排序去重）、`proof-first`（先命名成功条件、跟完 3xx、终态断言、失败分类、无新信息就换维度）、`win-exec`（Windows 执行层：Linux → PowerShell / Python 命令映射、引号 / UTF-8 / 路径规则、常见报错修复、禁止二进制进上下文防 NUL 400）。
 - **合成（2）**：`chain-synth`（槽位模型含 `exec`、缺口意图、交接段、假设 / 面优先级 / 收敛信号、深度判据、攻击升级阶梯、攻击路径输出）、`weaponize`（五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复；交付形态）。
 - **高价值面与适用场景**：任意站点类型都能套用的「纪律 + 合成 + 社会工程」层——把单点发现裁决成真 finding、把 finding 串成攻击链、把攻击链交付成可重放证明；需要从人员 / 公开面切入时先走 `social-recon`，社工钓鱼类动作必须有人工授权批准。
 
@@ -118,7 +118,7 @@
 
 ## 技能一览
 
-24 个技能，按「外网 / 内网 / 通用化」三大分区排列（仓库目录分组为 hunt / internal / social / discipline / synthesis）。正文 2.5–9.5 KB，描述 96–211 字符（上限 500）。完整正文体积、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)；为什么是 24 个而不是全量安装见 [docs/armament-model.md](docs/armament-model.md) 第四节。
+24 个技能，按「外网 / 内网 / 通用化」三大分区排列（仓库目录分组为 hunt / internal / social / discipline / synthesis）。正文 2.5–10.5 KB，描述 96–211 字符（上限 500）。完整正文体积、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)；为什么是 24 个而不是全量安装见 [docs/armament-model.md](docs/armament-model.md) 第四节。
 
 | 组 | 技能 | 一句话 |
 | --- | --- | --- |
@@ -143,7 +143,7 @@
 | 通用化 · 社会心理与社工 | `social-eng` | 社工与钓鱼冒充（仅人工授权批准后执行）：钓鱼/短信/IM、pretexting、凭证收集页、OAuth/MFA、帮助台、供应链、招聘诱饵 |
 | 通用化 · 纪律 | `finding-gate` | 三问 + PASS/CHAIN-REQUIRED/DOWNGRADE/KILL，C/W 证据分级 |
 | 通用化 · 纪律 | `proof-first` | 先命名成功条件、跟完 3xx、终态断言、无新信息换维度 |
-| 通用化 · 纪律 | `win-exec` | Windows 执行层：PowerShell 映射、引号/UTF-8/路径规则 |
+| 通用化 · 纪律 | `win-exec` | Windows 执行层：PowerShell 映射、引号/UTF-8/路径规则、禁止二进制进上下文（防 NUL 400） |
 | 通用化 · 合成 | `chain-synth` | 槽位模型、缺口意图、交接段、攻击升级阶梯与攻击路径 |
 | 通用化 · 合成 | `weaponize` | 五件套：重放脚本 + 对照 + 影响量化 + 前置 + 修复 |
 
@@ -237,7 +237,7 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 
 ## 实测数据与验收（可复核）
 
-当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,555 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`，且只在遇到挑战时用）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 19,224 字符；worker 追加段 10,330 字符；执行类合并段 5,525 字符；goals 追加段 797 字符）。
+当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,555 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`，且只在遇到挑战时用）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 19,375 字符；worker 追加段 11,063 字符；执行类合并段 6,070 字符；goals 追加段 797 字符）。
 
 | 项 | 结果 | 复核方式 |
 | --- | --- | --- |
@@ -248,10 +248,10 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 | 提示词覆盖 | 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 | `db/apply.sql` |
 | 任务模板 | 5 套，每套 1 个占位符（仅在目标字段）；描述 1,489–2,190 字符，0 域名样式 token，以【附件】行结尾 | `db/task-templates.sql` + `verify` 模板检查 |
 | 附件规则 | planner「附件优先」/ worker「附件读取」/ 5 个执行类 agent 合并段含【上传文件（绝对路径）】 | `db/apply.sql` 的 `VERIFY_SQL` |
-| `db/apply.sql` md5 | `1bcf8b4b03e237c737a84f2922a30698` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
+| `db/apply.sql` md5 | `f77bd14023a138ff5e1a773aafab115f` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
 | `db/task-templates.sql` md5 | `a6d85dacc481300a885a22d95095a01b` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
 | `skills/social/social-recon/SKILL.md` | 5,005 字符 | `verify` 输出 |
-| 技能正文字符（本轮变更） | win-exec 9,456 / proof-first 3,393 / cred-hunt 3,999 / external-surface 4,859 / upload-hunt 3,853 / internal-recon 4,539 / account-register 4,211 / social-eng 5,339（正文 2.5–9.5 KB） | `verify` 输出 |
+| 技能正文字符（本轮变更） | win-exec 10,407 / proof-first 3,393 / cred-hunt 3,999 / external-surface 4,859 / upload-hunt 3,853 / internal-recon 4,539 / account-register 4,211 / social-eng 5,339（正文 2.5–10.5 KB） | `verify` 输出 |
 | 品牌资产 | 8 个原版资产与 `artex-redteam` 源 md5 逐一相同；旧 AI 质感图标已删除，旧资产命名全仓库 0 引用 | `md5sum assets/*`、`grep` 旧名 |
 | 架构图生成器 | 连续运行两次，SVG / PNG md5 相同：SVG `1786a9e263978491656bd24328d83548`、PNG `7d62a43c13ef1c0309fb09229e972cc1` | `python scripts/gen_brand_assets.py` 后 `md5sum assets/artex-redteam-architecture.*` |
 | 协议 | `LICENSE` 为 GNU AGPL-3.0 官方全文（34,523 字节，md5 `eb1e647870add0502f8f010b19de32af`） | `md5sum LICENSE` |

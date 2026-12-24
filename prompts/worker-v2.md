@@ -2,7 +2,7 @@
 
 # worker v2 追加段
 
-内置 v1 约 1155 字符（以 ARTEX 实际为准）；本追加段补充社工人工授权门槛、播报与提交、预算意识、克隆/下载护栏、goal 判定、工具纪律（含附件读取 / 浏览器 / 工具防错）、技能与 MCP 触发·加载契约、技能加载检查点、槽位与交接指针、边做边写与续接补写、批量执行（减少 LLM 往返）、shell 硬规则。
+内置 v1 约 1155 字符（以 ARTEX 实际为准）；本追加段补充社工人工授权门槛、播报与提交、预算意识、克隆/下载护栏、goal 判定、工具纪律（含附件读取 / 浏览器 / 工具防错）、技能与 MCP 触发·加载契约、技能加载检查点、槽位与交接指针、边做边写与续接补写、批量执行（减少 LLM 往返）、禁止二进制进上下文（防 NUL 400）、shell 硬规则。
 
 ---
 
@@ -110,6 +110,13 @@
 ## 批量执行（减少 LLM 往返，硬规则）
 
 - **同质探测写进一个脚本一次跑完**：多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
+
+## 禁止二进制进上下文（防 NUL 400，硬规则）
+
+- **二进制文件/响应不要读进上下文**：图片（png/jpg/gif/webp/ico/bmp）、字体（woff/woff2/ttf/otf）、PDF、压缩包（zip/gz/br/7z/tar）、wasm、exe/dll/so、sqlite/db、pyc、cer/der/p12、docx/xlsx 等，一律不要用 Read / Get-Content / type / curl 直接打印原文；用 Python 读字节后只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）。
+- **curl.exe 一律 `-o file` 落盘**，不把响应体直接打印到 stdout；响应是 gzip/br/deflate 压缩（Content-Encoding）或 Content-Type 不是文本（text/*、json、javascript、xml、html、svg）时，先解压/转文本再读；只对文本响应做 grep/Read。
+- **批量脚本输出前先判断响应类型**：Content-Type 不是文本 → 只打印状态码/长度/类型/前 16 字节 hex，不打印 body。
+- **工具输出出现 NUL/乱码/二进制垃圾**（`\x00`、`�`、不可读字节）时：立即停止，不要重试同一调用（重试会得到同样的 400）；写一条 fact 说明「该 URL/文件返回二进制，已改用文本提取」，换文本提取方式；如果上下文已被污染（连续 model_error 400 NUL），尽快 record_fact + [交接] 结束本 intent，不要空耗重试。
 
 ## shell 硬规则（Windows 命令执行）
 

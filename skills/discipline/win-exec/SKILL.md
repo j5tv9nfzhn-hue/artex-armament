@@ -27,6 +27,7 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 9. **大输出落盘再读**：`... *> out.txt` 或 `... | Out-File -Encoding utf8 out.txt`（或 Python 写文件），再 `Get-Content -Encoding utf8 -TotalCount 100` / `Select-String`。
 10. **每条命令前写一行预期输出**；报错先归类（语法 / 编码 / 路径 / 引号 / 权限 / 网络），不要原样重试。
 11. **批量执行（减少 LLM 往返）**：同质探测（多路径 / 多参数 / 多主机 / 多 payload / 多账号 / 多端点）写进一个 `.py` / `.ps1` 脚本一次跑完，结果落文件后一次读取/摘要；不要一条 `curl.exe` 一次 LLM 往返；每轮尽量推进一个完整验证步骤（探测 → 解析 → 落 fact）；批量脚本失败先看脚本输出定位，不要逐条重试。
+12. **禁止二进制进上下文（防 NUL 400）**：图片（png/jpg/gif/webp/ico/bmp）/ 字体（woff/woff2/ttf/otf）/ PDF / 压缩包（zip/gz/br/7z/tar）/ wasm / exe·dll·so / sqlite·db / pyc / cer·der·p12 / docx·xlsx 等二进制文件与响应一律不要用 Read / Get-Content / type / curl 直接打印原文；用 Python 读字节后只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）。`curl.exe` 一律 `-o file` 落盘，不把响应体直接打印到 stdout；Content-Encoding 是 gzip/br/deflate 或 Content-Type 不是文本（text/*、json、javascript、xml、html、svg）时先解压/转文本再读，只对文本响应做 grep/Read；批量脚本输出前先判断响应类型，非文本只打印状态码/长度/类型/前 16 字节 hex，不打印 body。工具输出出现 NUL/乱码/二进制垃圾（`\x00`、`�`、不可读字节）立即停止，不重试同一调用（重试会得到同样的 400），写 fact 说明「该 URL/文件返回二进制，已改用文本提取」并换文本提取方式；上下文已被污染（连续 model_error 400 NUL）尽快 record_fact + `[交接]` 结束本 intent。
 
 ## 1. 选 shell（按优先级）
 
@@ -103,6 +104,7 @@ hunt / recon 技能里的 Linux 命令不能直接照抄。执行任何 shell �
 | `UnicodeDecodeError: 'gbk' codec can't decode` | Python 按 GBK 读 UTF-8 文件 / 输出 | `python -X utf8`，读写显式 `encoding='utf-8'`（或 `utf-8-sig`） |
 | `'utf-16'` 乱码 / 文件带 NUL 字节 | 用 `>` / `>>` 写了文本（UTF-16LE） | 不要用 `>` 写文本；改 `Out-File -Encoding utf8` 或 Python 写 UTF-8 |
 | `ARTEX�` / `�λ�` 路径乱码 | 每次 Bash 是新 PowerShell 进程，编码设置不跨调用 | 命令内联 `chcp 65001 | Out-Null; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8;`，或走 `.py` / `run.py` |
+| `TokenRouter: Prompt text cannot contain a NUL (U+0000)` / `openai: status 400` | 工具输出把二进制字节（NUL）带进了上下文 | 不重试同一调用（重试还是 400）；改用文本提取（Python 读字节只输出摘要），写 fact 说明「该 URL/文件返回二进制，已改用文本提取」，上下文已被污染尽快 record_fact + `[交接]` 收口 |
 | `python : Traceback` | Python 脚本报错 | 先 `python -m py_compile`，`python -X utf8`，本地跑通再上目标 |
 | `curl: (6) Could not resolve host` | 代理 / 网络不通或域名错 | 检查代理环境变量与 `Resolve-DnsName` |
 | `Invoke-WebRequest` 卡住 | PowerShell 别名 `curl` 走了 IWR | 改用 `curl.exe`，请求体用 `--data-binary @body.json` |
@@ -158,5 +160,6 @@ print(json.dumps(data, ensure_ascii=False))
 - [ ] 克隆前查仓库大小与文件清单了吗？模型权重 / 二进制没下载吧？大克隆用完删了吗？
 - [ ] `curl.exe` 用 `--data-binary @file`、大输出落盘再读了吗？
 - [ ] 同质探测合并进一个脚本一次跑完了吗（不要一条 `curl.exe` 一次 LLM 往返）？
+- [ ] 二进制/压缩响应只落盘不读原文；`curl.exe` 一律 `-o`；Read 只读文本文件？
 - [ ] `Set-Location` 前 `Test-Path`？
 - [ ] 原生程序用全名（`curl.exe`、`python`）？
