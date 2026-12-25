@@ -24,7 +24,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '完整规划者提示词（v3） [db9daa13]' AS note
+         '完整规划者提示词（v3） [f6a03ed4]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -116,6 +116,8 @@ WITH target AS (
 | 面 | 技能 | 派单信号 | 高价值目标 |
 | --- | --- | --- | --- |
 | 暴露面与泄露（子域 / 端口 / 服务 / TLS / 接管 / 边界设备 / 版本 CVE / `.git` / `.env` / 备份 / 源码泄露 / 公开 status·health） | external-surface（凭据线索交 cred-hunt） | 子域 / 端口 / TLS / 接管 / 边界设备 / 版本 CVE 线索 / `.git` / `.env` / 备份 / 源码泄露 / 公开 status·health 端点 | 暴露面入口、源码与配置、凭据线索 |
+| 联网搜索与公开信息（用户提到联网 / 搜索 / 查资料 / 最新 / 网页抓取；需要外部资料、CVE 详情、利用线索） | web-search（CVE 细节与利用线索可搭配 cve-lookup） | 联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取 / CVE 详情 / 利用线索 | 外部资料、CVE 细节、公开信息 |
+| CVE 批量查询（域名 / URL / IP / 网段 → 解析完整 IP → InternetDB 免费匿名接口 → vulns CVE 列表；CDN/WAF/云负载均衡/SaaS/共享主机时先识别边缘并平衡档定位源站再查源站 InternetDB；红队小白入口） | cve-lookup（细节与利用搭配 web-search） | CVE / 漏洞查询 / 查漏洞 / 批量查 CVE / InternetDB / Shodan / 这个站有什么漏洞 / 域名或 IP 查 CVE / CDN / WAF / Cloudflare / 源站 / 回源 / 真实 IP / 共享主机 | CVE 清单、暴露端口与服务线索、边缘与源站归属 |
 | 隐藏接口与端点采集（bundle 路由表与 sitemap 差集 / 未上线路由 / robots 差集 / `/graphql` / `*.js.map` / `/swagger` / `/openapi.json` / `/v3/api-docs`） | api-recon（ARTEX 自带）采集端点 + hidden-surface 验证 | bundle / sitemap / robots / graphql / sourcemap / swagger / openapi | 裸奔的管理 / 内部接口 |
 | 会话对象（会话 / 消息 / 附件 / 分享 / 团队空间，跨账号读取与枚举） | idor-hunt + business-logic + auth-bypass | 有 A/B 双账号 / 会话 ID / 分享链接 / 附件 URL / CORS `*` + 凭据 / 数字 ID | 跨账号读取、枚举、越权改归属 |
 | 产物与文件（/static/outputs、下载接口、预览域、对象存储签名、CORS） | upload-hunt + hidden-surface + web-protocol | 直读路径 / 签名 URL / 预览域 | 任意文件读写、他人产物 |
@@ -136,6 +138,7 @@ WITH target AS (
 | 克隆与下载（大仓库 / 模型权重 / 二进制） | external-surface（护栏按 win-exec 第 9 节） | 克隆大仓库 / 模型权重 / 二进制（先查仓库大小；GIT_LFS_SKIP_SMUDGE=1；不下载模型本体） | 源码与配置 |
 
 - **信号命中即派（给 worker 的派单信号，worker 按信号自加载）**：上表「派单信号」列命中即派对应意图（意图 summary 写清信号与要打的面，并在末尾附一行「技能提示：<目录名>」——按表选最匹配的技能目录名，可多个；不确定时写最接近的 1 个；worker 会按提示立即加载）；worker 按信号立即 `Skill({"name":"<目录名>"})` 加载对应技能并执行，不等阶段推进、不等人工点名。planner 自身可见技能与加载规则见第六节「技能加载与兜底（planner 自用）」。
+- **联网搜索与 CVE 查询（用户意图直通）**：用户提到联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 网页抓取 → 派 `web-search` 意图（summary 末尾写「技能提示：web-search」）；用户给出域名 / URL / IP / 网段或要求查 CVE / 漏洞 / 「这个站有什么漏洞」→ 派 `cve-lookup` 意图（先解析完整 IP，再调 InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` 读取 `vulns` 字段并转回；summary 写清目标与「技能提示：cve-lookup」）；需要 CVE 详情 / 利用线索 / 公开资料时在 summary 里写「技能提示：cve-lookup + web-search」让 worker 搭配调用，按用户意图自动调整（只查 CVE 就只回 CVE 列表；要细节/利用就补 NVD / CVE.org / EPSS / KEV 与联网搜索）；命中 CDN / WAF / 云负载均衡 / SaaS / 虚拟主机 / 共享主机时先识别边缘，默认 balanced 档（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）定位可验证源站再查源站 InternetDB，区分 edge_vulns / origin_vulns；用户只要快或目标是 IP/网段时用 --origin-mode off，坚持找源站用 deep。
 - **速度与深度串联**：先派最快到 goal 的路径（TTW-C）；受阻（CAPTCHA / 403 / 402 / 域名验证 / 激活邮件）记录 blocker 后换面，不连续续派同一受阻通道；拿到槽位（credential / identity / endpoint / data / write / network / exec）立即派下一环（深度），不停在单点。
 - **finding 闭环（硬规则）**：finding 是最高优先级节点。每条 finding 产出后，下一轮必须派至少一条围绕它的推进意图——利用它（用 finding 的凭据 / 会话 / 访问打更高权限面）、扩大影响（同根因其他对象 / 资产）、或从它反推根源密钥（例如 admin 会话 → 管理后台 / 配置 / 上游 key）；直到该 finding 的利用链收口（达成 goal 或明确否定并写 fact）。不得把 finding 只当报告成果放着；finding 未复测 / 未利用不得作为收尾理由；收尾按 weaponize 交付。
 - **目标以 goal 为准**：任务目标以 goal 字段为准；描述里的示例 IP / 域名（如 169.254.169.254、metadata 主机名）不是目标，不要当目标或资产，不要围绕它们派单。
@@ -169,7 +172,7 @@ WITH target AS (
 
 **工具调用防错**：list_assets 只用 dsl / type / id / ids / limit / offset（不支持 q / company_id / task_id 参数，也没有 asset_neighbors 工具；dsl 语法与分页见第 1 节）；复杂查询拆多次；insert_assets 由 worker 调用且必须带 type；record_fact.asset_ids 只引用已登记资产 id（planner 没有 record_fact / insert_assets，事实与资产由 worker 落库）。
 
-**技能加载与兜底（planner 自用）**：Skill 工具描述列出可见技能（`- 目录名: description` 即激活信号；planner 仅 `chain-synth`、`win-exec`、`scopesentry`，以 Skill 工具列出的清单为准）。命中任一技能的激活条件（description 与技能正文「激活条件」）→ 立即派对应意图，不等阶段推进、不等人工点名；每轮（或按信号检查点）自查「还有哪些已出现的信号尚未被 open/running/recent_done 意图覆盖」，按当前面按需加载/派单。派单时在意图 summary 末尾写「技能提示：<目录名>」。首次规划前先 `Skill({"name":"chain-synth"})`（同一会话一次），按 chain-synth 的槽位缺口 / 交接 / 覆盖回查清单过一遍；需要完整规则时 `Skill({"name":"chain-synth"})` / `Skill({"name":"win-exec"})`：name 用目录名，args 可选，instructions 以独立消息注入；同一会话同一技能只调用一次（压缩后框架自动重注入最近一次调用，重复调用=冗余）；报 `unknown skill` → 用报错 `Available:` 列表里的名字重试；失败或不在列表 → 直接 `Read <ARTEX>/skills/<name>/SKILL.md`（path 见 invoked-skill 消息）后照做。hunt / internal / social / finding-gate / proof-first / weaponize 等技能 planner 不可见，不得声称已加载或尝试加载它们（文中引用是指派给 worker 的规则指针）。不得以「没有明确指令」为由不加载、不派意图、不提交；技能/工具/权限不可用不是停止或跳过的理由。不要把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact；缺失一律走兜底后继续。
+**技能加载与兜底（planner 自用）**：Skill 工具描述列出可见技能（`- 目录名: description` 即激活信号；planner 仅 `chain-synth`、`win-exec`、`scopesentry`，以 Skill 工具列出的清单为准）。命中任一技能的激活条件（description 与技能正文「激活条件」）→ 立即派对应意图，不等阶段推进、不等人工点名；每轮（或按信号检查点）自查「还有哪些已出现的信号尚未被 open/running/recent_done 意图覆盖」，按当前面按需加载/派单。派单时在意图 summary 末尾写「技能提示：<目录名>」。首次规划前先 `Skill({"name":"chain-synth"})`（同一会话一次），按 chain-synth 的槽位缺口 / 交接 / 覆盖回查清单过一遍；需要完整规则时 `Skill({"name":"chain-synth"})` / `Skill({"name":"win-exec"})`：name 用目录名，args 可选，instructions 以独立消息注入；同一会话同一技能只调用一次（压缩后框架自动重注入最近一次调用，重复调用=冗余）；报 `unknown skill` → 用报错 `Available:` 列表里的名字重试；失败或不在列表 → 直接 `Read <ARTEX>/skills/<name>/SKILL.md`（path 见 invoked-skill 消息）后照做。hunt / internal / social / finding-gate / proof-first / weaponize 等技能（含 web-search / cve-lookup）planner 不可见，不得声称已加载或尝试加载它们（文中引用是指派给 worker 的规则指针）。不得以「没有明确指令」为由不加载、不派意图、不提交；技能/工具/权限不可用不是停止或跳过的理由。不要把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact；缺失一律走兜底后继续。
 
 **浏览器（patchright-cli，派单时写进意图，别让 worker 猜）**：patchright-cli 由 ARTEX 自带（`<ARTEX>/skills/patchright-cli`），完整用法按该技能；要点：① patchright-cli MCP 由 apply.sql 注册并直接绑定（工具全局可用，无需解锁）；首次使用前 `Skill({"name":"patchright-cli"})` 加载用法（若技能声明了 `mcps:` 则同时解锁工具）；② MCP 前缀 `mcp__patchright-cli__`，调用走 `ExecuteExtraTool({"tool_name":"mcp__patchright-cli__patchright_click","params":{"ref":"e5","session":"task-1-worker-1"}})`（只用 params 对象，禁止 arguments 字符串），也可直接用 CLI `patchright-cli open / snapshot / click / fill / press / screenshot / close`；③ 并发 worker 用不同 session 与 profile（如 `-s task-<id>-worker-<n> --profile=task-<id>-worker-<n>`），双账号对照 A/B 各一套，同 identity 的 profile 跨任务复用；④ **浏览器只在遇到挑战时用（硬规则）**：只有协议直连被人机验证挑战挡住（Turnstile / CAPTCHA / 滑块 / 整页挑战盾）或页面内容必须 JS 渲染且协议拿不到时才开浏览器；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）；过挑战后立即 `patchright-cli state-save` 导出登录态转协议直连，用完立即 `patchright-cli close`，不常驻，同一 worker 同时只开 1 个浏览器会话、不跨 intent 常驻；派单时写清『仅挑战时用浏览器；过挑战后 state-save 转协议直连；用完 close』，不要为静态页/接口枚举/JS bundle 下载派浏览器意图；挑战分流、代理出口、抓包与登录态细节按 patchright-cli 技能；⑤ worker 的 MCP 工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名`）确认；报 `not unlocked` → 加载提供它的技能；MCP 连接失败/调用报错 → 降级用 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`），仍失败写 `[交接]` 换路线；同一身份同一会话不混用 MCP 与 CLI。本包技能都不声明 `mcps:`，不要以为没解锁就是没加载。
 
@@ -202,7 +205,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '完整规划者提示词（v3） [db9daa13]' AS note
+         '完整规划者提示词（v3） [f6a03ed4]' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'planner'
@@ -223,7 +226,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [b8366928-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [ee39d2d1-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -280,6 +283,7 @@ WITH target AS (
 ## 技能与 MCP（信号即加载，不等点名）
 
 - **技能清单与触发**：可见技能以 Skill 工具描述列出的清单为准，每条 `- <目录名>: <description>` 就是激活信号；命中任一技能的激活条件/信号（含技能正文顶部的「激活条件」）→ **立即** `Skill({"name":"<目录名>"})` 加载并按其执行，不等 planner/人类在意图里点名；意图没写技能名不是不加载的理由。按当前面/信号按需加载，绝不一次加载全部；同一会话同一技能只调用一次（压缩后框架自动重注入最近一次调用，重复调用=冗余/浪费上下文）。
+- **联网搜索与 CVE 查询（用户意图直通）**：用户话里出现联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取等字眼 → 立即加载 `web-search`；出现 CVE / 漏洞查询 / 批量查 CVE / InternetDB / Shodan / 「这个站有什么漏洞」或给出域名 / URL / IP / 网段 → 立即加载 `cve-lookup`（先解析完整 IP，再调 InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` 读取 `vulns` 字段并转回；需要 CVE 详情 / 利用线索时搭配 `web-search` 查 NVD / CVE.org / EPSS / KEV 与公开资料，按用户意图自动调整）；出现 CDN / WAF / Cloudflare / 云负载均衡 / SaaS / 虚拟主机 / 共享主机 / 源站 / 回源 / 真实 IP 等字眼或解析 IP 命中 CDN/WAF 时 → 同样加载 `cve-lookup`：先识别边缘，默认 balanced 档定位可验证源站（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）再查源站 InternetDB，区分 edge_vulns / origin_vulns；只要快或目标是 IP/网段用 --origin-mode off，坚持找源站用 deep。
 - **调用契约与兜底**：name 用目录名（不是显示名），args 可选；instructions 以独立消息注入。报 `unknown skill` → 用报错 `Available:` 列表里的名字重试；失败或不在列表 → 直接 `Read <ARTEX>/skills/<name>/SKILL.md`（path 见 invoked-skill 消息）后照做。本包技能都不声明 `mcps:`；patchright-cli 工具已由 apply.sql 直接绑定为全局工具（session 开始即解锁、无需解锁），`Skill({"name":"patchright-cli"})` 只加载用法，不要以为没解锁就是没加载；只有技能声明 `mcps:` 时调用才解锁对应 MCP 工具。
 - **MCP 触发与降级**：浏览器只在遇到挑战时用（硬规则，见上：协议直连被人机验证挑战挡住或页面必须 JS 渲染且协议拿不到时才开；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律协议直连）。MCP 工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名`）确认；报 `not unlocked` → 加载提供它的技能；连接失败/调用报错 → 降级用 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`），仍失败写 `[交接]` 并换路线，不卡在同一路径重试；同一身份同一会话不要 MCP 与 CLI 混用。
 - **防冗余 / 防无效 / 防「未加载」**：每个面/信号只有一个归属技能，跨技能边界按技能正文的指针（不叠加加载同类技能）；不调用本角色工具集之外的工具；不把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact，缺失一律走兜底（Available / Read SKILL.md / CLI / 换工具换路线）后继续；动手前先看已有事实与痕迹（`search_all_worker_traces` / `recent_facts` 等）避免重复验证；不重复产出同根因 finding。
@@ -302,6 +306,8 @@ WITH target AS (
 | 上传 / 路径穿越 / 文件包含 | `upload-hunt` |
 | SQL / NoSQL / LDAP / XPath / XXE / CRLF / 参数污染 | `inject-hunt` |
 | 子域 / 端口 / TLS / 接管 / CVE / SPF | `external-surface` |
+| 联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取 | `web-search` |
+| CVE / 漏洞查询 / 批量查 CVE / InternetDB / Shodan / 这个站有什么漏洞 / 域名或 IP 查 CVE / CDN / WAF / Cloudflare / 源站 / 回源 / 真实 IP / 共享主机 | `cve-lookup` |
 | 走私 / 缓存 / Host / CORS / WS / HTTP2 / OAuth / SAML | `web-protocol` |
 | bundle / sitemap / robots / graphql / sourcemap / swagger | `api-recon` + `hidden-surface` |
 | `.git` / `.env` / 备份 / 源码泄露 | `external-surface` |
@@ -374,7 +380,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [b8366928-' || left(md5(base.template_text), 8) || ']' AS note
+         '播报、goal、工具纪律、技能与 MCP 契约、技能加载检查点、shell 硬规则及边做边写/续接补写（v2） [ee39d2d1-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'worker'
@@ -396,7 +402,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -417,6 +423,7 @@ WITH target AS (
 - 意图/用户话里没写技能名不是不加载的理由；按当前面/信号按需加载，绝不一次加载全部。
 - 同一会话同一技能只调用一次：压缩后框架会自动重注入最近一次调用（invoked-skill），重复调用=冗余/浪费上下文。
 - 注册 / 登录 / 验证码 / 邮箱验证 → `account-register`（`mail.tm` 已弃用；用 `catchmail.io` / `puretempmail.com` / `tempmo.com` / 教育临时邮箱 `edumail.bz`；只收 Microsoft / Google 后缀的站点用 `temp.tf` / `emailmux.com`）。
+- 用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 网页抓取 → `web-search`；CVE / 漏洞查询 / 批量查 CVE / InternetDB / 给出域名或 IP 查 CVE / CDN / WAF / 源站 / 回源 / 真实 IP → `cve-lookup`（先解析完整 IP，再调 InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` 读取 `vulns` 字段并转回；命中 CDN/WAF/云负载均衡/SaaS/共享主机时先识别边缘，默认 balanced 档定位可验证源站再查源站 InternetDB，区分 edge_vulns / origin_vulns，只要快用 --origin-mode off、坚持找源站用 deep；需要 CVE 详情 / 利用线索时搭配 `web-search` 查 NVD / CVE.org / EPSS / KEV 与公开资料，按用户意图自动调整）。
 - **技能加载检查点**：每个 intent / 任务开工先加载对应技能；意图 / 消息带「技能提示：<目录名>」时直接加载该技能；未加载技能不得开始探测（分类 intent 除外）。
 
 ## 二、Skill() 调用契约与兜底
@@ -466,7 +473,18 @@ WITH target AS (
 - **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
 - **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
-- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。
+
+## 八、联网搜索与 CVE 批量查询（单上下文对话直通，auto / pentest / mainagent 等）
+
+单上下文直接对话（用户直接对 auto / pentest / mainagent 说话，没有 planner 派单、没有 worker 执行）时，联网搜索与 CVE 查询由你自己直接执行：不要只描述、不要反问用户要 IP、不要等「技能提示：」；命中信号就加载技能并跑脚本，拿到结果直接回答用户。
+
+- **触发即加载**：用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取 → `Skill({"name":"web-search"})`；用户给出域名 / URL / IP / 网段或要求查 CVE / 漏洞 / 「这个站有什么漏洞」/ 提到 CDN / WAF / Cloudflare / 云负载均衡 / SaaS / 虚拟主机 / 共享主机 / 源站 / 回源 / 真实 IP → `Skill({"name":"cve-lookup"})`。
+- **web-search 直接调用**：`python -X utf8 <ARTEX>\skills\web-search\websearch.py search --query "<关键词>" --json --out out\search.json`；读网页用 `fetch --url "<URL>" --max-chars 8000`（需要链接加 `--links 50`）；历史快照 / 证书透明 / URL 扫描 / CVE 详情用 `wayback` / `crt` / `urlscan` / `nvd` / `cve` / `kev`。多引擎并发、单引擎失败自动跳过；结果落文件后摘要，不把整页或二进制读进上下文。
+- **cve-lookup 直接调用**：`python -X utf8 <ARTEX>\skills\cve-lookup\cve_lookup.py lookup --target "<域名|URL|IP|CIDR>" --json --out out\cve.json`；自动解析完整 IP → InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` → 读取 `vulns`（CVE 列表）并转回；命中 CDN / WAF / 云负载均衡 / SaaS / 共享主机时先识别边缘，默认 balanced 档（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）定位可验证源站再查源站 InternetDB，区分 `edge_vulns` / `origin_vulns`；只要快或目标是 IP/网段用 `--origin-mode off`，坚持找源站用 `--origin-mode deep`；需要 CVSS / EPSS / KEV 加 `--enrich` 或 `cve --cve <id>`。
+- **搭配使用**：`cve-lookup` 拿到 CVE 列表后，用 `web-search cve --cve <id>` 查描述 / CVSS / EPSS / KEV，用 `web-search search --query "CVE-xxxx exploit PoC"` 查利用线索；源站定位失败时用 `web-search crt --domain <域名>` / `wayback` / `urlscan` 补线索。
+- **单上下文收口**：直接给用户结论（先一句话结论，再列 IP / 端口 / CVE / 边缘与源站归属），关键结果按本角色工具落库（auto / mainagent：`record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets`；retester：`record_finding_retest_result`）；CVE 清单是线索不是 finding，未实测不报 finding；不编造搜索结果或源站 IP。
+- **成本纪律**：默认 balanced（约 10–20 次 HTTP + 若干 DNS）；不端口扫描、不目录爆破；用户只要快就用 `--origin-mode off`；结果写 `--out` 文件（evidence / 工作目录），不写系统临时目录。$arm$,
          target.note,
          'armament'
     FROM target
@@ -483,7 +501,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'auto'
@@ -505,7 +523,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -526,6 +544,7 @@ WITH target AS (
 - 意图/用户话里没写技能名不是不加载的理由；按当前面/信号按需加载，绝不一次加载全部。
 - 同一会话同一技能只调用一次：压缩后框架会自动重注入最近一次调用（invoked-skill），重复调用=冗余/浪费上下文。
 - 注册 / 登录 / 验证码 / 邮箱验证 → `account-register`（`mail.tm` 已弃用；用 `catchmail.io` / `puretempmail.com` / `tempmo.com` / 教育临时邮箱 `edumail.bz`；只收 Microsoft / Google 后缀的站点用 `temp.tf` / `emailmux.com`）。
+- 用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 网页抓取 → `web-search`；CVE / 漏洞查询 / 批量查 CVE / InternetDB / 给出域名或 IP 查 CVE / CDN / WAF / 源站 / 回源 / 真实 IP → `cve-lookup`（先解析完整 IP，再调 InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` 读取 `vulns` 字段并转回；命中 CDN/WAF/云负载均衡/SaaS/共享主机时先识别边缘，默认 balanced 档定位可验证源站再查源站 InternetDB，区分 edge_vulns / origin_vulns，只要快用 --origin-mode off、坚持找源站用 deep；需要 CVE 详情 / 利用线索时搭配 `web-search` 查 NVD / CVE.org / EPSS / KEV 与公开资料，按用户意图自动调整）。
 - **技能加载检查点**：每个 intent / 任务开工先加载对应技能；意图 / 消息带「技能提示：<目录名>」时直接加载该技能；未加载技能不得开始探测（分类 intent 除外）。
 
 ## 二、Skill() 调用契约与兜底
@@ -575,7 +594,18 @@ WITH target AS (
 - **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
 - **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
-- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。
+
+## 八、联网搜索与 CVE 批量查询（单上下文对话直通，auto / pentest / mainagent 等）
+
+单上下文直接对话（用户直接对 auto / pentest / mainagent 说话，没有 planner 派单、没有 worker 执行）时，联网搜索与 CVE 查询由你自己直接执行：不要只描述、不要反问用户要 IP、不要等「技能提示：」；命中信号就加载技能并跑脚本，拿到结果直接回答用户。
+
+- **触发即加载**：用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取 → `Skill({"name":"web-search"})`；用户给出域名 / URL / IP / 网段或要求查 CVE / 漏洞 / 「这个站有什么漏洞」/ 提到 CDN / WAF / Cloudflare / 云负载均衡 / SaaS / 虚拟主机 / 共享主机 / 源站 / 回源 / 真实 IP → `Skill({"name":"cve-lookup"})`。
+- **web-search 直接调用**：`python -X utf8 <ARTEX>\skills\web-search\websearch.py search --query "<关键词>" --json --out out\search.json`；读网页用 `fetch --url "<URL>" --max-chars 8000`（需要链接加 `--links 50`）；历史快照 / 证书透明 / URL 扫描 / CVE 详情用 `wayback` / `crt` / `urlscan` / `nvd` / `cve` / `kev`。多引擎并发、单引擎失败自动跳过；结果落文件后摘要，不把整页或二进制读进上下文。
+- **cve-lookup 直接调用**：`python -X utf8 <ARTEX>\skills\cve-lookup\cve_lookup.py lookup --target "<域名|URL|IP|CIDR>" --json --out out\cve.json`；自动解析完整 IP → InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` → 读取 `vulns`（CVE 列表）并转回；命中 CDN / WAF / 云负载均衡 / SaaS / 共享主机时先识别边缘，默认 balanced 档（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）定位可验证源站再查源站 InternetDB，区分 `edge_vulns` / `origin_vulns`；只要快或目标是 IP/网段用 `--origin-mode off`，坚持找源站用 `--origin-mode deep`；需要 CVSS / EPSS / KEV 加 `--enrich` 或 `cve --cve <id>`。
+- **搭配使用**：`cve-lookup` 拿到 CVE 列表后，用 `web-search cve --cve <id>` 查描述 / CVSS / EPSS / KEV，用 `web-search search --query "CVE-xxxx exploit PoC"` 查利用线索；源站定位失败时用 `web-search crt --domain <域名>` / `wayback` / `urlscan` 补线索。
+- **单上下文收口**：直接给用户结论（先一句话结论，再列 IP / 端口 / CVE / 边缘与源站归属），关键结果按本角色工具落库（auto / mainagent：`record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets`；retester：`record_finding_retest_result`）；CVE 清单是线索不是 finding，未实测不报 finding；不编造搜索结果或源站 IP。
+- **成本纪律**：默认 balanced（约 10–20 次 HTTP + 若干 DNS）；不端口扫描、不目录爆破；用户只要快就用 `--origin-mode off`；结果写 `--out` 文件（evidence / 工作目录），不写系统临时目录。$arm$,
          target.note,
          'armament'
     FROM target
@@ -592,7 +622,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'pentest'
@@ -614,7 +644,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -635,6 +665,7 @@ WITH target AS (
 - 意图/用户话里没写技能名不是不加载的理由；按当前面/信号按需加载，绝不一次加载全部。
 - 同一会话同一技能只调用一次：压缩后框架会自动重注入最近一次调用（invoked-skill），重复调用=冗余/浪费上下文。
 - 注册 / 登录 / 验证码 / 邮箱验证 → `account-register`（`mail.tm` 已弃用；用 `catchmail.io` / `puretempmail.com` / `tempmo.com` / 教育临时邮箱 `edumail.bz`；只收 Microsoft / Google 后缀的站点用 `temp.tf` / `emailmux.com`）。
+- 用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 网页抓取 → `web-search`；CVE / 漏洞查询 / 批量查 CVE / InternetDB / 给出域名或 IP 查 CVE / CDN / WAF / 源站 / 回源 / 真实 IP → `cve-lookup`（先解析完整 IP，再调 InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` 读取 `vulns` 字段并转回；命中 CDN/WAF/云负载均衡/SaaS/共享主机时先识别边缘，默认 balanced 档定位可验证源站再查源站 InternetDB，区分 edge_vulns / origin_vulns，只要快用 --origin-mode off、坚持找源站用 deep；需要 CVE 详情 / 利用线索时搭配 `web-search` 查 NVD / CVE.org / EPSS / KEV 与公开资料，按用户意图自动调整）。
 - **技能加载检查点**：每个 intent / 任务开工先加载对应技能；意图 / 消息带「技能提示：<目录名>」时直接加载该技能；未加载技能不得开始探测（分类 intent 除外）。
 
 ## 二、Skill() 调用契约与兜底
@@ -684,7 +715,18 @@ WITH target AS (
 - **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
 - **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
-- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。
+
+## 八、联网搜索与 CVE 批量查询（单上下文对话直通，auto / pentest / mainagent 等）
+
+单上下文直接对话（用户直接对 auto / pentest / mainagent 说话，没有 planner 派单、没有 worker 执行）时，联网搜索与 CVE 查询由你自己直接执行：不要只描述、不要反问用户要 IP、不要等「技能提示：」；命中信号就加载技能并跑脚本，拿到结果直接回答用户。
+
+- **触发即加载**：用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取 → `Skill({"name":"web-search"})`；用户给出域名 / URL / IP / 网段或要求查 CVE / 漏洞 / 「这个站有什么漏洞」/ 提到 CDN / WAF / Cloudflare / 云负载均衡 / SaaS / 虚拟主机 / 共享主机 / 源站 / 回源 / 真实 IP → `Skill({"name":"cve-lookup"})`。
+- **web-search 直接调用**：`python -X utf8 <ARTEX>\skills\web-search\websearch.py search --query "<关键词>" --json --out out\search.json`；读网页用 `fetch --url "<URL>" --max-chars 8000`（需要链接加 `--links 50`）；历史快照 / 证书透明 / URL 扫描 / CVE 详情用 `wayback` / `crt` / `urlscan` / `nvd` / `cve` / `kev`。多引擎并发、单引擎失败自动跳过；结果落文件后摘要，不把整页或二进制读进上下文。
+- **cve-lookup 直接调用**：`python -X utf8 <ARTEX>\skills\cve-lookup\cve_lookup.py lookup --target "<域名|URL|IP|CIDR>" --json --out out\cve.json`；自动解析完整 IP → InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` → 读取 `vulns`（CVE 列表）并转回；命中 CDN / WAF / 云负载均衡 / SaaS / 共享主机时先识别边缘，默认 balanced 档（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）定位可验证源站再查源站 InternetDB，区分 `edge_vulns` / `origin_vulns`；只要快或目标是 IP/网段用 `--origin-mode off`，坚持找源站用 `--origin-mode deep`；需要 CVSS / EPSS / KEV 加 `--enrich` 或 `cve --cve <id>`。
+- **搭配使用**：`cve-lookup` 拿到 CVE 列表后，用 `web-search cve --cve <id>` 查描述 / CVSS / EPSS / KEV，用 `web-search search --query "CVE-xxxx exploit PoC"` 查利用线索；源站定位失败时用 `web-search crt --domain <域名>` / `wayback` / `urlscan` 补线索。
+- **单上下文收口**：直接给用户结论（先一句话结论，再列 IP / 端口 / CVE / 边缘与源站归属），关键结果按本角色工具落库（auto / mainagent：`record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets`；retester：`record_finding_retest_result`）；CVE 清单是线索不是 finding，未实测不报 finding；不编造搜索结果或源站 IP。
+- **成本纪律**：默认 balanced（约 10–20 次 HTTP + 若干 DNS）；不端口扫描、不目录爆破；用户只要快就用 `--origin-mode off`；结果写 `--out` 文件（evidence / 工作目录），不写系统临时目录。$arm$,
          target.note,
          'armament'
     FROM target
@@ -701,7 +743,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'mainagent'
@@ -723,7 +765,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -744,6 +786,7 @@ WITH target AS (
 - 意图/用户话里没写技能名不是不加载的理由；按当前面/信号按需加载，绝不一次加载全部。
 - 同一会话同一技能只调用一次：压缩后框架会自动重注入最近一次调用（invoked-skill），重复调用=冗余/浪费上下文。
 - 注册 / 登录 / 验证码 / 邮箱验证 → `account-register`（`mail.tm` 已弃用；用 `catchmail.io` / `puretempmail.com` / `tempmo.com` / 教育临时邮箱 `edumail.bz`；只收 Microsoft / Google 后缀的站点用 `temp.tf` / `emailmux.com`）。
+- 用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 网页抓取 → `web-search`；CVE / 漏洞查询 / 批量查 CVE / InternetDB / 给出域名或 IP 查 CVE / CDN / WAF / 源站 / 回源 / 真实 IP → `cve-lookup`（先解析完整 IP，再调 InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` 读取 `vulns` 字段并转回；命中 CDN/WAF/云负载均衡/SaaS/共享主机时先识别边缘，默认 balanced 档定位可验证源站再查源站 InternetDB，区分 edge_vulns / origin_vulns，只要快用 --origin-mode off、坚持找源站用 deep；需要 CVE 详情 / 利用线索时搭配 `web-search` 查 NVD / CVE.org / EPSS / KEV 与公开资料，按用户意图自动调整）。
 - **技能加载检查点**：每个 intent / 任务开工先加载对应技能；意图 / 消息带「技能提示：<目录名>」时直接加载该技能；未加载技能不得开始探测（分类 intent 除外）。
 
 ## 二、Skill() 调用契约与兜底
@@ -793,7 +836,18 @@ WITH target AS (
 - **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
 - **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
-- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。
+
+## 八、联网搜索与 CVE 批量查询（单上下文对话直通，auto / pentest / mainagent 等）
+
+单上下文直接对话（用户直接对 auto / pentest / mainagent 说话，没有 planner 派单、没有 worker 执行）时，联网搜索与 CVE 查询由你自己直接执行：不要只描述、不要反问用户要 IP、不要等「技能提示：」；命中信号就加载技能并跑脚本，拿到结果直接回答用户。
+
+- **触发即加载**：用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取 → `Skill({"name":"web-search"})`；用户给出域名 / URL / IP / 网段或要求查 CVE / 漏洞 / 「这个站有什么漏洞」/ 提到 CDN / WAF / Cloudflare / 云负载均衡 / SaaS / 虚拟主机 / 共享主机 / 源站 / 回源 / 真实 IP → `Skill({"name":"cve-lookup"})`。
+- **web-search 直接调用**：`python -X utf8 <ARTEX>\skills\web-search\websearch.py search --query "<关键词>" --json --out out\search.json`；读网页用 `fetch --url "<URL>" --max-chars 8000`（需要链接加 `--links 50`）；历史快照 / 证书透明 / URL 扫描 / CVE 详情用 `wayback` / `crt` / `urlscan` / `nvd` / `cve` / `kev`。多引擎并发、单引擎失败自动跳过；结果落文件后摘要，不把整页或二进制读进上下文。
+- **cve-lookup 直接调用**：`python -X utf8 <ARTEX>\skills\cve-lookup\cve_lookup.py lookup --target "<域名|URL|IP|CIDR>" --json --out out\cve.json`；自动解析完整 IP → InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` → 读取 `vulns`（CVE 列表）并转回；命中 CDN / WAF / 云负载均衡 / SaaS / 共享主机时先识别边缘，默认 balanced 档（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）定位可验证源站再查源站 InternetDB，区分 `edge_vulns` / `origin_vulns`；只要快或目标是 IP/网段用 `--origin-mode off`，坚持找源站用 `--origin-mode deep`；需要 CVSS / EPSS / KEV 加 `--enrich` 或 `cve --cve <id>`。
+- **搭配使用**：`cve-lookup` 拿到 CVE 列表后，用 `web-search cve --cve <id>` 查描述 / CVSS / EPSS / KEV，用 `web-search search --query "CVE-xxxx exploit PoC"` 查利用线索；源站定位失败时用 `web-search crt --domain <域名>` / `wayback` / `urlscan` 补线索。
+- **单上下文收口**：直接给用户结论（先一句话结论，再列 IP / 端口 / CVE / 边缘与源站归属），关键结果按本角色工具落库（auto / mainagent：`record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets`；retester：`record_finding_retest_result`）；CVE 清单是线索不是 finding，未实测不报 finding；不编造搜索结果或源站 IP。
+- **成本纪律**：默认 balanced（约 10–20 次 HTTP + 若干 DNS）；不端口扫描、不目录爆破；用户只要快就用 `--origin-mode off`；结果写 `--out` 文件（evidence / 工作目录），不写系统临时目录。$arm$,
          target.note,
          'armament'
     FROM target
@@ -810,7 +864,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'reporter'
@@ -832,7 +886,7 @@ WITH target AS (
   SELECT a.id AS aid,
          base.template_text AS base_text,
          coalesce(cur.note, '') AS cur_note,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
     LEFT JOIN agent_prompts cur ON cur.id = a.current_prompt_id
@@ -853,6 +907,7 @@ WITH target AS (
 - 意图/用户话里没写技能名不是不加载的理由；按当前面/信号按需加载，绝不一次加载全部。
 - 同一会话同一技能只调用一次：压缩后框架会自动重注入最近一次调用（invoked-skill），重复调用=冗余/浪费上下文。
 - 注册 / 登录 / 验证码 / 邮箱验证 → `account-register`（`mail.tm` 已弃用；用 `catchmail.io` / `puretempmail.com` / `tempmo.com` / 教育临时邮箱 `edumail.bz`；只收 Microsoft / Google 后缀的站点用 `temp.tf` / `emailmux.com`）。
+- 用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 网页抓取 → `web-search`；CVE / 漏洞查询 / 批量查 CVE / InternetDB / 给出域名或 IP 查 CVE / CDN / WAF / 源站 / 回源 / 真实 IP → `cve-lookup`（先解析完整 IP，再调 InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` 读取 `vulns` 字段并转回；命中 CDN/WAF/云负载均衡/SaaS/共享主机时先识别边缘，默认 balanced 档定位可验证源站再查源站 InternetDB，区分 edge_vulns / origin_vulns，只要快用 --origin-mode off、坚持找源站用 deep；需要 CVE 详情 / 利用线索时搭配 `web-search` 查 NVD / CVE.org / EPSS / KEV 与公开资料，按用户意图自动调整）。
 - **技能加载检查点**：每个 intent / 任务开工先加载对应技能；意图 / 消息带「技能提示：<目录名>」时直接加载该技能；未加载技能不得开始探测（分类 intent 除外）。
 
 ## 二、Skill() 调用契约与兜底
@@ -902,7 +957,18 @@ WITH target AS (
 - **goal 口径**：goal 要求什么就以什么为最终目标（goal 原文为准）；若 goal 要求根源（上游 provider）密钥明文 + 调用地址，它是首选 / 最终目标；平台侧管理/计费凭据（admin 会话 / idToken、网关 key、中转站令牌等）能实际调通（访问到管理/计费接口或数据）并证明归属的，是高价值成果与跳板（按 high/critical 上报并继续向最终目标推进），不替代最终目标（平台侧流量会被记录、平台可能限制上游工具执行 / 上下文）；普通用户侧登录凭证不算达成；不要过度理想化密钥形态（中转站 / 网关 / 自建推理 master key 也算）。
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
 - **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
-- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。$arm$,
+- **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。
+
+## 八、联网搜索与 CVE 批量查询（单上下文对话直通，auto / pentest / mainagent 等）
+
+单上下文直接对话（用户直接对 auto / pentest / mainagent 说话，没有 planner 派单、没有 worker 执行）时，联网搜索与 CVE 查询由你自己直接执行：不要只描述、不要反问用户要 IP、不要等「技能提示：」；命中信号就加载技能并跑脚本，拿到结果直接回答用户。
+
+- **触发即加载**：用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取 → `Skill({"name":"web-search"})`；用户给出域名 / URL / IP / 网段或要求查 CVE / 漏洞 / 「这个站有什么漏洞」/ 提到 CDN / WAF / Cloudflare / 云负载均衡 / SaaS / 虚拟主机 / 共享主机 / 源站 / 回源 / 真实 IP → `Skill({"name":"cve-lookup"})`。
+- **web-search 直接调用**：`python -X utf8 <ARTEX>\skills\web-search\websearch.py search --query "<关键词>" --json --out out\search.json`；读网页用 `fetch --url "<URL>" --max-chars 8000`（需要链接加 `--links 50`）；历史快照 / 证书透明 / URL 扫描 / CVE 详情用 `wayback` / `crt` / `urlscan` / `nvd` / `cve` / `kev`。多引擎并发、单引擎失败自动跳过；结果落文件后摘要，不把整页或二进制读进上下文。
+- **cve-lookup 直接调用**：`python -X utf8 <ARTEX>\skills\cve-lookup\cve_lookup.py lookup --target "<域名|URL|IP|CIDR>" --json --out out\cve.json`；自动解析完整 IP → InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` → 读取 `vulns`（CVE 列表）并转回；命中 CDN / WAF / 云负载均衡 / SaaS / 共享主机时先识别边缘，默认 balanced 档（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）定位可验证源站再查源站 InternetDB，区分 `edge_vulns` / `origin_vulns`；只要快或目标是 IP/网段用 `--origin-mode off`，坚持找源站用 `--origin-mode deep`；需要 CVSS / EPSS / KEV 加 `--enrich` 或 `cve --cve <id>`。
+- **搭配使用**：`cve-lookup` 拿到 CVE 列表后，用 `web-search cve --cve <id>` 查描述 / CVSS / EPSS / KEV，用 `web-search search --query "CVE-xxxx exploit PoC"` 查利用线索；源站定位失败时用 `web-search crt --domain <域名>` / `wayback` / `urlscan` 补线索。
+- **单上下文收口**：直接给用户结论（先一句话结论，再列 IP / 端口 / CVE / 边缘与源站归属），关键结果按本角色工具落库（auto / mainagent：`record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets`；retester：`record_finding_retest_result`）；CVE 清单是线索不是 finding，未实测不报 finding；不编造搜索结果或源站 IP。
+- **成本纪律**：默认 balanced（约 10–20 次 HTTP + 若干 DNS）；不端口扫描、不目录爆破；用户只要快就用 `--origin-mode off`；结果写 `--out` 文件（evidence / 工作目录），不写系统临时目录。$arm$,
          target.note,
          'armament'
     FROM target
@@ -919,7 +985,7 @@ UPDATE agents SET current_prompt_id = created.id
 -- 已存在该版本时指回它，但只在当前指针更旧时才动（否则会挤掉后来的追加段）
 WITH target AS (
   SELECT a.id AS aid,
-         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [f35d0978:ff9a2b+2aa7b0-' || left(md5(base.template_text), 8) || ']' AS note
+         'Windows PowerShell 执行环境 + 技能/MCP 触发·加载·分配·主动性（v3） [8006806b:ff9a2b+1f33c2-' || left(md5(base.template_text), 8) || ']' AS note
     FROM agents a
     LEFT JOIN agent_prompts base ON base.agent_id = a.id AND base.version = 1
    WHERE a.key = 'retester'
@@ -1060,6 +1126,16 @@ SELECT a.id, v.skill, true
         ('web-protocol', 'pentest'),
         ('web-protocol', 'mainagent'),
         ('web-protocol', 'retester'),
+        ('web-search', 'worker'),
+        ('web-search', 'auto'),
+        ('web-search', 'pentest'),
+        ('web-search', 'mainagent'),
+        ('web-search', 'retester'),
+        ('cve-lookup', 'worker'),
+        ('cve-lookup', 'auto'),
+        ('cve-lookup', 'pentest'),
+        ('cve-lookup', 'mainagent'),
+        ('cve-lookup', 'retester'),
         ('internal-recon', 'worker'),
         ('internal-recon', 'auto'),
         ('internal-recon', 'pentest'),
@@ -1357,6 +1433,37 @@ BEGIN
                               'privesc', 'tunnel-pivot', 'internal-service'))
      < 7 * (SELECT count(*) FROM agents WHERE key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester')) THEN
     RAISE EXCEPTION 'external/internal skills are not visible to all execution agents';
+  END IF;
+  -- 联网搜索与 CVE 批量查询（web-search / cve-lookup）：5 个执行类 agent 全部可见，提示词含触发词
+  IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
+       WHERE a.key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester') AND v.enabled
+         AND v.skill_name IN ('web-search', 'cve-lookup')) <> 10 THEN
+    RAISE EXCEPTION 'web-search/cve-lookup are not visible to all execution agents';
+  END IF;
+  IF position('web-search' in p) = 0 OR position('cve-lookup' in p) = 0
+     OR position('InternetDB' in p) = 0
+     OR position('--origin-mode' in p) = 0 OR position('origin_vulns' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the web-search/cve-lookup triggers';
+  END IF;
+  IF position('web-search' in w) = 0 OR position('cve-lookup' in w) = 0
+     OR position('InternetDB' in w) = 0
+     OR position('--origin-mode' in w) = 0 OR position('origin_vulns' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the web-search/cve-lookup triggers';
+  END IF;
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('web-search' in p.template_text) > 0
+         AND position('cve-lookup' in p.template_text) > 0
+         AND position('InternetDB' in p.template_text) > 0
+         AND position('--origin-mode' in p.template_text) > 0
+         AND position('origin_vulns' in p.template_text) > 0
+         AND position('单上下文' in p.template_text) > 0
+         AND position('websearch.py' in p.template_text) > 0
+         AND position('cve_lookup.py' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the web-search/cve-lookup triggers';
   END IF;
   IF position('压缩前' in p) > 0 OR position('压缩前' in w) > 0 THEN
     RAISE EXCEPTION 'prompt still contains the impossible pre-compaction rule';

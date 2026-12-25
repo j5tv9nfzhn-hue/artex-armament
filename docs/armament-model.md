@@ -93,12 +93,12 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 - 大量步骤假设 Burp / ffuf / nuclei / sqlmap 在 PATH 里
 - 技能正文是最高优先级指令，第三方内容会改写 agent 行为（绕过 guard、偏离攻击目标）
 
-本包的取舍：**只保留 24 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，覆盖外网暴露面与 Web/API/协议层（含账号注册与邮箱验证）、内网/AD/提权/隧道/内网服务、社会心理与社工、纪律与合成；正文 2.5–10.5 KB，描述 ≤ 211 字符，每个技能正文顶部都有「激活条件」并让 description 自带激活信号。端点采集交给 ARTEX 官方 `api-recon`，`hidden-surface` 只保留隐藏接口验证；浏览器统一用 ARTEX 自带 `patchright-cli`（只在遇到挑战时用），不再写 `playwright-cli` 可见性。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
+本包的取舍：**只保留 26 个，全部 ARTEX 原生**——用 ARTEX 的工具名（`traffic_search` / `bind_finding_traffic` / `record_fact` / `add_intent`）与图谱语义重写，覆盖外网暴露面与 Web/API/协议层（含账号注册与邮箱验证）、联网搜索与 CVE 批量查询（`web-search` / `cve-lookup`）、内网/AD/提权/隧道/内网服务、社会心理与社工、纪律与合成；正文 2.5–15.7 KB，描述 ≤ 354 字符，每个技能正文顶部都有「激活条件」并让 description 自带激活信号。端点采集交给 ARTEX 官方 `api-recon`，`hidden-surface` 只保留隐藏接口验证；浏览器统一用 ARTEX 自带 `patchright-cli`（只在遇到挑战时用），不再写 `playwright-cli` 可见性。触发、加载、分配与主动性规则见 [prompt-hardening.md](prompt-hardening.md) 第六节。
 
 ## 五、三层结构
 
 ```
-清单层（试什么）   hunt 组           → 压 TTFF / TTV / 控制权（Web/API 清单 + external-surface 外网暴露面 + web-protocol 协议层）
+清单层（试什么）   hunt 组           → 压 TTFF / TTV / 控制权（Web/API 清单 + external-surface 外网暴露面 + web-protocol 协议层 + web-search / cve-lookup 联网与 CVE 查询）
 内网层（进去之后） internal 组       → 跨资产：侦察/横向、AD、提权、隧道、内网服务
 社会层（从哪切入） social 组         → 公开面侦察 + 维护方换位思考 + 钓鱼/冒充
 纪律层（算不算）   discipline 组     → 防伪证，保 TTW 不被误报污染
@@ -124,6 +124,8 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 | XXE（XML 外部实体） | `skills/hunt/inject-hunt/SKILL.md` |
 | 文件包含（LFI/RFI） | `skills/hunt/upload-hunt/SKILL.md` |
 | 外网暴露面测绘（子域/端口/TLS/接管/泄露/边界设备/版本线索/邮件安全） | `skills/hunt/external-surface/SKILL.md` |
+| 联网搜索与网页抓取（多引擎检索 / HTML→文本 / Wayback / crt.sh / urlscan / NVD / CVE.org / EPSS / KEV） | `skills/hunt/web-search/SKILL.md` + `websearch.py` |
+| CVE 批量查询（域名 / URL / IP / 网段 → 解析完整 IP → InternetDB 免费匿名接口 → vulns CVE 列表；CDN / WAF / 云负载均衡 / SaaS / 共享主机时识别边缘 + balanced 档定位可验证源站再查源站 InternetDB；EPSS / KEV / CVE.org / NVD 补全） | `skills/hunt/cve-lookup/SKILL.md` + `cve_lookup.py` |
 | Web 协议与流程层（走私/缓存/Host/CORS/WebSocket/HTTP2/OAuth/SAML） | `skills/hunt/web-protocol/SKILL.md` |
 | 内网侦察与横向（主机发现、服务枚举、凭据复用、横向手段） | `skills/internal/internal-recon/SKILL.md` |
 | AD 域渗透（Kerberos、NTLM relay/coerce、ADCS、DCSync、ACL、域控接管） | `skills/internal/ad-attack/SKILL.md` |
@@ -136,9 +138,10 @@ ARTEX 的技能清单有硬预算：`norma/skill/skill.go` 里 `maxSkillListingC
 | 浏览器用法（patchright-cli 会话、挑战、代理、抓包） | ARTEX 自带 `skills/patchright-cli/SKILL.md` |
 | 浏览器只在遇到挑战时用（协议直连被 Turnstile / CAPTCHA / 滑块 / 整页挑战盾挡住，或页面必须 JS 渲染且协议拿不到才开；过挑战后 `state-save` 转协议直连；用完 `close`；同一 worker 同时只开 1 个会话、不跨 intent 常驻） | `prompts/worker-v2.md`「浏览器（patchright-cli）」/ `prompts/skills-mcp.md` 第三节 / `prompts/planner.md` 第六节（派单时写清） |
 | 禁止二进制进上下文（防 NUL 400：图片 / 字体 / PDF / 压缩包 / wasm / exe·dll·so / sqlite·db / pyc / 证书 / docx·xlsx 等二进制文件与响应不读原文，用 Python 读字节只输出文本摘要（大小、magic、strings、hex 前 16–64 字节、hash）；`curl.exe` 一律 `-o file` 落盘，压缩或非文本响应先解压/转文本再读；批量脚本对非文本响应只记状态码/长度/类型/前 16 字节 hex；工具输出出现 NUL/乱码立即停止、不重试同一调用，写 fact 换文本提取，上下文已被污染尽快 record_fact + `[交接]` 收口） | `prompts/worker-v2.md`「禁止二进制进上下文」/ `prompts/skills-mcp.md` 第六节 / `skills/discipline/win-exec/SKILL.md` 硬规则第 12 条 / `prompts/planner.md` 第 5 步 summary + 重派查重 |
-| 派单 / 在途上限（open + running ≤ worker 并发数 + 2，达到上限不 add_intent，只 steer_work / kill_work / 等下次唤醒；不降低并行度：5 个 worker 始终有活干，上限只防过期队列，不防并行）/ 补位派单（有空闲 worker 才补，每次最多「空闲 worker 数」条，通常 1 条，不预派不囤队列）/ 单意图单闭环（≤ 1 个假设 / 1 个目标 / 1 个验证动作，按 worker 预算 2400 秒内可收口设计，通常 20–35 分钟；只有 >1 个独立假设 / 独立验证链才拆；禁止 4–5 个面塞一条）/ 优先级按价值（直冲 goal 9–10 / 高价值面 7–8 / 广撒网 4–6，队列满时不派 ≤ 6）/ 重派查重（exhausted / blocked 先看 get_worker_output / get_worker_trace，summary 写清差异；因 model_error NUL 400 blocked 的重派写清「上次因二进制输出污染上下文，本次只做文本提取」）/ 批量执行（意图 summary 提示同质探测写进一个脚本一次跑完，减少 LLM 往返）/ 禁止二进制进上下文（抓 JS / 静态资源 / 下载类意图 summary 写清「只提取文本/摘要，不把二进制原文读进上下文；curl -o 落盘；二进制响应只记状态码/长度/类型」）/ 定档（只约束第一条 fact 的顺序，不阻塞探测派单）/ 主路优先 / 串行链 / 攻击面覆盖矩阵（矩阵即触发器）/ 信号命中即派 / goal 口径（goal 要求什么就以什么为最终目标；根源密钥优先、平台侧管理/计费凭据为高价值成果与跳板、不替代最终目标、普通用户凭证不算达成、不过度理想化密钥形态）/ 目标以 goal 为准 / 每轮覆盖回查 / 速度与深度串联 / finding 闭环 / 社工预算 / 预算意识 / 未消费槽位不得收尾 / 第四档收尾例外（面已穷尽 + blocker 证据）/ 资产扩张 / 附件优先 | `prompts/planner.md` |
-| 播报与提交 / goal 摘要（含目标规则与平台侧凭据口径）/ finding 跟进 / 预算意识 / 克隆下载护栏 / 浏览器只在遇到挑战时用（state-save 转协议直连 / 用完 close / 1 会话）/ 批量执行（减少 LLM 往返：同质探测写进一个脚本一次跑完）/ 禁止二进制进上下文（防 NUL 400）/ 边做边写与续接补写 / shell 硬规则 / 附件读取 | `prompts/worker-v2.md` |
-| 执行类共享段：技能与 MCP 触发·加载·分配·主动性 / 浏览器只在遇到挑战时用 / 批量执行（减少 LLM 往返）/ 禁止二进制进上下文（防 NUL 400）/ Windows shell 硬规则 / 预算·克隆护栏·goal 口径·finding 跟进 / 附件 | `prompts/skills-mcp.md` + `prompts/powershell-env.md` |
+| 派单 / 在途上限（open + running ≤ worker 并发数 + 2，达到上限不 add_intent，只 steer_work / kill_work / 等下次唤醒；不降低并行度：5 个 worker 始终有活干，上限只防过期队列，不防并行）/ 补位派单（有空闲 worker 才补，每次最多「空闲 worker 数」条，通常 1 条，不预派不囤队列）/ 单意图单闭环（≤ 1 个假设 / 1 个目标 / 1 个验证动作，按 worker 预算 2400 秒内可收口设计，通常 20–35 分钟；只有 >1 个独立假设 / 独立验证链才拆；禁止 4–5 个面塞一条）/ 优先级按价值（直冲 goal 9–10 / 高价值面 7–8 / 广撒网 4–6，队列满时不派 ≤ 6）/ 重派查重（exhausted / blocked 先看 get_worker_output / get_worker_trace，summary 写清差异；因 model_error NUL 400 blocked 的重派写清「上次因二进制输出污染上下文，本次只做文本提取」）/ 批量执行（意图 summary 提示同质探测写进一个脚本一次跑完，减少 LLM 往返）/ 禁止二进制进上下文（抓 JS / 静态资源 / 下载类意图 summary 写清「只提取文本/摘要，不把二进制原文读进上下文；curl -o 落盘；二进制响应只记状态码/长度/类型」）/ 定档（只约束第一条 fact 的顺序，不阻塞探测派单）/ 主路优先 / 串行链 / 攻击面覆盖矩阵（矩阵即触发器）/ 信号命中即派 / 联网搜索 / CVE 查询（用户意图直通）/ goal 口径（goal 要求什么就以什么为最终目标；根源密钥优先、平台侧管理/计费凭据为高价值成果与跳板、不替代最终目标、普通用户凭证不算达成、不过度理想化密钥形态）/ 目标以 goal 为准 / 每轮覆盖回查 / 速度与深度串联 / finding 闭环 / 社工预算 / 预算意识 / 未消费槽位不得收尾 / 第四档收尾例外（面已穷尽 + blocker 证据）/ 资产扩张 / 附件优先 | `prompts/planner.md` |
+| 播报与提交 / 联网搜索 / CVE 查询（用户意图直通）/ goal 摘要（含目标规则与平台侧凭据口径）/ finding 跟进 / 预算意识 / 克隆下载护栏 / 浏览器只在遇到挑战时用（state-save 转协议直连 / 用完 close / 1 会话）/ 批量执行（减少 LLM 往返：同质探测写进一个脚本一次跑完）/ 禁止二进制进上下文（防 NUL 400）/ 边做边写与续接补写 / shell 硬规则 / 附件读取 | `prompts/worker-v2.md` |
+| 执行类共享段：技能与 MCP 触发·加载·分配·主动性 / 联网搜索 / CVE 查询触发 / 浏览器只在遇到挑战时用 / 批量执行（减少 LLM 往返）/ 禁止二进制进上下文（防 NUL 400）/ Windows shell 硬规则 / 预算·克隆护栏·goal 口径·finding 跟进 / 附件 | `prompts/skills-mcp.md` + `prompts/powershell-env.md` |
+| 单上下文对话直通（auto / pentest / mainagent 直接执行联网搜索与 CVE 查询：触发即加载、`websearch.py` / `cve_lookup.py` 直接调用、搭配使用、单上下文收口、成本纪律） | `prompts/skills-mcp.md` 第八节 |
 | 精简满血口径（模板侧：价值排序第一句 / 定档先行（不阻塞探测派单）/ goal 口径 / 覆盖回查与 finding 闭环指针 / 浏览器仅挑战时用指针 / 附件优先；通用规则细节归提示词与技能；描述 1,489–2,190 字符） | `scripts/gen_task_templates.py` 的 `CORE` → `db/task-templates.sql`（与 planner / worker 提示词同源） |
 | 技能目录 / 可见性矩阵 / 安装映射 | `docs/catalog.md` |
 | TTW-C / TTW / ACD 定义与测量 SQL | `docs/armament-model.md`（本文） |

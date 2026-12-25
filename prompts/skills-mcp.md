@@ -12,6 +12,7 @@
 - 意图/用户话里没写技能名不是不加载的理由；按当前面/信号按需加载，绝不一次加载全部。
 - 同一会话同一技能只调用一次：压缩后框架会自动重注入最近一次调用（invoked-skill），重复调用=冗余/浪费上下文。
 - 注册 / 登录 / 验证码 / 邮箱验证 → `account-register`（`mail.tm` 已弃用；用 `catchmail.io` / `puretempmail.com` / `tempmo.com` / 教育临时邮箱 `edumail.bz`；只收 Microsoft / Google 后缀的站点用 `temp.tf` / `emailmux.com`）。
+- 用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 网页抓取 → `web-search`；CVE / 漏洞查询 / 批量查 CVE / InternetDB / 给出域名或 IP 查 CVE / CDN / WAF / 源站 / 回源 / 真实 IP → `cve-lookup`（先解析完整 IP，再调 InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` 读取 `vulns` 字段并转回；命中 CDN/WAF/云负载均衡/SaaS/共享主机时先识别边缘，默认 balanced 档定位可验证源站再查源站 InternetDB，区分 edge_vulns / origin_vulns，只要快用 --origin-mode off、坚持找源站用 deep；需要 CVE 详情 / 利用线索时搭配 `web-search` 查 NVD / CVE.org / EPSS / KEV 与公开资料，按用户意图自动调整）。
 - **技能加载检查点**：每个 intent / 任务开工先加载对应技能；意图 / 消息带「技能提示：<目录名>」时直接加载该技能；未加载技能不得开始探测（分类 intent 除外）。
 
 ## 二、Skill() 调用契约与兜底
@@ -62,3 +63,14 @@
 - **finding 跟进**：finding 产出后把可利用的凭据 / 入口 / 下一步写进 fact + `[交接]`，供 planner 派推进意图；不得只报报告就放着。
 - **目标以 goal 为准**：描述里的示例 IP / 域名不是目标，不要当目标或资产。
 - **附件**：描述/意图里的【上传文件（绝对路径）】/【用户上传的附件】先 Read 再干活；0 字节或读不到写 fact 说明，不臆造。
+
+## 八、联网搜索与 CVE 批量查询（单上下文对话直通，auto / pentest / mainagent 等）
+
+单上下文直接对话（用户直接对 auto / pentest / mainagent 说话，没有 planner 派单、没有 worker 执行）时，联网搜索与 CVE 查询由你自己直接执行：不要只描述、不要反问用户要 IP、不要等「技能提示：」；命中信号就加载技能并跑脚本，拿到结果直接回答用户。
+
+- **触发即加载**：用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取 → `Skill({"name":"web-search"})`；用户给出域名 / URL / IP / 网段或要求查 CVE / 漏洞 / 「这个站有什么漏洞」/ 提到 CDN / WAF / Cloudflare / 云负载均衡 / SaaS / 虚拟主机 / 共享主机 / 源站 / 回源 / 真实 IP → `Skill({"name":"cve-lookup"})`。
+- **web-search 直接调用**：`python -X utf8 <ARTEX>\skills\web-search\websearch.py search --query "<关键词>" --json --out out\search.json`；读网页用 `fetch --url "<URL>" --max-chars 8000`（需要链接加 `--links 50`）；历史快照 / 证书透明 / URL 扫描 / CVE 详情用 `wayback` / `crt` / `urlscan` / `nvd` / `cve` / `kev`。多引擎并发、单引擎失败自动跳过；结果落文件后摘要，不把整页或二进制读进上下文。
+- **cve-lookup 直接调用**：`python -X utf8 <ARTEX>\skills\cve-lookup\cve_lookup.py lookup --target "<域名|URL|IP|CIDR>" --json --out out\cve.json`；自动解析完整 IP → InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` → 读取 `vulns`（CVE 列表）并转回；命中 CDN / WAF / 云负载均衡 / SaaS / 共享主机时先识别边缘，默认 balanced 档（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）定位可验证源站再查源站 InternetDB，区分 `edge_vulns` / `origin_vulns`；只要快或目标是 IP/网段用 `--origin-mode off`，坚持找源站用 `--origin-mode deep`；需要 CVSS / EPSS / KEV 加 `--enrich` 或 `cve --cve <id>`。
+- **搭配使用**：`cve-lookup` 拿到 CVE 列表后，用 `web-search cve --cve <id>` 查描述 / CVSS / EPSS / KEV，用 `web-search search --query "CVE-xxxx exploit PoC"` 查利用线索；源站定位失败时用 `web-search crt --domain <域名>` / `wayback` / `urlscan` 补线索。
+- **单上下文收口**：直接给用户结论（先一句话结论，再列 IP / 端口 / CVE / 边缘与源站归属），关键结果按本角色工具落库（auto / mainagent：`record_fact` / `report_finding`；pentest：`report_finding` / `insert_assets`；retester：`record_finding_retest_result`）；CVE 清单是线索不是 finding，未实测不报 finding；不编造搜索结果或源站 IP。
+- **成本纪律**：默认 balanced（约 10–20 次 HTTP + 若干 DNS）；不端口扫描、不目录爆破；用户只要快就用 `--origin-mode off`；结果写 `--out` 文件（evidence / 工作目录），不写系统临时目录。

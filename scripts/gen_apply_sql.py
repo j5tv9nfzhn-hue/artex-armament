@@ -54,6 +54,8 @@ VISIBILITY = [
     ("inject-hunt", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("external-surface", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("web-protocol", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("web-search", ["worker", "auto", "pentest", "mainagent", "retester"]),
+    ("cve-lookup", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("internal-recon", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("ad-attack", ["worker", "auto", "pentest", "mainagent", "retester"]),
     ("privesc", ["worker", "auto", "pentest", "mainagent", "retester"]),
@@ -424,6 +426,37 @@ BEGIN
                               'privesc', 'tunnel-pivot', 'internal-service'))
      < 7 * (SELECT count(*) FROM agents WHERE key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester')) THEN
     RAISE EXCEPTION 'external/internal skills are not visible to all execution agents';
+  END IF;
+  -- 联网搜索与 CVE 批量查询（web-search / cve-lookup）：5 个执行类 agent 全部可见，提示词含触发词
+  IF (SELECT count(*) FROM agent_skill_visibility v JOIN agents a ON a.id = v.agent_id
+       WHERE a.key IN ('worker', 'auto', 'pentest', 'mainagent', 'retester') AND v.enabled
+         AND v.skill_name IN ('web-search', 'cve-lookup')) <> 10 THEN
+    RAISE EXCEPTION 'web-search/cve-lookup are not visible to all execution agents';
+  END IF;
+  IF position('web-search' in p) = 0 OR position('cve-lookup' in p) = 0
+     OR position('InternetDB' in p) = 0
+     OR position('--origin-mode' in p) = 0 OR position('origin_vulns' in p) = 0 THEN
+    RAISE EXCEPTION 'planner prompt missing the web-search/cve-lookup triggers';
+  END IF;
+  IF position('web-search' in w) = 0 OR position('cve-lookup' in w) = 0
+     OR position('InternetDB' in w) = 0
+     OR position('--origin-mode' in w) = 0 OR position('origin_vulns' in w) = 0 THEN
+    RAISE EXCEPTION 'worker prompt missing the web-search/cve-lookup triggers';
+  END IF;
+  IF (SELECT count(*)
+        FROM agents a
+        JOIN agent_prompts p ON p.id = a.current_prompt_id
+       WHERE a.key IN ('auto', 'pentest', 'mainagent', 'retester', 'reporter')
+         AND position('web-search' in p.template_text) > 0
+         AND position('cve-lookup' in p.template_text) > 0
+         AND position('InternetDB' in p.template_text) > 0
+         AND position('--origin-mode' in p.template_text) > 0
+         AND position('origin_vulns' in p.template_text) > 0
+         AND position('单上下文' in p.template_text) > 0
+         AND position('websearch.py' in p.template_text) > 0
+         AND position('cve_lookup.py' in p.template_text) > 0
+      ) <> 5 THEN
+    RAISE EXCEPTION 'execution agents missing the web-search/cve-lookup triggers';
   END IF;
   IF position('压缩前' in p) > 0 OR position('压缩前' in w) > 0 THEN
     RAISE EXCEPTION 'prompt still contains the impossible pre-compaction rule';

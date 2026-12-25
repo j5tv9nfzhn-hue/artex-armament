@@ -92,9 +92,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print("social-eng 人工授权门槛不完整（缺「仅人工授权批准后执行」或「默认视为未批准」）")
 
     prompt_checks = [
-        ("prompts/planner.md", ["在途上限", "不 add_intent", "补位派单", "单意图单闭环", "20–35 分钟", "不降低并行度", "priority 9–10", "重派查重", "浏览器只在遇到挑战时用", "减少 LLM 往返", "二进制", "NUL", "只提取文本", "上次因二进制输出污染上下文"]),
-        ("prompts/worker-v2.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返", "禁止二进制进上下文", "NUL", "不打印 body"]),
-        ("prompts/skills-mcp.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返", "禁止二进制进上下文", "NUL", "不打印 body"]),
+        ("prompts/planner.md", ["在途上限", "不 add_intent", "补位派单", "单意图单闭环", "20–35 分钟", "不降低并行度", "priority 9–10", "重派查重", "浏览器只在遇到挑战时用", "减少 LLM 往返", "二进制", "NUL", "只提取文本", "上次因二进制输出污染上下文", "web-search", "cve-lookup", "InternetDB", "--origin-mode", "origin_vulns"]),
+        ("prompts/worker-v2.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返", "禁止二进制进上下文", "NUL", "不打印 body", "web-search", "cve-lookup", "InternetDB", "--origin-mode", "origin_vulns"]),
+        ("prompts/skills-mcp.md", ["浏览器只在遇到挑战时用", "state-save", "patchright-cli close", "批量执行", "减少 LLM 往返", "禁止二进制进上下文", "NUL", "不打印 body", "web-search", "cve-lookup", "InternetDB", "--origin-mode", "origin_vulns", "单上下文", "websearch.py", "cve_lookup.py"]),
         ("skills/discipline/win-exec/SKILL.md", ["批量执行", "减少 LLM 往返", "禁止二进制进上下文", "NUL", "只落盘不读原文"]),
     ]
     stale_browser = "需要 JS 渲染、人机验证、登录态、抓包/前端逆向细节、浏览器专属流程时用"
@@ -114,6 +114,34 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print(f"{rel} 仍含旧措辞（宽泛浏览器 / 15–20 分钟）")
         else:
             print(f"{rel} 规则检查通过：{'、'.join(needles)}")
+
+    # 联网搜索 / CVE 批量查询：技能正文与随附脚本（stdlib only）必须存在且带触发词
+    for name, rel_script, needles, script_needles in (
+        ("web-search", "skills/hunt/web-search/websearch.py", ["联网", "搜索", "抓取", "websearch.py"], ["def cmd_search", "def cmd_fetch"]),
+        ("cve-lookup", "skills/hunt/cve-lookup/cve_lookup.py", ["InternetDB", "internetdb.shodan.io", "CVE", "cve_lookup.py", "--origin-mode", "origin_vulns", "balanced"], ["def discover_origin", "def detect_edge", "--origin-mode"]),
+    ):
+        sk = next((s for s in skills if s["dir"] == name), None)
+        if sk is None:
+            bad += 1
+            print(f"缺少技能 {name}")
+            continue
+        raw = (sk["path"] / "SKILL.md").read_text(encoding="utf-8")
+        missing = [n for n in needles if n not in raw]
+        if missing:
+            bad += 1
+            print(f"{name} 技能正文缺少：{'、'.join(missing)}")
+        script = ROOT / rel_script
+        if not script.is_file():
+            bad += 1
+            print(f"缺少 {rel_script}")
+        else:
+            code = script.read_text(encoding="utf-8")
+            missing_code = [n for n in script_needles if n not in code]
+            if missing_code:
+                bad += 1
+                print(f"{rel_script} 缺少：{'、'.join(missing_code)}")
+            else:
+                print(f"{name} 技能与脚本检查通过：{rel_script}")
 
     win_exec = ROOT / "scripts" / "win_exec.py"
     run_py = ROOT / "skills" / "discipline" / "win-exec" / "run.py"

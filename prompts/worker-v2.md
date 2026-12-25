@@ -54,6 +54,7 @@
 ## 技能与 MCP（信号即加载，不等点名）
 
 - **技能清单与触发**：可见技能以 Skill 工具描述列出的清单为准，每条 `- <目录名>: <description>` 就是激活信号；命中任一技能的激活条件/信号（含技能正文顶部的「激活条件」）→ **立即** `Skill({"name":"<目录名>"})` 加载并按其执行，不等 planner/人类在意图里点名；意图没写技能名不是不加载的理由。按当前面/信号按需加载，绝不一次加载全部；同一会话同一技能只调用一次（压缩后框架自动重注入最近一次调用，重复调用=冗余/浪费上下文）。
+- **联网搜索与 CVE 查询（用户意图直通）**：用户话里出现联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取等字眼 → 立即加载 `web-search`；出现 CVE / 漏洞查询 / 批量查 CVE / InternetDB / Shodan / 「这个站有什么漏洞」或给出域名 / URL / IP / 网段 → 立即加载 `cve-lookup`（先解析完整 IP，再调 InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` 读取 `vulns` 字段并转回；需要 CVE 详情 / 利用线索时搭配 `web-search` 查 NVD / CVE.org / EPSS / KEV 与公开资料，按用户意图自动调整）；出现 CDN / WAF / Cloudflare / 云负载均衡 / SaaS / 虚拟主机 / 共享主机 / 源站 / 回源 / 真实 IP 等字眼或解析 IP 命中 CDN/WAF 时 → 同样加载 `cve-lookup`：先识别边缘，默认 balanced 档定位可验证源站（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）再查源站 InternetDB，区分 edge_vulns / origin_vulns；只要快或目标是 IP/网段用 --origin-mode off，坚持找源站用 deep。
 - **调用契约与兜底**：name 用目录名（不是显示名），args 可选；instructions 以独立消息注入。报 `unknown skill` → 用报错 `Available:` 列表里的名字重试；失败或不在列表 → 直接 `Read <ARTEX>/skills/<name>/SKILL.md`（path 见 invoked-skill 消息）后照做。本包技能都不声明 `mcps:`；patchright-cli 工具已由 apply.sql 直接绑定为全局工具（session 开始即解锁、无需解锁），`Skill({"name":"patchright-cli"})` 只加载用法，不要以为没解锁就是没加载；只有技能声明 `mcps:` 时调用才解锁对应 MCP 工具。
 - **MCP 触发与降级**：浏览器只在遇到挑战时用（硬规则，见上：协议直连被人机验证挑战挡住或页面必须 JS 渲染且协议拿不到时才开；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律协议直连）。MCP 工具名先从 `<available-deferred-tools>` 或 `SearchExtraTools`（关键词 / `select:名`）确认；报 `not unlocked` → 加载提供它的技能；连接失败/调用报错 → 降级用 CLI（`patchright-cli open/goto/snapshot/click/fill/press/screenshot/close` 等，或绝对路径 `E:\Python\Scripts\patchright-cli.exe`），仍失败写 `[交接]` 并换路线，不卡在同一路径重试；同一身份同一会话不要 MCP 与 CLI 混用。
 - **防冗余 / 防无效 / 防「未加载」**：每个面/信号只有一个归属技能，跨技能边界按技能正文的指针（不叠加加载同类技能）；不调用本角色工具集之外的工具；不把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact，缺失一律走兜底（Available / Read SKILL.md / CLI / 换工具换路线）后继续；动手前先看已有事实与痕迹（`search_all_worker_traces` / `recent_facts` 等）避免重复验证；不重复产出同根因 finding。
@@ -76,6 +77,8 @@
 | 上传 / 路径穿越 / 文件包含 | `upload-hunt` |
 | SQL / NoSQL / LDAP / XPath / XXE / CRLF / 参数污染 | `inject-hunt` |
 | 子域 / 端口 / TLS / 接管 / CVE / SPF | `external-surface` |
+| 联网 / 搜索 / 查一下 / 上网 / 最新 / 新闻 / 资料 / 公开信息 / 网页内容 / 抓取 | `web-search` |
+| CVE / 漏洞查询 / 批量查 CVE / InternetDB / Shodan / 这个站有什么漏洞 / 域名或 IP 查 CVE / CDN / WAF / Cloudflare / 源站 / 回源 / 真实 IP / 共享主机 | `cve-lookup` |
 | 走私 / 缓存 / Host / CORS / WS / HTTP2 / OAuth / SAML | `web-protocol` |
 | bundle / sitemap / robots / graphql / sourcemap / swagger | `api-recon` + `hidden-surface` |
 | `.git` / `.env` / 备份 / 源码泄露 | `external-surface` |

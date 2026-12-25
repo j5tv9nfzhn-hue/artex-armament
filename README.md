@@ -14,9 +14,9 @@
 
 **ARTEX RedTeam** · 主动攻击 · 外网 → 内网 → 通用化 · 攻击链合成
 
-**一句话定位**：给原版 ARTEX 加装的外部红队武装——24 个攻击技能、7 个 agent 的提示词加固、5 套满血任务模板与浏览器 MCP 直连，把 ARTEX 从「会渗透的模型」变成「开箱即用、从外网打到内网、把单点串成可复现攻击链」的专业红队。
+**一句话定位**：给原版 ARTEX 加装的外部红队武装——26 个攻击技能、7 个 agent 的提示词加固、5 套满血任务模板与浏览器 MCP 直连，把 ARTEX 从「会渗透的模型」变成「开箱即用、从外网打到内网、把单点串成可复现攻击链」的专业红队。
 
-**事实行**：`24 技能` · `5 套任务模板` · `3 层架构（SKILLS / MCP / 提示词）` · `外网 12 / 内网 5 / 通用化 7` · `AGPL-3.0`
+**事实行**：`26 技能` · `5 套任务模板` · `3 层架构（SKILLS / MCP / 提示词）` · `外网 14 / 内网 5 / 通用化 7` · `AGPL-3.0`
 
 > 品牌资产沿用 ARTEX 原版视觉（标记 / 字标 / 配色），本武装只做外部增强、不动原版界面与源码。
 
@@ -24,11 +24,11 @@
 
 ## 30 秒看懂
 
-**它是什么**：ARTEX 的**外部攻击武装包**。一个技能库（24 个红队技能）+ 一组提示词加固 + 一份数据库补丁（技能可见性、任务模板、`patchright-cli` MCP 注册与直接绑定），装到原版 ARTEX 上即用；不改原版界面，不改原版源码。
+**它是什么**：ARTEX 的**外部攻击武装包**。一个技能库（26 个红队技能）+ 一组提示词加固 + 一份数据库补丁（技能可见性、任务模板、`patchright-cli` MCP 注册与直接绑定），装到原版 ARTEX 上即用；不改原版界面，不改原版源码。
 
 **比原版裸机多了什么**：
 
-- **24 个武装技能**（外网 12 / 内网 5 / 通用化 7），24/24 带「激活条件」；加上官方 3 技能，worker 可见 27 项、planner 3 项（chain-synth / win-exec / scopesentry）。
+- **26 个武装技能**（外网 14 / 内网 5 / 通用化 7），26/26 带「激活条件」；加上官方 3 技能，worker 可见 29 项、planner 3 项（chain-synth / win-exec / scopesentry）。
 - **提示词覆盖 7 个 agent**：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段——信号即加载、槽位与交接、未消费槽位不得收尾。
 - **浏览器 MCP 开箱可用**：`db/apply.sql` 注册 `patchright-cli`（stdio MCP）并直接绑定 worker / auto / pentest / mainagent / retester，全局工具、无需解锁；浏览器只在遇到挑战时用（过挑战后 `state-save` 转协议直连，用完 `close`，同一 worker 同时只开 1 个会话、不跨 intent 常驻）。
 - **5 套满血任务模板**：AI 多模型对话 / 云构建、VPN / 代理、手机号 / 邮箱接码、卡网 / 号池、网络安全渗透通用，每套 1 个占位符 `{{目标URL}}`（仅在目标字段），选模板即填描述 / 目标 / 分类。
@@ -40,23 +40,32 @@
 
 ---
 
+## 最近改动（2026-12-25）
+
+- 新增 `web-search` 技能（`skills/hunt/web-search/`）：免费多引擎检索（Bing / 360 / DuckDuckGo / Brave / Mojeek / Startpage / Ecosia / Yahoo / Baidu / Sogou / Qwant / Marginalia / Wikipedia / GitHub / SearXNG）+ 网页正文抓取（`fetch` / `links`）+ 免费数据源（`wayback` / `crt` / `urlscan` / `nvd` / `cve` / `kev`）；用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 抓取时自动加载。
+- 新增 `cve-lookup` 技能（`skills/hunt/cve-lookup/`）：域名 / URL / IP / 网段 → 解析完整 IP → InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` → 读取 `vulns` CVE 列表并转回；命中 CDN / WAF / 云负载均衡 / SaaS / 虚拟主机 / 共享主机时先识别边缘，默认 balanced 档（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）定位可验证源站再查源站 InternetDB，区分 `edge_vulns` / `origin_vulns`；可补 EPSS / KEV / CVE.org / NVD，与 `web-search` 搭配查详情与利用线索。
+- 自动触发与编排：`prompts/planner.md` 覆盖矩阵新增「联网搜索与公开信息」「CVE 批量查询」两行 + 直通段；`prompts/worker-v2.md` 映射表与直通段；`prompts/skills-mcp.md` 触发条 + 新增「八、联网搜索与 CVE 批量查询（单上下文对话直通）」，随 `powershell-env` 合并写入 auto / pentest / mainagent / reporter / retester 的同一提示词版本；`scripts/gen_apply_sql.py` 的 `VERIFY_SQL` 与 `scripts/artex_arm.py verify` 新增对应断言。
+- 当前规模：26 技能（外网 14 / 内网 5 / 通用化 7），listing 4,203 / 8,000（52%），可见性 138 行；`db/apply.sql` md5 `06ea2ba99987c4585137ed86f388174d`。
+
+---
+
 ## 与原版 ARTEX 的对比（实测）
 
 | 维度 | 原版 ARTEX 裸机 | 加装红队武装后 |
 | --- | --- | --- |
-| 技能 | 自带 3 个官方技能（`api-recon` / `playwright-cli` / `scopesentry`），默认只有 `api-recon` 对 auto / pentest / worker 可见（`playwright-cli`、`scopesentry` 默认不可见） | 24 武装技能 + 官方 3 技能（27 个技能名，`agent_skill_visibility` 合计 128 行）；worker 可见 27 项，planner 3 项（`chain-synth` / `win-exec` / `scopesentry`）；24/24 技能正文带「激活条件」 |
+| 技能 | 自带 3 个官方技能（`api-recon` / `playwright-cli` / `scopesentry`），默认只有 `api-recon` 对 auto / pentest / worker 可见（`playwright-cli`、`scopesentry` 默认不可见） | 26 武装技能 + 官方 3 技能（29 个技能名，`agent_skill_visibility` 合计 138 行）；worker 可见 29 项，planner 3 项（`chain-synth` / `win-exec` / `scopesentry`）；26/26 技能正文带「激活条件」 |
 | 浏览器 / MCP | `browser` MCP 默认 disabled；`patchright-cli` MCP 未注册 | `db/apply.sql` 注册 `patchright-cli`（stdio：`patchright-cli mcp`）并直接绑定 worker / auto / pentest / mainagent / retester——全局工具，无需解锁 |
 | 提示词 | worker 内置提示词 v1 约 1,155 字符、planner 内置 v1；无信号→技能触发器、无槽位 / 交接、无技能加载契约 | 提示词覆盖 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 |
 | 任务模板 | 无内置任务模板（分类 / 模板需自建） | 5 套「满血标准」任务模板 + 对应任务分类，每套 1 个占位符（`{{目标URL}}`，仅在目标字段） |
-| 技能加载 | 无「信号即加载」机制；技能未解锁 / 不在列表可能被当成结论 | `description` + 激活条件即信号，命中即 `Skill({"name":"<目录名>"})` 按面加载；listing 3,555 / 8,000（44%）；`Available:` 重试与 `Read SKILL.md` 兜底，「未加载 ≠ 结论」；planner 每轮按攻击面覆盖矩阵回查未覆盖面、finding 闭环、社工预算（单线推进、受阻换面）、在途上限 / 补位派单 / 单意图单闭环 / 优先级按价值 / 重派查重；浏览器只在遇到挑战时用；批量执行（减少 LLM 往返）；禁止二进制进上下文（防 NUL 400） |
-| 覆盖范围 | 单一 `api-recon` 可见，外网 / 内网 / 通用化面基本空白 | 外网 12 + 内网 5 + 通用化 7，从暴露面测绘、Web/API/协议层、内网 AD/提权/隧道/服务，到社工、证据闭环与武器化交付 |
+| 技能加载 | 无「信号即加载」机制；技能未解锁 / 不在列表可能被当成结论 | `description` + 激活条件即信号，命中即 `Skill({"name":"<目录名>"})` 按面加载；listing 4,203 / 8,000（52%）；`Available:` 重试与 `Read SKILL.md` 兜底，「未加载 ≠ 结论」；planner 每轮按攻击面覆盖矩阵回查未覆盖面、finding 闭环、社工预算（单线推进、受阻换面）、在途上限 / 补位派单 / 单意图单闭环 / 优先级按价值 / 重派查重；浏览器只在遇到挑战时用；批量执行（减少 LLM 往返）；禁止二进制进上下文（防 NUL 400） |
+| 覆盖范围 | 单一 `api-recon` 可见，外网 / 内网 / 通用化面基本空白 | 外网 14 + 内网 5 + 通用化 7，从暴露面测绘、Web/API/协议层、内网 AD/提权/隧道/服务，到社工、证据闭环与武器化交付 |
 
 ### 本机靶场实测
 
 本机（Windows + 本地 PostgreSQL + 本机搭建靶场）分别对比原版 ARTEX 裸机与加装本武装后的表现。结论用可复核的事实与定性观察表述，不编造漏洞数、提升百分比或耗时对比之类的统计：
 
 - **原版裸机**：默认只有 1 个可见技能（`api-recon`）；想打外网 Web/API、协议层、内网或社工，需手工补技能、补可见性、补模板、补浏览器 MCP、补提示词规则；`browser` MCP 默认 disabled、`patchright-cli` 未注册；无内置任务模板，每次建任务从零写描述与目标。
-- **加装武装后**：开箱即用——24 个武装技能摊平安装且 24/24 带激活条件；worker 27 项可见、planner 3 项；提示词覆盖 7 个 agent；`patchright-cli` MCP 已注册并直接绑定为全局工具；5 套模板 + 每套 1 个占位符（仅在目标字段）随手可用。
+- **加装武装后**：开箱即用——26 个武装技能摊平安装且 26/26 带激活条件；worker 29 项可见、planner 3 项；提示词覆盖 7 个 agent；`patchright-cli` MCP 已注册并直接绑定为全局工具；5 套模板 + 每套 1 个占位符（仅在目标字段）随手可用。
 - **覆盖与链路**：覆盖从单一 `api-recon` 扩到外网 + 内网 + 通用化；触发（信号即加载）、加载（`Skill()` 契约 + 兜底）、补链（槽位 / 交接段 / 攻击链）、交付（`finding-gate` → `proof-first` → `weaponize`）链路完整。
 - **结论**：在同样的本机靶场上，原版裸机需要大量手工配置才能达到武装版的起点；加装后差异明显，武装版整体优于原版裸机本体。
 
@@ -91,10 +100,11 @@
 
 ## 覆盖分区：外网 → 内网 → 通用化渗透
 
-### 外网（12 技能）
+### 外网（14 技能）
 
 - **Web / API 清单（10）**：`idor-hunt`（越权枚举：双账号协议、引用点矩阵、绕过与证据成对绑定）、`hidden-surface`（隐藏接口验证：四象限矩阵 + 管理员对照组 + 常见漏法；端点采集按 `api-recon`）、`auth-bypass`（401/403 后的路径与方法变体、头伪造、JWT 弱点、会话类）、`business-logic`（价格数量篡改、状态机跳步、并发双花、批量赋值与角色提权）、`account-register`（网站账号注册与邮箱验证：临时邮箱选择 catchmail.io / puretempmail.com / tempmo.com / 教育临时邮箱 edumail.bz，只收 Microsoft/Google 后缀用 temp.tf / emailmux.com，mail.tm 已弃用；验证码、登录态落库与 A/B 双账号）、`cred-hunt`（服务端密钥与凭证泄露：`sk-` / `AKIA` / `base_url`、云凭证与可用性判定）、`rce-hunt`（命令注入、SSTI、表达式注入与反序列化）、`ssrf-hunt`（SSRF 与云元数据：URL 抓取 / 图片代理 / webhook、内网与元数据）、`upload-hunt`（文件上传、路径穿越、文件包含 LFI/RFI 与任意文件读写）、`inject-hunt`（SQLi / NoSQLi / LDAP / XPath / XXE / CRLF / 头注入 / 参数污染）。
 - **协议 / 暴露面（2）**：`external-surface`（子域、端口、TLS / 指纹、子域接管、云存储 / 源码泄露、边界设备、版本 CVE、SPF/DKIM/DMARC）、`web-protocol`（请求走私、缓存投毒 / 欺骗、Host 头、CORS、WebSocket、HTTP/2 降级、OAuth / OIDC / SAML）。
+- **联网与 CVE（2）**：`web-search`（免费多引擎检索 + 网页正文抓取 + Wayback / crt.sh / urlscan / NVD / CVE.org / EPSS / KEV 免费数据源；用户提到联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 抓取时自动加载）、`cve-lookup`（红队小白入口：域名 / URL / IP / 网段 → 解析完整 IP → InternetDB 免费匿名接口 `https://internetdb.shodan.io/<ip>` → 读取 `vulns` CVE 列表并转回；命中 CDN / WAF / 云负载均衡 / SaaS / 虚拟主机 / 共享主机时先识别边缘，默认 balanced 档（被动源 + 小字典子域 + DNS 记录 + Host/SNI 校验，不端口扫描）定位可验证源站再查源站 InternetDB，区分 `edge_vulns` / `origin_vulns`；可补 EPSS / KEV / CVE.org / NVD，与 `web-search` 搭配查详情与利用线索）。
 - **高价值面与适用场景**：单站 Web / API、多租户 SaaS、管理面与边界设备；从根域与关联资产测绘开始，直打凭据泄露、越权、RCE、SSRF / 云元数据、业务逻辑与协议层，目标是把「入口」变成「控制权证据」。
 
 ### 内网（5 技能）
@@ -118,7 +128,7 @@
 
 ## 技能一览
 
-24 个技能，按「外网 / 内网 / 通用化」三大分区排列（仓库目录分组为 hunt / internal / social / discipline / synthesis）。正文 2.5–10.5 KB，描述 96–211 字符（上限 500）。完整正文体积、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)；为什么是 24 个而不是全量安装见 [docs/armament-model.md](docs/armament-model.md) 第四节。
+26 个技能，按「外网 / 内网 / 通用化」三大分区排列（仓库目录分组为 hunt / internal / social / discipline / synthesis）。正文 2.5–15.7 KB，描述 96–354 字符（上限 500）。完整正文体积、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)；为什么是 26 个而不是全量安装见 [docs/armament-model.md](docs/armament-model.md) 第四节。
 
 | 组 | 技能 | 一句话 |
 | --- | --- | --- |
@@ -134,6 +144,8 @@
 | 外网 | `inject-hunt` | SQLi/NoSQLi/LDAP/XPath/XXE/CRLF/头注入/参数污染 |
 | 外网 | `external-surface` | 外网暴露面测绘：子域、端口、TLS/指纹、子域接管、云存储/源码泄露、边界设备、版本 CVE、SPF/DKIM/DMARC |
 | 外网 | `web-protocol` | Web 协议与流程层：请求走私、缓存投毒/欺骗、Host 头、CORS、WebSocket、HTTP/2 降级、OAuth/OIDC/SAML |
+| 外网 | `web-search` | 联网搜索与网页抓取：多引擎免费检索（Bing/360/DuckDuckGo/Brave/Mojeek/Startpage/Ecosia/Yahoo/Baidu/Sogou/Qwant/Marginalia/Wikipedia/GitHub/SearXNG）+ HTML→文本/标题/链接 + Wayback/crt.sh/urlscan/NVD/CVE.org/EPSS/KEV；用户提及联网/搜索/查一下/上网/最新/资料/抓取时自动加载 |
+| 外网 | `cve-lookup` | CVE 批量查询（红队小白）：域名/URL/IP/网段 → 解析完整 IP → InternetDB 免费匿名接口读 `vulns` 并转回；命中 CDN/WAF/云负载均衡/SaaS/虚拟主机/共享主机时先识别边缘，默认 balanced 档定位可验证源站（被动源+小字典子域+DNS 记录+Host/SNI 校验，不端口扫描）再查源站 InternetDB，区分 `edge_vulns`/`origin_vulns`；可补 EPSS/KEV/CVE.org/NVD，与 `web-search` 搭配查详情与利用线索 |
 | 内网 | `internal-recon` | 内网侦察与横向：拿到内网可达点/`[槽位:network]` 后的主机发现、服务枚举、凭据复用与横向手段 |
 | 内网 | `ad-attack` | Active Directory 域渗透：Kerberos、NTLM relay/coerce、LDAP/BloodHound、ADCS、DCSync、ACL、域控接管 |
 | 内网 | `privesc` | 提权：Linux、Windows、容器/K8s、云 IAM → 管理员/root/SYSTEM/域管/云管理员 |
@@ -163,7 +175,7 @@
 
 - 内核分层、攻击循环、planner / worker 模型与作业风险见 [docs/offensive-kernel.md](docs/offensive-kernel.md)。
 - TTW-C / TTW 与 ACD 的定义、测量 SQL 与规则归属见 [docs/armament-model.md](docs/armament-model.md)。
-- 24 个技能目录、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)。
+- 26 个技能目录、可见性矩阵与安装映射见 [docs/catalog.md](docs/catalog.md)。
 
 ---
 
@@ -171,10 +183,12 @@
 
 四个问题摘要（完整规则、原文位置与检查点见 [docs/prompt-hardening.md 第六节](docs/prompt-hardening.md)）：
 
-1. **何时触发**：每个技能的 `description` 就是激活信号（`Skill` 工具描述逐条列出 `- <目录名>: <description>`），正文顶部有「激活条件（黑盒信号 → 立即加载，不等阶段推进）」。命中任一信号 → 立即 `Skill({"name":"<目录名>"})` 加载并执行，不等 planner / 人类点名；planner 侧用「黑盒信号 → 技能触发器」派单，worker 按信号自加载。浏览器只在遇到挑战时用（Turnstile / CAPTCHA / 滑块 / 整页挑战盾，或页面必须 JS 渲染且协议拿不到）；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）；过挑战后 `patchright-cli state-save` 转协议直连，用完 `patchright-cli close`，同一 worker 同时只开 1 个会话、不跨 intent 常驻。
-2. **如何无人工加载与分配**：`db/apply.sql` 预置 `agent_skill_visibility(agent_id, skill_name, enabled)`（`skill_name` 必须等于技能目录名）；运行时 ARTEX 把可见技能打包成一个 `Skill` 元工具并自动列出描述。24 技能全可见 listing 3,555 / 8,000（44%），worker 可见 27 项、planner 3 项。`patchright-cli` MCP 由 `db/apply.sql` 注册并直接绑定给 worker / auto / pentest / mainagent / retester，未被技能 gating，属于全局工具（session 开始即解锁、无需解锁）；`Skill({"name":"patchright-cli"})` 只加载用法。调用报 `unknown skill` 时用 `Available:` 列表重试，失败或不在列表时直接 `Read <ARTEX>/skills/<name>/SKILL.md` 兜底。
+1. **何时触发**：每个技能的 `description` 就是激活信号（`Skill` 工具描述逐条列出 `- <目录名>: <description>`），正文顶部有「激活条件（黑盒信号 → 立即加载，不等阶段推进）」。命中任一信号 → 立即 `Skill({"name":"<目录名>"})` 加载并执行，不等 planner / 人类点名；planner 侧用「黑盒信号 → 技能触发器」派单，worker 按信号自加载。用户提及联网 / 搜索 / 查一下 / 上网 / 最新 / 资料 / 网页抓取 → `web-search`；CVE / 漏洞查询 / InternetDB / 给出域名或 IP 查 CVE → `cve-lookup`（先解析完整 IP，再调 InternetDB 免费匿名接口读 `vulns`，可搭配 `web-search` 查详情与利用线索）。浏览器只在遇到挑战时用（Turnstile / CAPTCHA / 滑块 / 整页挑战盾，或页面必须 JS 渲染且协议拿不到）；纯 HTTP/API、静态页、JS bundle/sourcemap 下载、接口枚举一律 `curl.exe` / Python 直连（协议优先）；过挑战后 `patchright-cli state-save` 转协议直连，用完 `patchright-cli close`，同一 worker 同时只开 1 个会话、不跨 intent 常驻。
+2. **如何无人工加载与分配**：`db/apply.sql` 预置 `agent_skill_visibility(agent_id, skill_name, enabled)`（`skill_name` 必须等于技能目录名）；运行时 ARTEX 把可见技能打包成一个 `Skill` 元工具并自动列出描述。26 技能全可见 listing 4,203 / 8,000（52%），worker 可见 29 项、planner 3 项。`patchright-cli` MCP 由 `db/apply.sql` 注册并直接绑定给 worker / auto / pentest / mainagent / retester，未被技能 gating，属于全局工具（session 开始即解锁、无需解锁）；`Skill({"name":"patchright-cli"})` 只加载用法。调用报 `unknown skill` 时用 `Available:` 列表重试，失败或不在列表时直接 `Read <ARTEX>/skills/<name>/SKILL.md` 兜底。
 3. **如何避免冗余、部分无效使用与「未加载」**：按面按需加载（每个面只有一个归属技能，边界按技能正文指针走，绝不一次加载全部）；同一会话同一技能只调用一次（压缩后框架自动重注入最近一次 `<invoked-skill>`）；MCP 工具名先发现再 `ExecuteExtraTool`，连接 / 调用失败降级 CLI，仍失败写 `[交接]` 换路线；不得把「技能未加载 / 工具未解锁 / 技能不在列表」写成结论、否定证据或 fact。
 4. **AI 层主动性（硬规则与检查点）**：信号出现立即加载并执行；技能 / 工具 / 权限不可用不是停止或跳过的理由；每轮（或按信号检查点）自查「还有哪个可见技能的激活条件命中而未加载」；发现结论立即按本角色工具集落库（worker：`record_fact` / `report_finding`；planner：`add_intent` / `prove_goal` 等）；不得以「没有明确指令」为由不加载、不探测、不提交。`db/apply.sql` 的 `VERIFY_SQL` 对 7 个 agent 的当前提示词断言上述契约词。
+
+5. **单上下文对话直通（auto / pentest / mainagent 等）**：`prompts/skills-mcp.md` 第八节给出单上下文直接对话时的执行规则——命中联网 / 搜索 / CVE / 漏洞 / CDN / WAF / 源站等信号即加载 `web-search` / `cve-lookup` 并直接调用 `websearch.py` / `cve_lookup.py`（不等 planner 派单、不反问用户要 IP），结果落文件后摘要并按角色工具落库；该段随 `powershell-env` 合并写入 auto / pentest / mainagent / reporter / retester 的同一提示词版本。
 
 规则事实源为 `prompts/skills-mcp.md`、`prompts/worker-v2.md`「技能与 MCP」段与 `prompts/planner.md`。
 
@@ -213,7 +227,7 @@
 全部命令在 **Windows PowerShell 5.1+** 下执行（前置：ARTEX 0.3.x、Python 3.10+ 带 PyYAML、PostgreSQL 16 客户端 `psql`、本机 Chrome）：
 
 ```powershell
-# ① 技能：24 个武装技能摊平到 <ARTEX>/skills/（保留目标端已有文件）
+# ① 技能：26 个武装技能摊平到 <ARTEX>/skills/（保留目标端已有文件）
 python scripts/artex_arm.py install --artex-dir "C:\path\to\ARTEX"
 
 # ② 数据库：提示词 + 技能可见性 + patchright-cli MCP 注册与直接绑定（默认读 <ARTEX>/config.json 的数据库连接）
@@ -237,21 +251,21 @@ python scripts/artex_arm.py verify --artex-dir "C:\path\to\ARTEX"
 
 ## 实测数据与验收（可复核）
 
-当前状态（2026-12-24 本机核对）：24 个技能，全可见 listing = 3,555 / 8,000（44%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`，且只在遇到挑战时用）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 19,375 字符；worker 追加段 11,063 字符；执行类合并段 6,070 字符；goals 追加段 797 字符）。
+当前状态（2026-12-25 本机核对）：26 个技能，全可见 listing = 4,203 / 8,000（52%）；`playwright-cli` 可见性已移除（浏览器统一用 ARTEX 自带 `patchright-cli`，且只在遇到挑战时用）；`db/apply.sql` 与 `db/task-templates.sql` 由脚本生成且与源文件 md5 一致；提示词覆盖 7 个 agent（planner 20,575 字符；worker 追加段 11,919 字符；执行类合并段 8,406 字符；goals 追加段 797 字符）。
 
 | 项 | 结果 | 复核方式 |
 | --- | --- | --- |
-| 技能数 / name 一致 | 24 个技能，`name` 与目录一致 24/24（外网 12 / 内网 5 / 通用化 7） | `python -X utf8 scripts/artex_arm.py verify` |
-| listing | 3,555 / 8,000（44%） | 同上 |
-| 激活条件 | 24/24 技能正文含「激活条件」（verify 已内置检查） | `verify` 输出 |
-| 可见性 | 128 条 agent×skill 行：worker 27 / auto 27 / pentest 27 / mainagent 23 / retester 20 / planner 3 / reporter 1 | `db/apply.sql` 的 `agent_skill_visibility` |
+| 技能数 / name 一致 | 26 个技能，`name` 与目录一致 26/26（外网 14 / 内网 5 / 通用化 7） | `python -X utf8 scripts/artex_arm.py verify` |
+| listing | 4,203 / 8,000（52%） | 同上 |
+| 激活条件 | 26/26 技能正文含「激活条件」（verify 已内置检查） | `verify` 输出 |
+| 可见性 | 138 条 agent×skill 行：worker 29 / auto 29 / pentest 29 / mainagent 25 / retester 22 / planner 3 / reporter 1 | `db/apply.sql` 的 `agent_skill_visibility` |
 | 提示词覆盖 | 7 个 agent：planner 完整重写、worker v1 + 追加段、auto / pentest / mainagent / reporter / retester 合并 PowerShell + 技能/MCP 契约段 | `db/apply.sql` |
 | 任务模板 | 5 套，每套 1 个占位符（仅在目标字段）；描述 1,489–2,190 字符，0 域名样式 token，以【附件】行结尾 | `db/task-templates.sql` + `verify` 模板检查 |
 | 附件规则 | planner「附件优先」/ worker「附件读取」/ 5 个执行类 agent 合并段含【上传文件（绝对路径）】 | `db/apply.sql` 的 `VERIFY_SQL` |
-| `db/apply.sql` md5 | `f77bd14023a138ff5e1a773aafab115f` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
+| `db/apply.sql` md5 | `06ea2ba99987c4585137ed86f388174d` | `md5sum db/apply.sql` 与 `python -X utf8 scripts/gen_apply_sql.py --stdout \| md5sum` 一致 |
 | `db/task-templates.sql` md5 | `a6d85dacc481300a885a22d95095a01b` | `md5sum db/task-templates.sql` 与 `python -X utf8 scripts/gen_task_templates.py --stdout \| md5sum` 一致 |
 | `skills/social/social-recon/SKILL.md` | 5,005 字符 | `verify` 输出 |
-| 技能正文字符（本轮变更） | win-exec 10,407 / proof-first 3,393 / cred-hunt 3,999 / external-surface 4,859 / upload-hunt 3,853 / internal-recon 4,539 / account-register 4,211 / social-eng 5,339（正文 2.5–10.5 KB） | `verify` 输出 |
+| 技能正文字符（本轮变更） | web-search 7,549 / cve-lookup 15,707 / win-exec 10,407 / proof-first 3,393 / cred-hunt 3,999 / external-surface 4,859 / upload-hunt 3,853 / internal-recon 4,539 / account-register 4,211 / social-eng 5,339（正文 2.5–15.7 KB） | `verify` 输出 |
 | 品牌资产 | 8 个原版资产与 `artex-redteam` 源 md5 逐一相同；旧 AI 质感图标已删除，旧资产命名全仓库 0 引用 | `md5sum assets/*`、`grep` 旧名 |
 | 架构图生成器 | 连续运行两次，SVG / PNG md5 相同：SVG `1786a9e263978491656bd24328d83548`、PNG `7d62a43c13ef1c0309fb09229e972cc1` | `python scripts/gen_brand_assets.py` 后 `md5sum assets/artex-redteam-architecture.*` |
 | 协议 | `LICENSE` 为 GNU AGPL-3.0 官方全文（34,523 字节，md5 `eb1e647870add0502f8f010b19de32af`） | `md5sum LICENSE` |
@@ -289,7 +303,7 @@ artex-armament/
 │   ├── artex-redteam-architecture.svg       # 架构逻辑图（gen_brand_assets.py 生成）
 │   └── artex-redteam-architecture.png       # 架构逻辑图 PNG（1600×1600）
 ├── skills/
-│   ├── hunt/                                # 外网 12：idor-hunt / hidden-surface / auth-bypass / business-logic / account-register / cred-hunt / rce-hunt / ssrf-hunt / upload-hunt / inject-hunt / external-surface / web-protocol
+│   ├── hunt/                                # 外网 14：idor-hunt / hidden-surface / auth-bypass / business-logic / account-register / cred-hunt / rce-hunt / ssrf-hunt / upload-hunt / inject-hunt / external-surface / web-protocol / web-search / cve-lookup
 │   ├── internal/                            # 内网 5：internal-recon / ad-attack / privesc / tunnel-pivot / internal-service
 │   ├── social/                              # 通用化 · 社会心理与社工 2：social-recon / social-eng
 │   ├── discipline/                          # 通用化 · 纪律 3：finding-gate / proof-first / win-exec
